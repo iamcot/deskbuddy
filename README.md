@@ -1,4 +1,4 @@
-# Desk Buddy
+# Cotlet
 
 Trợ lý AI dạng nhân vật nhỏ trên desktop macOS — điều phối nhiều phiên Claude Code,
 sau này đọc Outlook + dùng AI (xem `docs/PLAN.md`).
@@ -19,7 +19,7 @@ swift test
 
 # Đóng gói .app rồi chạy có GUI (nhân vật + menu bar)
 ./scripts/build-app.sh
-open ./DeskBuddy.app
+open ./Cotlet.app
 ```
 
 Chạy trực tiếp `swift run` cũng được nhưng nên chạy qua `.app` để nhân vật và

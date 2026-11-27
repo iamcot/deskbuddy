@@ -136,7 +136,7 @@ final class StatusMonitor: @unchecked Sendable {
     // poll fallback
     private var pollTimer: DispatchSourceTimer?
 
-    /// sessionId của chính main session do Desk Buddy spawn — tự loại khỏi danh sách.
+    /// sessionId của chính main session do Cotlet spawn — tự loại khỏi danh sách.
     var excludedSessionId: String?
     /// pid của chính app — phòng khi app cũng có file session.
     var excludedPID: Int32?

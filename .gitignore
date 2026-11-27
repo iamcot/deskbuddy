@@ -1,7 +1,7 @@
 .DS_Store
 /.build/
 /DerivedData/
-/DeskBuddy.app/
+/Cotlet.app/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 .swiftpm/
