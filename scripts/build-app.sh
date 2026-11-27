@@ -41,5 +41,31 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-echo "▸ Done: $APP"
-echo "  Mở bằng: open \"$APP\"   (hoặc double-click trong Finder)"
+echo "▸ Done building: $APP"
+
+# ── Cài vào ~/Applications để gọi tiện (Spotlight/Launchpad) ──────────────
+# Không cần sudo (khác /Applications). App đang chạy sẽ được thoát + mở lại
+# để "build xong là thấy bản mới" — macOS không tự thay app đang chạy.
+DEST_DIR="$HOME/Applications"
+DEST="$DEST_DIR/DeskBuddy.app"
+mkdir -p "$DEST_DIR"
+
+# Thoát bản đang chạy (nếu có) trước khi đè.
+if pgrep -x DeskBuddy >/dev/null 2>&1; then
+  echo "▸ Thoát DeskBuddy đang chạy…"
+  osascript -e 'tell application id "vn.deskbuddy" to quit' 2>/dev/null || pkill -x DeskBuddy 2>/dev/null || true
+  # chờ tối đa ~3s cho process thoát hẳn
+  for _ in 1 2 3 4 5 6; do pgrep -x DeskBuddy >/dev/null 2>&1 || break; sleep 0.5; done
+fi
+
+rm -rf "$DEST"
+cp -R "$APP" "$DEST"
+echo "▸ Đã cài: $DEST"
+
+# Mở lại bản mới (bỏ qua bằng NO_LAUNCH=1 ./scripts/build-app.sh)
+if [ "${NO_LAUNCH:-0}" != "1" ]; then
+  open "$DEST"
+  echo "▸ Đã mở lại DeskBuddy (hiển thị: Cotlet)."
+else
+  echo "  Mở bằng: open \"$DEST\""
+fi

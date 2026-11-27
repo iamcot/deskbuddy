@@ -21,10 +21,14 @@ Hiện đang ở **Phase 1 (MVP)**: nhân vật mèo-terminal + theo dõi các p
 swift build
 swift test
 
-# Đóng gói .app rồi chạy có GUI (nhân vật + menu bar)
+# Đóng gói .app, cài vào ~/Applications và mở lại (nhân vật + menu bar)
 ./scripts/build-app.sh
-open ./DeskBuddy.app
 ```
+
+`build-app.sh` sẽ: build release → tạo `DeskBuddy.app` → copy vào
+`~/Applications/` (không cần sudo) → **thoát bản đang chạy và mở lại bản mới**
+(macOS không tự thay app đang chạy). Sau đó gọi qua Spotlight/Launchpad như app
+thường. Thêm `NO_LAUNCH=1` phía trước nếu không muốn tự mở lại.
 
 Chạy trực tiếp `swift run` cũng được nhưng nên chạy qua `.app` để nhân vật và
 sprite hiển thị đúng.
