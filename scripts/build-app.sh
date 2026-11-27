@@ -29,7 +29,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <dict>
   <key>CFBundleName</key>            <string>DeskBuddy</string>
   <key>CFBundleDisplayName</key>     <string>DeskBuddy</string>
-  <key>CFBundleIdentifier</key>      <string>local.deskbuddy</string>
+  <key>CFBundleIdentifier</key>      <string>vn.deskbuddy</string>
   <key>CFBundleVersion</key>         <string>1</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundleExecutable</key>      <string>DeskBuddy</string>
