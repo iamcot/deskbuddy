@@ -122,13 +122,31 @@ struct ChatView: View {
                     ForEach(model.chat) { msg in
                         ChatMessageView(message: msg).id(msg.id)
                     }
+                    // Mốc neo cuối để luôn cuộn xuống đáy.
+                    Color.clear.frame(height: 1).id(bottomAnchor)
                 }
                 .padding(12)
             }
-            .onChange(of: model.chat.count) { _, _ in
-                if let last = model.chat.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+            .onChange(of: scrollSignature) { _, _ in scrollToBottom(proxy) }
+            .onAppear {
+                // Vẽ lại lịch sử xong → nhảy xuống đáy ngay (không animate).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    proxy.scrollTo(bottomAnchor, anchor: .bottom)
+                }
             }
         }
+    }
+
+    private let bottomAnchor = "chat-bottom-anchor"
+
+    /// Đổi mỗi khi có tin mới HOẶC tin cuối dài thêm (stream) HOẶC thêm tool call.
+    private var scrollSignature: String {
+        let last = model.chat.last
+        return "\(model.chat.count)-\(last?.text.count ?? 0)-\(last?.toolCalls.count ?? 0)"
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
     }
 
     private var emptyState: some View {
