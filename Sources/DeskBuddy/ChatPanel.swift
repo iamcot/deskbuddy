@@ -37,26 +37,25 @@ final class ChatPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// Hiện panel cạnh nhân vật, tự nhích vào trong nếu chạm mép màn hình.
+    /// Hiện panel NGAY TRÊN ĐẦU nhân vật, tự nhích vào trong nếu chạm mép màn hình.
     func show(near mascotFrame: NSRect) {
         let screen = NSScreen.screens.first { $0.frame.intersects(mascotFrame) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let gap: CGFloat = 12
+        let gap: CGFloat = 10
 
-        // Mặc định: đặt BÊN TRÁI nhân vật (vì mèo hay nằm sát mép phải), canh đáy gần mèo.
-        var x = mascotFrame.minX - width - gap
-        // Nếu tràn mép trái thì đặt bên phải nhân vật.
-        if x < visible.minX + gap {
-            x = mascotFrame.maxX + gap
-        }
-        // Nếu vẫn tràn phải (màn hẹp) thì ghim sát mép phải trong vùng nhìn.
-        if x + width > visible.maxX - gap {
-            x = visible.maxX - width - gap
-        }
-        x = max(visible.minX + gap, x)
+        // Canh ngang: giữa panel thẳng giữa nhân vật.
+        var x = mascotFrame.midX - width / 2
+        // Không tràn mép phải / trái (chừa lề).
+        x = min(x, visible.maxX - width - gap)
+        x = max(x, visible.minX + gap)
 
-        // Theo chiều dọc: canh để panel nằm quanh nhân vật, không tràn trên/dưới.
-        var y = mascotFrame.midY - height / 2
+        // Canh dọc: panel nằm NGAY TRÊN đầu nhân vật.
+        var y = mascotFrame.maxY + gap
+        // Nếu tràn trên (mèo ở sát đỉnh) thì đặt xuống dưới nhân vật.
+        if y + height > visible.maxY - gap {
+            y = mascotFrame.minY - height - gap
+        }
+        // Nếu vẫn tràn (màn thấp) thì ghim trong vùng nhìn.
         y = min(y, visible.maxY - height - gap)
         y = max(y, visible.minY + gap)
 
