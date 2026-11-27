@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var panel: MascotPanel!
     private var statusItem: NSStatusItem!
-    private var detailPopover: NSPopover?
+    private var chatPanel: ChatPanel?
 
     private var lastMood: MascotMood = .noSession
     private var previousSessionStates: [String: SessionState] = [:]
@@ -105,21 +105,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func toggleDetail() {
-        if let pop = detailPopover, pop.isShown {
-            pop.performClose(nil)
-            detailPopover = nil
+        // Nếu đang mở → đóng (nhấn lại nhân vật).
+        if let cp = chatPanel, cp.isVisible {
+            cp.orderOut(nil)
             return
         }
-        let chat = ChatView(model: model) { [weak self] text in
-            self?.brain.send(text)
-        }
-        let pop = NSPopover()
-        pop.behavior = .transient
-        pop.contentViewController = NSHostingController(rootView: chat)
-        if let content = panel.contentView {
-            pop.show(relativeTo: content.bounds, of: content, preferredEdge: .minY)
-        }
-        detailPopover = pop
+        let cp = chatPanel ?? ChatPanel(
+            model: model,
+            onSend: { [weak self] text in self?.brain.send(text) },
+            onClose: { [weak self] in self?.chatPanel?.orderOut(nil) }
+        )
+        chatPanel = cp
+        cp.show(near: panel.frame)
     }
 
     // MARK: - Menu bar

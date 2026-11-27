@@ -6,6 +6,7 @@ import SwiftUI
 struct ChatView: View {
     @ObservedObject var model: AppModel
     var onSend: (String) -> Void
+    var onClose: () -> Void = {}
 
     @State private var input = ""
     @State private var showSessions = false
@@ -63,6 +64,16 @@ struct ChatView: View {
                 .foregroundColor(.secondary)
             }
             .buttonStyle(.plain)
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Đóng")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
