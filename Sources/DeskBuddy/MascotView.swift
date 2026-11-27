@@ -75,8 +75,8 @@ struct MascotView: View {
                     .frame(width: 90, height: 90)
             }
 
-            // Badge đếm số phiên
-            if badgeCount > 1, let color = statusColor {
+            // Badge đếm tổng số phiên (luôn hiện khi có ≥1 phiên)
+            if badgeCount >= 1, let color = statusColor {
                 Text("\(badgeCount)")
                     .font(.system(size: 13, weight: .heavy, design: .rounded))
                     .foregroundColor(.white)

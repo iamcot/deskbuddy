@@ -12,15 +12,8 @@ final class AppModel: ObservableObject {
 
     private var bubbleHideWork: DispatchWorkItem?
 
-    /// Số phiên tương ứng màu ring hiện tại (để badge đếm).
-    var badgeCount: Int {
-        switch mood {
-        case .attention: return sessions.filter { $0.state == .waitingForUser }.count
-        case .working:   return sessions.filter { $0.state == .working || $0.state == .stale }.count
-        case .idle:      return sessions.count
-        default:         return 0
-        }
-    }
+    /// Badge luôn hiện tổng số phiên đang mở; màu badge theo trạng thái trội (mood).
+    var badgeCount: Int { sessions.count }
 
     /// Hiện bubble, tự ẩn sau `seconds` (giữ lại nếu hover — xử lý ở view).
     func showBubble(_ text: String, seconds: TimeInterval = 6) {
