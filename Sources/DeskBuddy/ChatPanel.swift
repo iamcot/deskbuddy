@@ -45,7 +45,8 @@ final class ChatPanel: NSPanel {
 
         // Con mèo thật vẽ lệch xuống trong frame 180 (offset y ~+34 trong SwiftUI),
         // nên ĐỈNH mèo thật nằm thấp hơn mascotFrame.maxY. Bù lại để chat ôm sát đầu.
-        let mascotTopInset: CGFloat = 40   // phần trống phía trên mèo trong frame
+        // mascotTopInset lớn → chat tụt xuống gần mèo hơn.
+        let mascotTopInset: CGFloat = 64   // phần trống phía trên mèo trong frame
         let mascotTopY = mascotFrame.maxY - mascotTopInset
         let mascotCenterX = mascotFrame.midX
 
@@ -54,7 +55,7 @@ final class ChatPanel: NSPanel {
         x = min(x, visible.maxX - width - gap)
         x = max(x, visible.minX + gap)
 
-        // Canh dọc: đáy panel ngay trên đỉnh mèo, cách `gap`.
+        // Canh dọc: đáy panel ngay trên đỉnh mèo, cách `gap` (nhỏ → sát mèo).
         var y = mascotTopY + gap
         if y + height > visible.maxY - gap {
             // tràn trên → đặt dưới mèo
