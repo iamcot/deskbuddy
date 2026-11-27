@@ -10,6 +10,11 @@ final class AppModel: ObservableObject {
     /// Bong bóng thoại hiện tại (nil = ẩn).
     @Published var bubble: String?
 
+    /// Lịch sử chat với bộ não.
+    @Published var chat: [ChatMessage] = []
+    /// Tổng chi phí phiên bộ não (USD), nếu có.
+    @Published var brainCostUsd: Double = 0
+
     private var bubbleHideWork: DispatchWorkItem?
 
     /// Badge luôn hiện tổng số phiên đang mở; màu badge theo trạng thái trội (mood).

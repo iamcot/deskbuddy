@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
     private let monitor = StatusMonitor()
     private let permissions = PermissionWatcher()
+    private let brain = BrainSession()
 
     private var panel: MascotPanel!
     private var statusItem: NSStatusItem!
@@ -30,6 +31,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissions.start()
         monitor.start()
 
+        // Bộ não (phiên Claude headless) — tự loại chính nó khỏi danh sách phiên.
+        brain.onMessagesChanged = { [weak self] msgs in
+            self?.model.chat = msgs
+        }
+        brain.onError = { [weak self] err in
+            self?.model.showBubble(err)
+        }
+        brain.start()
+        // Loại phiên bộ não khỏi danh sách theo dõi.
+        monitor.excludedSessionId = brain.brainSessionId
+
         // Cửa sổ nhân vật
         panel = MascotPanel(model: model) { [weak self] in self?.toggleDetail() }
         panel.show()
@@ -43,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel?.savePosition()
         monitor.stop()
         permissions.stop()
+        brain.stop()
     }
 
     // MARK: - Cập nhật trạng thái
@@ -97,9 +110,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             detailPopover = nil
             return
         }
+        let chat = ChatView(model: model) { [weak self] text in
+            self?.brain.send(text)
+        }
         let pop = NSPopover()
         pop.behavior = .transient
-        pop.contentViewController = NSHostingController(rootView: SessionListView(model: model))
+        pop.contentViewController = NSHostingController(rootView: chat)
         if let content = panel.contentView {
             pop.show(relativeTo: content.bounds, of: content, preferredEdge: .minY)
         }

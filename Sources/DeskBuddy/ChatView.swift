@@ -1,0 +1,139 @@
+import SwiftUI
+
+/// Khung chat với nhân vật (bộ não). Layout theo mockup "Chat panel — Technical":
+/// header (icon + tên + N repos · tok + nút slide) · danh sách message · ô nhập.
+/// Danh sách phiên nằm trong tab trượt ra từ nút header.
+struct ChatView: View {
+    @ObservedObject var model: AppModel
+    var onSend: (String) -> Void
+
+    @State private var input = ""
+    @State private var showSessions = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+
+            ZStack(alignment: .top) {
+                messagesList
+                if showSessions {
+                    // Tab trượt: danh sách phiên đè lên trên chat.
+                    SessionListView(model: model)
+                        .background(Color(nsColor: .windowBackgroundColor))
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(1)
+                }
+            }
+
+            Divider()
+            inputBar
+        }
+        .frame(width: 380, height: 520)
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            if let img = MascotSprites.frame(.idle, 0) {
+                Image(nsImage: img).interpolation(.none).resizable()
+                    .scaledToFit().frame(width: 22, height: 22)
+            }
+            Text(Branding.displayName)
+                .font(.system(size: 14, weight: .bold))
+            Circle()
+                .fill(moodColor)
+                .frame(width: 7, height: 7)
+
+            Spacer()
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showSessions.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("\(model.sessions.count) repos")
+                    if model.brainCostUsd > 0 {
+                        Text("· $\(model.brainCostUsd, specifier: "%.2f")")
+                    }
+                    Image(systemName: showSessions ? "chevron.up" : "list.bullet")
+                        .font(.system(size: 10))
+                }
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private var moodColor: Color {
+        switch model.mood {
+        case .noSession: return .gray
+        case .idle:      return Color(red: 0.42, green: 0.82, blue: 0.35)
+        case .working:   return Color(red: 1.0, green: 0.5, blue: 0.15)
+        case .attention: return Color(red: 1.0, green: 0.78, blue: 0.2)
+        case .error:     return Color(red: 0.95, green: 0.35, blue: 0.33)
+        }
+    }
+
+    // MARK: - Messages
+
+    private var messagesList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if model.chat.isEmpty {
+                        emptyState
+                    }
+                    ForEach(model.chat) { msg in
+                        ChatMessageView(message: msg).id(msg.id)
+                    }
+                }
+                .padding(12)
+            }
+            .onChange(of: model.chat.count) { _, _ in
+                if let last = model.chat.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Chào! Mình điều phối các phiên Claude giúp bạn.")
+                .font(.callout)
+            Text("Thử: \"api-server đang ở branch nào?\" hoặc \"bảo web-app chạy test\".")
+                .font(.caption).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - Input
+
+    private var inputBar: some View {
+        HStack(spacing: 8) {
+            TextField("Nhắn cho \(Branding.displayName)…", text: $input, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...4)
+                .onSubmit(sendNow)
+            Button(action: sendNow) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundColor(input.trimmingCharacters(in: .whitespaces).isEmpty ? .secondary : .accentColor)
+            }
+            .buttonStyle(.plain)
+            .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+    }
+
+    private func sendNow() {
+        let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        onSend(t)
+        input = ""
+    }
+}
