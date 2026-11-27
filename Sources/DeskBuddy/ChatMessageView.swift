@@ -12,7 +12,7 @@ struct ChatMessageView: View {
                     .font(.system(size: 13))
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(nsColor: .controlBackgroundColor)))
+                        .fill(ChatTheme.userBubble))
                     .textSelection(.enabled)
             }
         } else {
@@ -79,7 +79,7 @@ private struct ToolCallsBlock: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 8)
-            .fill(Color.secondary.opacity(0.08)))
+            .fill(ChatTheme.toolBlock))
     }
 
     @ViewBuilder private func statusDot(_ s: ToolCall.Status) -> some View {

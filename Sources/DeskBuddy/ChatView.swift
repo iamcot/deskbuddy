@@ -12,27 +12,33 @@ struct ChatView: View {
 
     @State private var input = ""
     @State private var showSessions = false
+    @FocusState private var inputFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            Rectangle().fill(ChatTheme.divider).frame(height: 1)
 
             ZStack(alignment: .top) {
                 messagesList
                 if showSessions {
                     // Tab trượt: danh sách phiên đè lên trên chat.
                     SessionListView(model: model)
-                        .background(Color(nsColor: .windowBackgroundColor))
+                        .background(ChatTheme.background)
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .zIndex(1)
                 }
             }
 
-            Divider()
+            Rectangle().fill(ChatTheme.divider).frame(height: 1)
             inputBar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundColor(ChatTheme.foreground)
+        .onAppear {
+            // Auto-focus ô input khi mở chat (chờ 1 nhịp cho view dựng xong).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { inputFocused = true }
+        }
     }
 
     // MARK: - Header
@@ -63,7 +69,7 @@ struct ChatView: View {
                         .font(.system(size: 10))
                 }
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundColor(.secondary)
+                .foregroundColor(ChatTheme.secondary)
             }
             .buttonStyle(.plain)
 
@@ -72,7 +78,7 @@ struct ChatView: View {
                       ? "arrow.down.right.and.arrow.up.left"
                       : "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(ChatTheme.secondary)
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
             }
@@ -82,7 +88,7 @@ struct ChatView: View {
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(ChatTheme.secondary)
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
             }
@@ -91,6 +97,7 @@ struct ChatView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .background(ChatTheme.headerBackground)
     }
 
     private var moodColor: Color {
@@ -129,7 +136,7 @@ struct ChatView: View {
             Text("Hi! I coordinate your Claude sessions.")
                 .font(.callout)
             Text("Try: \"what branch is api-server on?\" or \"tell web-app to run tests\".")
-                .font(.caption).foregroundColor(.secondary)
+                .font(.caption).foregroundColor(ChatTheme.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 8)
@@ -142,6 +149,7 @@ struct ChatView: View {
             TextField("Message \(Branding.displayName)…", text: $input, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...4)
+                .focused($inputFocused)
                 .onSubmit(sendNow)
             Button(action: sendNow) {
                 Image(systemName: "arrow.up.circle.fill")

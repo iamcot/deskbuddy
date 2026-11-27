@@ -51,7 +51,7 @@ final class ChatPanel: NSPanel {
             )
             .background(
                 RoundedRectangle(cornerRadius: 14)
-                    .fill(Color(nsColor: .windowBackgroundColor))
+                    .fill(ChatTheme.background)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14))
         )
@@ -65,18 +65,24 @@ final class ChatPanel: NSPanel {
 
     /// Mở rộng full-width / thu về cỡ ban đầu. Giữ nguyên height.
     private func toggleExpand() {
-        guard let screen = self.screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
+        // Chọn màn hình chứa panel (robust hơn self.screen cho borderless panel).
+        let screen = NSScreen.screens.first { $0.frame.intersects(frame) }
+            ?? self.screen ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return }
         let gap: CGFloat = 8
 
         if !isExpanded {
             collapsedFrame = frame
             isExpanded = true
             let w = visible.width - gap * 2
-            // Giữ height; đáy giữ nguyên (y hiện tại), chỉ nếu tràn thì ghim.
-            var y = frame.minY
-            y = min(y, visible.maxY - height - gap)
-            y = max(y, visible.minY + gap)
+            // Giữ height. Neo theo ĐÁY panel hiện tại, nhưng clamp để KHÔNG vượt
+            // mép trên/dưới vùng nhìn (tránh đụng cạnh trên khi panel đang ở cao).
+            let bottom = frame.minY
+            var y = bottom
+            let maxY = visible.maxY - height - gap   // y lớn nhất để đỉnh không tràn trên
+            let minY = visible.minY + gap
+            y = min(y, maxY)
+            y = max(y, minY)
             let newFrame = NSRect(x: visible.minX + gap, y: y, width: w, height: height)
             refreshContent()
             setFrame(newFrame, display: true, animate: true)
