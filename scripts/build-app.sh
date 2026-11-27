@@ -17,9 +17,15 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN" "$APP/Contents/MacOS/DeskBuddy"
 
-# Copy resource bundle (sprites) cạnh binary — Bundle.module tìm ở đây.
+# Copy resource bundle (sprites) vào Contents/Resources/ — Bundle.module dò ở
+# Bundle.main.resourceURL (tức Contents/Resources) khi app được launch qua .app.
 if [ -d "$BUNDLE_RES" ]; then
-  cp -R "$BUNDLE_RES" "$APP/Contents/MacOS/"
+  cp -R "$BUNDLE_RES" "$APP/Contents/Resources/"
+fi
+
+# App icon
+if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
+  cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
@@ -33,6 +39,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleVersion</key>         <string>1</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundleExecutable</key>      <string>DeskBuddy</string>
+  <key>CFBundleIconFile</key>        <string>AppIcon</string>
   <key>CFBundlePackageType</key>     <string>APPL</string>
   <key>LSMinimumSystemVersion</key>  <string>14.0</string>
   <key>LSUIElement</key>            <true/>
