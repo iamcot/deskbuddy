@@ -173,6 +173,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        // Brain model submenu
+        let modelItem = NSMenuItem(title: "Brain model", action: nil, keyEquivalent: "")
+        let modelMenu = NSMenu()
+        for (label, alias) in [("Sonnet (cheaper)", "sonnet"), ("Opus (smartest)", "opus"), ("Fable (fastest)", "fable")] {
+            let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = alias
+            mi.state = (BrainSession.model == alias) ? .on : .off
+            modelMenu.addItem(mi)
+        }
+        modelItem.submenu = modelMenu
+        menu.addItem(modelItem)
+
         let hookInstalled = HookInstaller.isInstalled()
         let hookItem = NSMenuItem(
             title: hookInstalled ? "Uninstall permission hook" : "Install permission hook",
@@ -198,6 +211,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleDND() {
         model.isDND.toggle()
         if model.isDND { model.bubble = nil }
+        rebuildMenu()
+    }
+
+    @objc private func selectModel(_ sender: NSMenuItem) {
+        guard let alias = sender.representedObject as? String, alias != BrainSession.model else { return }
+        BrainSession.setModel(alias)
+        brain.restartWithCurrentModel()
+        model.showBubble("Brain model: \(alias)")
         rebuildMenu()
     }
 

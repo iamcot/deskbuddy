@@ -17,6 +17,16 @@ final class BrainSession: @unchecked Sendable {
     private let claudePath: String
     private let workspace: URL
     private let sessionIdKey = "deskbuddy.brain.sessionId"
+    private static let modelKey = "deskbuddy.brain.model"
+
+    /// Model của bộ não (alias claude: sonnet/opus/fable). Mặc định sonnet cho rẻ —
+    /// chat điều phối + tóm tắt không cần Opus.
+    static var model: String {
+        UserDefaults.standard.string(forKey: modelKey) ?? "sonnet"
+    }
+    static func setModel(_ m: String) {
+        UserDefaults.standard.set(m, forKey: modelKey)
+    }
 
     /// Toàn bộ lượt chat (nguồn sự thật, sửa trên main).
     private(set) var messages: [ChatMessage] = []
@@ -29,6 +39,7 @@ final class BrainSession: @unchecked Sendable {
     private var started = false
     private var startTime = Date()
     private var didRetryFresh = false
+    private var isRestarting = false
 
     /// session-id của bộ não (để StatusMonitor tự loại khỏi danh sách phiên).
     private(set) var brainSessionId: String?
@@ -68,6 +79,7 @@ final class BrainSession: @unchecked Sendable {
         p.executableURL = URL(fileURLWithPath: claudePath)
         var args = [
             "-p",
+            "--model", Self.model,
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--verbose",
@@ -117,6 +129,7 @@ final class BrainSession: @unchecked Sendable {
 
         p.terminationHandler = { [weak self] proc in
             guard let self else { return }
+            if self.isRestarting { return }   // ta chủ động dừng → không báo lỗi
             let diedFast = Date().timeIntervalSince(self.startTime) < 5
             DispatchQueue.main.async {
                 // Thoát sớm (thường do --resume vào session-id không còn) → bỏ id cũ,
@@ -143,9 +156,24 @@ final class BrainSession: @unchecked Sendable {
     }
 
     func stop() {
+        isRestarting = true   // tránh terminationHandler báo lỗi khi ta chủ động dừng
         stdinHandle?.closeFile()
         process?.terminate()
         process = nil
+    }
+
+    /// Đổi model rồi khởi động lại bộ não (giữ nguyên lịch sử qua --resume).
+    func restartWithCurrentModel() {
+        isRestarting = true
+        stdinHandle?.closeFile()
+        let old = process
+        process = nil
+        old?.terminationHandler = nil
+        old?.terminate()
+        buffer.removeAll()
+        isRestarting = false
+        didRetryFresh = false
+        spawn()
     }
 
     /// Reset lịch sử chat (bắt đầu phiên mới lần mở sau).
