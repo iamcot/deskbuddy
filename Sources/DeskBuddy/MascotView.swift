@@ -47,8 +47,8 @@ struct MascotView: View {
         }
     }
 
-    /// Màu vòng ring theo đặc tả: cam=working, vàng=attention/waiting, xanh=done/idle, đỏ=error.
-    private var ringColor: Color? {
+    /// Màu trạng thái (dùng cho badge đếm): cam=working, vàng=attention, xanh=idle, đỏ=error.
+    private var statusColor: Color? {
         if isDND { return nil }
         switch mood {
         case .noSession: return nil
@@ -61,16 +61,6 @@ struct MascotView: View {
 
     var body: some View {
         ZStack {
-            // Vòng ring trạng thái (vẽ bằng code — đổi màu/đếm động)
-            if let ring = ringColor {
-                Circle()
-                    .trim(from: 0.06, to: 0.94)
-                    .stroke(ring, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .rotationEffect(.degrees(90))
-                    .frame(width: 120, height: 120)
-                    .opacity(0.9)
-            }
-
             // Sprite nhân vật
             if let img = MascotSprites.frame(artState, frame) {
                 Image(nsImage: img)
@@ -81,19 +71,19 @@ struct MascotView: View {
             } else {
                 // fallback nếu thiếu asset
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(ringColor ?? .gray)
+                    .fill(statusColor ?? .gray)
                     .frame(width: 90, height: 90)
             }
 
             // Badge đếm số phiên
-            if badgeCount > 1, let ring = ringColor {
+            if badgeCount > 1, let color = statusColor {
                 Text("\(badgeCount)")
                     .font(.system(size: 13, weight: .heavy, design: .rounded))
                     .foregroundColor(.white)
                     .frame(width: 24, height: 24)
-                    .background(Circle().fill(ring))
+                    .background(Circle().fill(color))
                     .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                    .offset(x: 38, y: 34)
+                    .offset(x: 34, y: 30)
             }
         }
         .frame(width: 140, height: 140)
