@@ -142,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
 
         let count = model.sessions.count
-        let header = NSMenuItem(title: "Cotlet — \(count) phiên", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: "\(Branding.displayName) — \(count) phiên", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
         menu.addItem(.separator())

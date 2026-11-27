@@ -1,7 +1,11 @@
-# Cotlet
+# DeskBuddy
 
 Trợ lý AI dạng nhân vật nhỏ trên desktop macOS — điều phối nhiều phiên Claude Code,
 sau này đọc Outlook + dùng AI (xem `docs/PLAN.md`).
+
+Tên kỹ thuật của app là **DeskBuddy**; tên **hiển thị** trên UI mặc định là
+**Cotlet** (đổi ở `Sources/DeskBuddy/Branding.swift`, hoặc sau này cho người dùng
+tự đặt — đã có sẵn `Branding.setDisplayName`).
 
 Hiện đang ở **Phase 1 (MVP)**: nhân vật mèo-terminal + theo dõi các phiên Claude Code.
 
@@ -19,7 +23,7 @@ swift test
 
 # Đóng gói .app rồi chạy có GUI (nhân vật + menu bar)
 ./scripts/build-app.sh
-open ./Cotlet.app
+open ./DeskBuddy.app
 ```
 
 Chạy trực tiếp `swift run` cũng được nhưng nên chạy qua `.app` để nhân vật và

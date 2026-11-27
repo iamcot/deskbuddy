@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Đóng gói Cotlet thành .app bundle để chạy có GUI (nhân vật + menu bar).
+# Đóng gói DeskBuddy thành .app bundle để chạy có GUI (nhân vật + menu bar).
+# Tên app (kỹ thuật) = DeskBuddy; tên hiển thị trên UI do Branding.swift quyết định.
 set -e
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -10,7 +11,7 @@ swift build -c release
 BIN="$(swift build -c release --show-bin-path)/DeskBuddy"
 BUNDLE_RES="$(swift build -c release --show-bin-path)/DeskBuddy_DeskBuddy.bundle"
 
-APP="$ROOT/Cotlet.app"
+APP="$ROOT/DeskBuddy.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -26,9 +27,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key>            <string>Cotlet</string>
-  <key>CFBundleDisplayName</key>     <string>Cotlet</string>
-  <key>CFBundleIdentifier</key>      <string>local.cotlet</string>
+  <key>CFBundleName</key>            <string>DeskBuddy</string>
+  <key>CFBundleDisplayName</key>     <string>DeskBuddy</string>
+  <key>CFBundleIdentifier</key>      <string>local.deskbuddy</string>
   <key>CFBundleVersion</key>         <string>1</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundleExecutable</key>      <string>DeskBuddy</string>
