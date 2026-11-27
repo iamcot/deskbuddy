@@ -45,6 +45,15 @@ final class BrainSession: @unchecked Sendable {
         guard !started else { return }
         started = true
         prepareWorkspace()
+        // Vẽ lại lịch sử chat cũ (nếu resume phiên cũ) trước khi spawn.
+        if let sid = resumeSessionId() {
+            let old = TranscriptLoader.load(sessionId: sid, workspace: workspace)
+            if !old.isEmpty {
+                messages = old
+                let snapshot = messages
+                DispatchQueue.main.async { [weak self] in self?.onMessagesChanged?(snapshot) }
+            }
+        }
         spawn()
     }
 
