@@ -30,11 +30,11 @@ struct MascotRootView: View {
 
     private var tooltip: String {
         switch model.mood {
-        case .noSession: return "Không có phiên Claude nào"
-        case .idle:      return "\(model.sessions.count) phiên — tất cả rảnh"
-        case .working:   return "\(model.badgeCount) phiên đang chạy"
-        case .attention: return "\(model.badgeCount) phiên đang chờ bạn duyệt"
-        case .error:     return "Có phiên bị treo"
+        case .noSession: return "No Claude sessions"
+        case .idle:      return "\(model.sessions.count) session(s) — all idle"
+        case .working:   return "\(model.badgeCount) session(s) working"
+        case .attention: return "\(model.badgeCount) session(s) waiting for you"
+        case .error:     return "A session is stale"
         }
     }
 }

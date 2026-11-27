@@ -11,10 +11,10 @@ enum SessionState: String, Equatable {
 
     var label: String {
         switch self {
-        case .idle:           return "Idle — chờ bạn nhắn"
-        case .working:        return "Đang chạy"
-        case .waitingForUser: return "Đang chờ bạn duyệt"
-        case .stale:          return "Treo (không nhúc nhích)"
+        case .idle:           return "Idle"
+        case .working:        return "Working"
+        case .waitingForUser: return "Waiting for you"
+        case .stale:          return "Stale"
         }
     }
 }
@@ -229,7 +229,7 @@ final class StatusMonitor: @unchecked Sendable {
                 updatedAt: f.updatedAt ?? 0,
                 startedAt: f.startedAt ?? 0,
                 messagingSocketPath: f.messagingSocketPath,
-                waitingMessage: isWaiting ? "đang chờ bạn duyệt quyền" : nil
+                waitingMessage: isWaiting ? "waiting for permission" : nil
             ))
         }
 

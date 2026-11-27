@@ -7,6 +7,8 @@ struct ChatView: View {
     @ObservedObject var model: AppModel
     var onSend: (String) -> Void
     var onClose: () -> Void = {}
+    var onToggleExpand: () -> Void = {}
+    var isExpanded: Bool = false
 
     @State private var input = ""
     @State private var showSessions = false
@@ -30,7 +32,7 @@ struct ChatView: View {
             Divider()
             inputBar
         }
-        .frame(width: 380, height: 520)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Header
@@ -65,6 +67,18 @@ struct ChatView: View {
             }
             .buttonStyle(.plain)
 
+            Button(action: onToggleExpand) {
+                Image(systemName: isExpanded
+                      ? "arrow.down.right.and.arrow.up.left"
+                      : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isExpanded ? "Collapse" : "Expand")
+
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
@@ -73,7 +87,7 @@ struct ChatView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Đóng")
+            .help("Close")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -112,9 +126,9 @@ struct ChatView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Chào! Mình điều phối các phiên Claude giúp bạn.")
+            Text("Hi! I coordinate your Claude sessions.")
                 .font(.callout)
-            Text("Thử: \"api-server đang ở branch nào?\" hoặc \"bảo web-app chạy test\".")
+            Text("Try: \"what branch is api-server on?\" or \"tell web-app to run tests\".")
                 .font(.caption).foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,7 +139,7 @@ struct ChatView: View {
 
     private var inputBar: some View {
         HStack(spacing: 8) {
-            TextField("Nhắn cho \(Branding.displayName)…", text: $input, axis: .vertical)
+            TextField("Message \(Branding.displayName)…", text: $input, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...4)
                 .onSubmit(sendNow)

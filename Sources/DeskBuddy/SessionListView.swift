@@ -8,7 +8,7 @@ struct SessionListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Phiên Claude Code")
+                Text("Claude Code sessions")
                     .font(.headline)
                 Spacer()
                 Text("\(model.sessions.count)")
@@ -22,7 +22,7 @@ struct SessionListView: View {
             Divider()
 
             if model.sessions.isEmpty {
-                Text("Không có phiên nào đang chạy")
+                Text("No active sessions")
                     .font(.callout)
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)

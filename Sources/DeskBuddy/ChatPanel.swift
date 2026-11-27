@@ -3,13 +3,26 @@ import SwiftUI
 
 /// Cửa sổ chat: NSPanel nổi cạnh nhân vật, KHÔNG tự đóng khi mất focus.
 /// Chỉ đóng khi nhấn lại nhân vật hoặc nút X trên header. Gõ phím được (key window).
+/// Nút expand: giãn full-width màn hình (giữ height), nhấn lại thu về cỡ ban đầu.
 final class ChatPanel: NSPanel {
-    private let width: CGFloat = 380
+    private let baseWidth: CGFloat = 380
     private let height: CGFloat = 520
 
+    private let model: AppModel
+    private let onSend: (String) -> Void
+    private let onClose: () -> Void
+
+    private var hosting: NSHostingView<AnyView>!
+    private var isExpanded = false
+    /// Frame lúc chưa mở rộng, để thu về đúng chỗ cũ.
+    private var collapsedFrame: NSRect?
+
     init(model: AppModel, onSend: @escaping (String) -> Void, onClose: @escaping () -> Void) {
+        self.model = model
+        self.onSend = onSend
+        self.onClose = onClose
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            contentRect: NSRect(x: 0, y: 0, width: baseWidth, height: height),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -22,26 +35,69 @@ final class ChatPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
 
-        let root = ChatView(model: model, onSend: onSend, onClose: onClose)
+        hosting = NSHostingView(rootView: makeRoot())
+        hosting.frame = NSRect(x: 0, y: 0, width: baseWidth, height: height)
+        contentView = hosting
+    }
+
+    private func makeRoot() -> AnyView {
+        AnyView(
+            ChatView(
+                model: model,
+                onSend: onSend,
+                onClose: onClose,
+                onToggleExpand: { [weak self] in self?.toggleExpand() },
+                isExpanded: isExpanded
+            )
             .background(
                 RoundedRectangle(cornerRadius: 14)
                     .fill(Color(nsColor: .windowBackgroundColor))
             )
             .clipShape(RoundedRectangle(cornerRadius: 14))
-        let hosting = NSHostingView(rootView: root)
-        hosting.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        contentView = hosting
+        )
     }
+
+    private func refreshContent() { hosting.rootView = makeRoot() }
 
     // Chat cần gõ phím → cho phép thành key window (nhưng không "main").
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// Mở rộng full-width / thu về cỡ ban đầu. Giữ nguyên height.
+    private func toggleExpand() {
+        guard let screen = self.screen ?? NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        let gap: CGFloat = 8
+
+        if !isExpanded {
+            collapsedFrame = frame
+            isExpanded = true
+            let w = visible.width - gap * 2
+            // Giữ height; đáy giữ nguyên (y hiện tại), chỉ nếu tràn thì ghim.
+            var y = frame.minY
+            y = min(y, visible.maxY - height - gap)
+            y = max(y, visible.minY + gap)
+            let newFrame = NSRect(x: visible.minX + gap, y: y, width: w, height: height)
+            refreshContent()
+            setFrame(newFrame, display: true, animate: true)
+        } else {
+            isExpanded = false
+            let target = collapsedFrame ?? NSRect(
+                x: visible.maxX - baseWidth - gap, y: frame.minY, width: baseWidth, height: height)
+            refreshContent()
+            setFrame(target, display: true, animate: true)
+        }
+    }
 
     /// Hiện panel NGAY TRÊN ĐẦU nhân vật, cách một tí, tự nhích vào mép màn hình.
     func show(near mascotFrame: NSRect) {
         let screen = NSScreen.screens.first { $0.frame.intersects(mascotFrame) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let gap: CGFloat = 8
+
+        // Mở ở trạng thái thu gọn.
+        if isExpanded { isExpanded = false; refreshContent() }
+        setContentSize(NSSize(width: baseWidth, height: height))
 
         // Con mèo thật vẽ lệch xuống trong frame 180 (offset y ~+34 trong SwiftUI),
         // nên ĐỈNH mèo thật nằm thấp hơn mascotFrame.maxY. Bù lại để chat ôm sát đầu.
@@ -51,8 +107,8 @@ final class ChatPanel: NSPanel {
         let mascotCenterX = mascotFrame.midX
 
         // Canh ngang: tâm panel ~ tâm mèo, nhưng ưu tiên không tràn lề.
-        var x = mascotCenterX - width / 2
-        x = min(x, visible.maxX - width - gap)
+        var x = mascotCenterX - baseWidth / 2
+        x = min(x, visible.maxX - baseWidth - gap)
         x = max(x, visible.minX + gap)
 
         // Canh dọc: đáy panel ngay trên đỉnh mèo, cách `gap` (nhỏ → sát mèo).

@@ -27,6 +27,8 @@ final class BrainSession: @unchecked Sendable {
 
     private var buffer = Data()
     private var started = false
+    private var startTime = Date()
+    private var didRetryFresh = false
 
     /// session-id của bộ não (để StatusMonitor tự loại khỏi danh sách phiên).
     private(set) var brainSessionId: String?
@@ -43,7 +45,11 @@ final class BrainSession: @unchecked Sendable {
         guard !started else { return }
         started = true
         prepareWorkspace()
+        spawn()
+    }
 
+    private func spawn() {
+        startTime = Date()
         let sid = resumeSessionId() ?? UUID().uuidString.lowercased()
         let isResume = resumeSessionId() != nil
         UserDefaults.standard.set(sid, forKey: sessionIdKey)
@@ -100,17 +106,29 @@ final class BrainSession: @unchecked Sendable {
             }
         }
 
-        p.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.onError?("Bộ não dừng. Khởi động lại app để chạy lại.") }
+        p.terminationHandler = { [weak self] proc in
+            guard let self else { return }
+            let diedFast = Date().timeIntervalSince(self.startTime) < 5
+            DispatchQueue.main.async {
+                // Thoát sớm (thường do --resume vào session-id không còn) → bỏ id cũ,
+                // tạo phiên mới một lần. Tránh vòng lặp bằng cờ didRetryFresh.
+                if diedFast && !self.didRetryFresh {
+                    self.didRetryFresh = true
+                    UserDefaults.standard.removeObject(forKey: self.sessionIdKey)
+                    self.buffer.removeAll()
+                    self.spawn()
+                    return
+                }
+                self.onError?("Brain stopped. Reopen chat to retry.")
+            }
         }
 
         do {
             try p.run()
             process = p
         } catch {
-            started = false
             DispatchQueue.main.async { [weak self] in
-                self?.onError?("Không chạy được claude: \(error.localizedDescription)")
+                self?.onError?("Couldn't start claude: \(error.localizedDescription)")
             }
         }
     }
@@ -152,7 +170,16 @@ final class BrainSession: @unchecked Sendable {
         else { return }
         let line = json + "\n"
         ioQueue.async { [weak self] in
-            self?.stdinHandle?.write(line.data(using: .utf8) ?? Data())
+            guard let self, let handle = self.stdinHandle,
+                  let bytes = line.data(using: .utf8) else { return }
+            // Ghi an toàn: tiến trình con có thể đã chết → bỏ qua lỗi, không giết app.
+            do {
+                try handle.write(contentsOf: bytes)
+            } catch {
+                DispatchQueue.main.async {
+                    self.onError?("Couldn't send — brain has stopped. Reopen chat to retry.")
+                }
+            }
         }
     }
 
@@ -291,19 +318,20 @@ final class BrainSession: @unchecked Sendable {
 
     /// Vai trò của bộ não — cũng ghi thành CLAUDE.md trong workspace.
     static let systemPrompt = """
-    Bạn là trợ lý điều phối của người dùng, hiện thân là một nhân vật nhỏ trên desktop.
-    Nhiệm vụ: giúp người dùng quản lý nhiều phiên Claude Code đang chạy ở các repo khác nhau.
+    You are the user's coordination assistant, embodied as a small desktop character.
+    Your job: help the user manage several Claude Code sessions running in different repos.
 
-    Công cụ chính:
-    - ListAgents: xem các phiên Claude Code khác đang chạy (tên, trạng thái idle/busy).
-    - SendMessage: nhắn vào một phiên theo tên. Dùng notify_when_idle hoặc chờ để nhận trả lời.
+    Main tools:
+    - ListAgents: list the other running Claude Code sessions (name, idle/busy status).
+    - SendMessage: message a session by name. Use notify_when_idle, or wait, to get its reply.
 
-    QUY TẮC AN TOÀN (bắt buộc):
-    - CHỈ gửi message vào phiên đang 'idle'. TUYỆT ĐỐI KHÔNG gửi vào phiên 'busy' hay
-      đang chờ duyệt quyền — phím gõ vào có thể vô tình trả lời một prompt xin quyền.
-    - Không bao giờ tự duyệt quyền thay người dùng ở phiên khác.
-    - Khi gửi, nói rõ bạn gửi gì cho repo nào.
+    SAFETY RULES (mandatory):
+    - ONLY send a message to a session that is 'idle'. NEVER send to a 'busy' session or one
+      waiting for permission — your keystrokes could accidentally answer a permission prompt.
+    - Never approve a permission on the user's behalf in another session.
+    - When you send, state clearly what you sent and to which repo.
 
-    Trả lời ngắn gọn, bằng tiếng Việt, tập trung vào kết quả người dùng cần.
+    Be concise and focused on the outcome the user needs. Reply in the user's own language.
     """
 }
+

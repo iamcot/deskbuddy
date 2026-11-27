@@ -95,12 +95,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !newlyWaiting.isEmpty {
             if waitingCount > 1 {
-                model.showBubble("\(waitingCount) phiên đang chờ bạn duyệt")
+                model.showBubble("\(waitingCount) sessions waiting for you")
             } else if let s = newlyWaiting.first {
-                model.showBubble("\(s.name) đang chờ bạn duyệt")
+                model.showBubble("\(s.name) is waiting for you")
             }
         } else if !newlyDone.isEmpty, let s = newlyDone.first {
-            model.showBubble("\(s.name) xong rồi 🎉")
+            model.showBubble("\(s.name) is done 🎉")
         }
     }
 
@@ -155,13 +155,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
 
         let count = model.sessions.count
-        let header = NSMenuItem(title: "\(Branding.displayName) — \(count) phiên", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: "\(Branding.displayName) — \(count) session(s)", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
         menu.addItem(.separator())
 
         let showHide = NSMenuItem(
-            title: panel.isVisible ? "Ẩn nhân vật" : "Hiện nhân vật",
+            title: panel.isVisible ? "Hide character" : "Show character",
             action: #selector(toggleMascot), keyEquivalent: "")
         showHide.target = self
         menu.addItem(showHide)
@@ -175,13 +175,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hookInstalled = HookInstaller.isInstalled()
         let hookItem = NSMenuItem(
-            title: hookInstalled ? "Gỡ hook duyệt-quyền" : "Cài hook duyệt-quyền",
+            title: hookInstalled ? "Uninstall permission hook" : "Install permission hook",
             action: #selector(toggleHook), keyEquivalent: "")
         hookItem.target = self
         menu.addItem(hookItem)
 
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Thoát", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
 
@@ -205,13 +205,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             if HookInstaller.isInstalled() {
                 try HookInstaller.uninstall()
-                model.showBubble("Đã gỡ hook duyệt-quyền")
+                model.showBubble("Permission hook uninstalled")
             } else {
                 try HookInstaller.install()
-                model.showBubble("Đã cài hook. Phiên mới sẽ báo khi xin quyền.")
+                model.showBubble("Hook installed. New sessions will notify on permission prompts.")
             }
         } catch {
-            model.showBubble("Lỗi khi cập nhật hook")
+            model.showBubble("Failed to update hook")
         }
         rebuildMenu()
     }
