@@ -82,4 +82,33 @@ final class BrainEventTests: XCTestCase {
     func testArgSummaryEmptyForNilInput() {
         XCTAssertEqual(BrainSession.argSummary(name: "ListAgents", input: nil), "")
     }
+
+    // MARK: - detail (nội dung Write / diff Edit)
+
+    private func json(_ s: String) -> JSONValue? {
+        try? JSONDecoder().decode(JSONValue.self, from: s.data(using: .utf8)!)
+    }
+
+    func testWriteDetailIsCode() {
+        let input = json(#"{"file_path":"a.swift","content":"let x = 1\nlet y = 2"}"#)
+        guard case .code(let c)? = BrainSession.detail(name: "Write", input: input) else {
+            return XCTFail("Write phải cho .code")
+        }
+        XCTAssertEqual(c, "let x = 1\nlet y = 2")
+    }
+
+    func testEditDetailIsDiff() {
+        let input = json(#"{"file_path":"a.swift","old_string":"foo","new_string":"bar"}"#)
+        guard case .diff(let d)? = BrainSession.detail(name: "Edit", input: input) else {
+            return XCTFail("Edit phải cho .diff")
+        }
+        XCTAssertTrue(d.contains("-foo"))
+        XCTAssertTrue(d.contains("+bar"))
+    }
+
+    func testOtherToolsHaveNoDetail() {
+        let input = json(#"{"to":"web-app"}"#)
+        XCTAssertNil(BrainSession.detail(name: "SendMessage", input: input))
+        XCTAssertNil(BrainSession.detail(name: "Read", input: json(#"{"file_path":"x"}"#)))
+    }
 }

@@ -14,6 +14,8 @@ final class AppModel: ObservableObject {
     @Published var chat: [ChatMessage] = []
     /// Tổng chi phí phiên bộ não (USD), nếu có.
     @Published var brainCostUsd: Double = 0
+    /// Model bộ não đang chạy (alias: sonnet/opus/fable). Hiện trên chat header.
+    @Published var brainModel: String = BrainSession.model
 
     /// Badge luôn hiện tổng số phiên đang mở; màu badge theo trạng thái trội (mood).
     var badgeCount: Int { sessions.count }

@@ -11,16 +11,21 @@ final class ChatPanel: NSPanel {
     private let model: AppModel
     private let onSend: (String) -> Void
     private let onClose: () -> Void
+    private let onSelectModel: (String) -> Void
 
     private var hosting: NSHostingView<AnyView>!
     private var isExpanded = false
     /// Frame lúc chưa mở rộng, để thu về đúng chỗ cũ.
     private var collapsedFrame: NSRect?
 
-    init(model: AppModel, onSend: @escaping (String) -> Void, onClose: @escaping () -> Void) {
+    init(model: AppModel,
+         onSend: @escaping (String) -> Void,
+         onClose: @escaping () -> Void,
+         onSelectModel: @escaping (String) -> Void = { _ in }) {
         self.model = model
         self.onSend = onSend
         self.onClose = onClose
+        self.onSelectModel = onSelectModel
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: baseWidth, height: height),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -47,6 +52,7 @@ final class ChatPanel: NSPanel {
                 onSend: onSend,
                 onClose: onClose,
                 onToggleExpand: { [weak self] in self?.toggleExpand() },
+                onSelectModel: onSelectModel,
                 isExpanded: isExpanded
             )
             .background(

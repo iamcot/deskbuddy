@@ -124,7 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let cp = chatPanel ?? ChatPanel(
             model: model,
             onSend: { [weak self] text in self?.brain.send(text) },
-            onClose: { [weak self] in self?.chatPanel?.orderOut(nil) }
+            onClose: { [weak self] in self?.chatPanel?.orderOut(nil) },
+            onSelectModel: { [weak self] alias in self?.applyModel(alias) }
         )
         chatPanel = cp
         cp.show(near: panel.frame)
@@ -227,8 +228,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func selectModel(_ sender: NSMenuItem) {
-        guard let alias = sender.representedObject as? String, alias != BrainSession.model else { return }
+        guard let alias = sender.representedObject as? String else { return }
+        applyModel(alias)
+    }
+
+    /// Đổi model bộ não (dùng chung cho menu bar + badge trên chat). Đồng bộ model.brainModel.
+    private func applyModel(_ alias: String) {
+        guard alias != BrainSession.model else { return }
         BrainSession.setModel(alias)
+        model.brainModel = alias
         brain.restartWithCurrentModel()
         model.showBubble("Brain model: \(alias)")
         rebuildMenu()

@@ -8,6 +8,7 @@ struct ChatView: View {
     var onSend: (String) -> Void
     var onClose: () -> Void = {}
     var onToggleExpand: () -> Void = {}
+    var onSelectModel: (String) -> Void = { _ in }
     var isExpanded: Bool = false
 
     @State private var input = ""
@@ -36,6 +37,7 @@ struct ChatView: View {
 
             Rectangle().fill(ChatTheme.divider).frame(height: 1)
             inputBar
+            statusBar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundColor(ChatTheme.foreground)
@@ -59,6 +61,8 @@ struct ChatView: View {
                 .fill(moodColor)
                 .frame(width: 7, height: 7)
 
+            modelBadge
+
             Spacer()
 
             Button {
@@ -66,9 +70,6 @@ struct ChatView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text("\(model.sessions.count) repos")
-                    if model.brainCostUsd > 0 {
-                        Text("· $\(model.brainCostUsd, specifier: "%.2f")")
-                    }
                     Image(systemName: showSessions ? "chevron.up" : "list.bullet")
                         .font(.system(size: 10))
                 }
@@ -104,6 +105,31 @@ struct ChatView: View {
         .background(ChatTheme.headerBackground)
     }
 
+    /// Badge model cạnh tên — bấm mở menu đổi model (Sonnet/Opus/Fable) ngay trên chat.
+    private var modelBadge: some View {
+        Menu {
+            ForEach([("Sonnet", "sonnet"), ("Opus", "opus"), ("Fable", "fable")], id: \.1) { label, alias in
+                Button {
+                    onSelectModel(alias)
+                } label: {
+                    HStack {
+                        Text(label)
+                        if model.brainModel == alias { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+        } label: {
+            Text(model.brainModel)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundColor(ChatTheme.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 5).stroke(ChatTheme.divider, lineWidth: 1))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
     // MARK: - Waiting banner
 
     /// Phiên đang chờ duyệt quyền.
@@ -111,13 +137,14 @@ struct ChatView: View {
         model.sessions.filter { $0.state == .waitingForUser }
     }
 
-    /// Nội dung banner (nil nếu không có phiên nào chờ).
+    /// Nội dung banner (nil nếu không có phiên nào chờ). Dùng đúng lý do chờ
+    /// (permission/input) từ waitingMessage, không ghi cứng "permission".
     private var waitingBanner: String? {
         let w = waitingSessions
         switch w.count {
         case 0: return nil
-        case 1: return "\(w[0].name) is waiting for permission"
-        default: return "\(w.count) sessions waiting for permission"
+        case 1: return "\(w[0].name) \(w[0].waitingMessage ?? "is waiting for you")"
+        default: return "\(w.count) sessions waiting for you"
         }
     }
 
@@ -228,5 +255,30 @@ struct ChatView: View {
         guard !t.isEmpty else { return }
         onSend(t)
         input = ""
+    }
+
+    // MARK: - Status bar (đáy) — khớp mockup: ● state · N repos · $cost
+
+    private var brainBusy: Bool { model.chat.last?.streaming ?? false }
+
+    private var statusBar: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(brainBusy ? ChatTheme.secondary : Color(red: 0.42, green: 0.82, blue: 0.35))
+                .frame(width: 6, height: 6)
+            Text(brainBusy ? "thinking…" : "ready")
+            if model.brainCostUsd > 0 {
+                Text("·").foregroundColor(ChatTheme.secondary.opacity(0.5))
+                Text("$\(model.brainCostUsd, specifier: "%.2f")")
+            }
+            Spacer()
+            Text("⇧⏎ newline")
+        }
+        .font(.system(size: 10, design: .monospaced))
+        .foregroundColor(ChatTheme.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(ChatTheme.headerBackground)
+        .overlay(alignment: .top) { Rectangle().fill(ChatTheme.divider).frame(height: 1) }
     }
 }
