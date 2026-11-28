@@ -238,6 +238,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hookItem.target = self
         menu.addItem(hookItem)
 
+        let clearChat = NSMenuItem(title: "Clear chat history", action: #selector(clearChat), keyEquivalent: "")
+        clearChat.target = self
+        menu.addItem(clearChat)
+
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
@@ -294,6 +298,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             model.showBubble("Failed to update hook")
         }
+        rebuildMenu()
+    }
+
+    @objc private func clearChat() {
+        model.chat.removeAll()
+        // Reset brief date để sáng mai brief lại
+        brain.clearSession()
+        model.showBubble("Chat cleared")
         rebuildMenu()
     }
 

@@ -188,6 +188,13 @@ final class BrainSession: @unchecked Sendable {
         UserDefaults.standard.removeObject(forKey: sessionIdKey)
     }
 
+    /// Clear chat + restart brain với session mới ngay lập tức.
+    func clearSession() {
+        UserDefaults.standard.removeObject(forKey: sessionIdKey)
+        messages.removeAll()
+        restartWithCurrentModel()
+    }
+
     // MARK: - Gửi
 
     /// Gửi một message của người dùng vào bộ não.
