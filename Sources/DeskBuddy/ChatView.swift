@@ -191,7 +191,7 @@ struct ChatView: View {
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                     if model.chat.isEmpty { emptyState }
                     ForEach(model.chat) { msg in
                         ChatMessageView(message: msg).id(msg.id)
