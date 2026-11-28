@@ -11,6 +11,10 @@ let package = Package(
             resources: [.copy("Resources/mascot")],
             linkerSettings: [.linkedFramework("Carbon")]
         ),
+        .executableTarget(
+            name: "DeskBuddyMCP",
+            path: "Sources/DeskBuddyMCP"
+        ),
         .testTarget(
             name: "DeskBuddyTests",
             dependencies: ["DeskBuddy"],

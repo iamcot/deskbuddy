@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
 
     /// Bong bóng thoại hiện tại (nil = ẩn).
     @Published var bubble: String?
+    /// Nút hành động kèm bubble (Đã xong / Skip). Empty = không có nút.
+    @Published var bubbleActions: [BubbleAction] = []
 
     /// Lịch sử chat với bộ não.
     @Published var chat: [ChatMessage] = []
@@ -24,15 +26,14 @@ final class AppModel: ObservableObject {
     /// Badge luôn hiện tổng số phiên đang mở; màu badge theo trạng thái trội (mood).
     var badgeCount: Int { sessions.count }
 
-    /// Hiện bubble. KHÔNG tự tắt — người dùng bấm X, hoặc gọi dismissBubble()
-    /// (vd khi mở chat).
-    func showBubble(_ text: String) {
+    func showBubble(_ text: String, actions: [BubbleAction] = []) {
         guard !isDND else { return }
         bubble = text
+        bubbleActions = actions
     }
 
-    /// Tắt bubble (nút X trên bubble, hoặc khi mở chat).
     func dismissBubble() {
         bubble = nil
+        bubbleActions = []
     }
 }

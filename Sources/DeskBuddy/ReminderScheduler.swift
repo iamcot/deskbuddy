@@ -1,0 +1,239 @@
+import Foundation
+
+/// Tick ~60s, đọc TaskStore, so deadline, sinh nhắc theo 2 tầng:
+/// - Tầng app (needsBrain=false): dựng câu từ template → AppModel.showBubble
+/// - Tầng brain (needsBrain=true): BrainSession.send(prompt)
+///
+/// Chống spam: lastNudgedAt/task + trần toàn cục N lần/giờ + DND.
+@MainActor
+final class ReminderScheduler {
+    // MARK: - Config
+    private let tickInterval: TimeInterval = 60
+    /// Tối đa bao nhiêu nhắc/giờ toàn cục (tất cả task gộp lại).
+    private let globalRateLimit = 6
+    /// Khoảng lặng tối thiểu giữa 2 lần nhắc cùng 1 task (giây).
+    private let perTaskCooldown: TimeInterval = 30 * 60  // 30 phút
+
+    // MARK: - Dependencies
+    private weak var appModel: AppModel?
+    private weak var brainSession: BrainSession?
+
+    // MARK: - State
+    private var timer: DispatchSourceTimer?
+    /// Lịch sử nhắc trong giờ hiện tại — dùng để enforce rate limit.
+    private var nudgesThisHour: [Date] = []
+    /// Cờ morning brief: ngày cuối đã brief (format YYYY-MM-DD).
+    private var lastBriefDate: String = ""
+
+    init(appModel: AppModel, brainSession: BrainSession) {
+        self.appModel = appModel
+        self.brainSession = brainSession
+        // Khôi phục lastBriefDate từ UserDefaults.
+        lastBriefDate = UserDefaults.standard.string(forKey: "deskbuddy.lastBriefDate") ?? ""
+    }
+
+    // MARK: - Lifecycle
+
+    func start() {
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now() + 5, repeating: tickInterval)
+        t.setEventHandler { [weak self] in self?.tick() }
+        t.resume()
+        timer = t
+    }
+
+    func stop() {
+        timer?.cancel()
+        timer = nil
+    }
+
+    // MARK: - Tick
+
+    private func tick() {
+        guard let model = appModel else { return }
+        // Dọn nudges cũ hơn 1 giờ.
+        let now = Date()
+        nudgesThisHour = nudgesThisHour.filter { now.timeIntervalSince($0) < 3600 }
+
+        // DND → im hoàn toàn.
+        guard !model.isDND else { return }
+
+        let tasks = TaskStore.shared.activeTasks()
+        var pendingNudges: [NudgeItem] = []
+
+        for task in tasks {
+            if let nudge = evaluate(task: task, now: now) {
+                pendingNudges.append(nudge)
+            }
+        }
+
+        // Kiểm tra morning brief.
+        checkMorningBrief(tasks: tasks, now: now, nudges: &pendingNudges)
+
+        // Kiểm tra wrap-up (~17:30–18:00).
+        checkWrapUp(tasks: tasks, now: now, nudges: &pendingNudges)
+
+        guard !pendingNudges.isEmpty else { return }
+
+        // Enforce global rate limit.
+        let remaining = globalRateLimit - nudgesThisHour.count
+        guard remaining > 0 else { return }
+        let toFire = Array(pendingNudges.prefix(remaining))
+
+        // Tầng app: gom tất cả non-brain nudges thành 1 bubble.
+        let appNudges = toFire.filter { !$0.needsBrain }
+        let brainNudges = toFire.filter { $0.needsBrain }
+
+        if !appNudges.isEmpty {
+            let text = appNudges.count == 1
+                ? appNudges[0].message
+                : "\(appNudges.count) reminders: " + appNudges.map { $0.message }.joined(separator: " · ")
+            model.showBubble(text, actions: appNudges.compactMap { $0.taskId }.first.map { tid in
+                [BubbleAction(label: "Done", taskId: tid, action: .done),
+                 BubbleAction(label: "Skip", taskId: tid, action: .skip)]
+            } ?? [])
+            nudgesThisHour.append(now)
+            for n in appNudges {
+                if let id = n.taskId {
+                    TaskStore.shared.markNudged(id: id)
+                    Ledger.shared.nudgeSent(taskId: id, message: n.message, needsBrain: false)
+                }
+            }
+        }
+
+        for n in brainNudges {
+            brainSession?.send(n.message, imagePaths: [])
+            nudgesThisHour.append(now)
+            if let id = n.taskId {
+                TaskStore.shared.markNudged(id: id)
+                Ledger.shared.nudgeSent(taskId: id, message: n.message, needsBrain: true)
+            }
+            Ledger.shared.briefSent(scenario: n.taskId == nil ? "brief" : "reminder")
+        }
+    }
+
+    // MARK: - Evaluate task
+
+    private func evaluate(task: TaskItem, now: Date) -> NudgeItem? {
+        guard let deadline = task.deadline else { return nil }
+        guard let rule = task.reminderRule else {
+            // Không có rule → nhắc đúng deadline (±1 phút) và 15 phút trước.
+            let diff = deadline.timeIntervalSince(now)
+            let shouldNudge = (diff >= -60 && diff <= 60) || (diff >= 14*60 && diff <= 15*60)
+            guard shouldNudge else { return nil }
+            return makeNudge(task: task, remain: diff, needsBrain: false)
+        }
+
+        // Có rule → so theo offsets.
+        let offsets = rule.offsets ?? ["-15m", "0"]
+        for offset in offsets {
+            let secs = parseOffset(offset)
+            let targetTime = deadline.addingTimeInterval(secs)
+            let diff = targetTime.timeIntervalSince(now)
+            if diff >= -60 && diff <= 60 {
+                guard !recentlyNudged(task: task, now: now) else { return nil }
+                return makeNudge(task: task, remain: deadline.timeIntervalSince(now), needsBrain: rule.needsBrain)
+            }
+        }
+        return nil
+    }
+
+    private func makeNudge(task: TaskItem, remain: TimeInterval, needsBrain: Bool) -> NudgeItem {
+        let template = task.reminderRule?.template ?? "⏰ {title} — {remain}"
+        let remainStr = formatRemain(remain)
+        let msg = template
+            .replacingOccurrences(of: "{title}", with: task.title)
+            .replacingOccurrences(of: "{remain}", with: remainStr)
+        return NudgeItem(message: msg, taskId: task.id, needsBrain: needsBrain)
+    }
+
+    private func recentlyNudged(task: TaskItem, now: Date) -> Bool {
+        guard let last = task.lastNudgedAt else { return false }
+        return now.timeIntervalSince(last) < perTaskCooldown
+    }
+
+    // MARK: - Morning brief
+
+    private func checkMorningBrief(tasks: [TaskItem], now: Date, nudges: inout [NudgeItem]) {
+        let today = dayString(now)
+        guard lastBriefDate != today else { return }
+        // Chỉ brief nếu có task active hoặc deadline hôm nay.
+        let hasWork = tasks.contains { task in
+            guard let d = task.deadline else { return false }
+            return dayString(d) == today
+        } || !tasks.isEmpty
+        guard hasWork else { return }
+
+        lastBriefDate = today
+        UserDefaults.standard.set(today, forKey: "deskbuddy.lastBriefDate")
+
+        let todayTasks = tasks.filter { t in
+            guard let d = t.deadline else { return false }
+            return dayString(d) == today
+        }
+        let summary = todayTasks.isEmpty
+            ? "Good morning! You have \(tasks.count) active task(s)."
+            : "Good morning! \(todayTasks.count) task(s) due today: " + todayTasks.map { $0.title }.joined(separator: ", ") + "."
+        nudges.append(NudgeItem(message: "[morning-brief] \(summary)", taskId: nil, needsBrain: true))
+    }
+
+    // MARK: - Wrap-up (~17:30)
+
+    private func checkWrapUp(tasks: [TaskItem], now: Date, nudges: inout [NudgeItem]) {
+        let cal = Calendar.current
+        let hour = cal.component(.hour, from: now)
+        let minute = cal.component(.minute, from: now)
+        // Bắn một lần trong cửa sổ 17:30–18:00.
+        guard hour == 17 && minute >= 30 || hour == 18 && minute == 0 else { return }
+        let wrapKey = "deskbuddy.lastWrapUp"
+        let today = dayString(now)
+        guard UserDefaults.standard.string(forKey: wrapKey) != today else { return }
+        UserDefaults.standard.set(today, forKey: wrapKey)
+
+        let active = tasks.filter { $0.status == .active }
+        guard !active.isEmpty else { return }
+        let msg = "[wrap-up] End of day: \(active.count) active task(s): " + active.map { $0.title }.joined(separator: ", ")
+        nudges.append(NudgeItem(message: msg, taskId: nil, needsBrain: true))
+    }
+
+    // MARK: - Helpers
+
+    private func parseOffset(_ s: String) -> TimeInterval {
+        // Format: "-1h", "-15m", "0", "+30m"
+        var str = s.trimmingCharacters(in: .whitespaces)
+        let sign: Double = str.hasPrefix("-") ? -1 : 1
+        str = str.trimmingCharacters(in: CharacterSet(charactersIn: "+-"))
+        if str.hasSuffix("h"), let v = Double(str.dropLast()) { return sign * v * 3600 }
+        if str.hasSuffix("m"), let v = Double(str.dropLast()) { return sign * v * 60 }
+        return 0
+    }
+
+    private func formatRemain(_ secs: TimeInterval) -> String {
+        let abs = Int(abs(secs))
+        if abs < 60  { return "now" }
+        if abs < 3600 { return "\(abs / 60)m" }
+        return "\(abs / 3600)h \((abs % 3600) / 60)m"
+    }
+
+    private func dayString(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+}
+
+// MARK: - Supporting types
+
+struct NudgeItem {
+    var message: String
+    var taskId: String?
+    var needsBrain: Bool
+}
+
+enum BubbleActionKind { case done, skip }
+
+struct BubbleAction {
+    var label: String
+    var taskId: String
+    var action: BubbleActionKind
+}

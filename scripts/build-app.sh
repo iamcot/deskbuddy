@@ -9,6 +9,7 @@ echo "▸ Building release…"
 swift build -c release
 
 BIN="$(swift build -c release --show-bin-path)/DeskBuddy"
+MCP_BIN="$(swift build -c release --show-bin-path)/DeskBuddyMCP"
 BUNDLE_RES="$(swift build -c release --show-bin-path)/DeskBuddy_DeskBuddy.bundle"
 
 APP="$ROOT/DeskBuddy.app"
@@ -16,6 +17,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN" "$APP/Contents/MacOS/DeskBuddy"
+[ -f "$MCP_BIN" ] && cp "$MCP_BIN" "$APP/Contents/MacOS/DeskBuddyMCP"
 
 # Copy resource bundle (sprites) vào Contents/Resources/ — Bundle.module dò ở
 # Bundle.main.resourceURL (tức Contents/Resources) khi app được launch qua .app.

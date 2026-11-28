@@ -14,10 +14,22 @@ struct MascotRootView: View {
 
             // Speech bubble phía trên đầu — không tự tắt, có nút X.
             if let text = model.bubble {
-                SpeechBubble(text: text) { model.dismissBubble() }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                    .offset(y: -6)
-                    .zIndex(1)
+                SpeechBubble(text: text, actions: model.bubbleActions) {
+                    model.dismissBubble()
+                } onAction: { action in
+                    switch action.action {
+                    case .done:
+                        TaskStore.shared.complete(id: action.taskId)
+                        Ledger.shared.taskDone(id: action.taskId, title: action.label)
+                    case .skip:
+                        TaskStore.shared.skip(id: action.taskId)
+                        Ledger.shared.taskSkipped(id: action.taskId, title: action.label)
+                    }
+                    model.dismissBubble()
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                .offset(y: -6)
+                .zIndex(1)
             }
 
             MascotView(mood: model.mood, isDND: model.isDND, badgeCount: model.badgeCount)
@@ -39,24 +51,38 @@ struct MascotRootView: View {
     }
 }
 
-/// Bong bóng thoại pixel-ish đơn giản, có nút X để tắt.
+/// Bong bóng thoại pixel-ish đơn giản, có nút X và tuỳ chọn nút Done/Skip.
 struct SpeechBubble: View {
     var text: String
+    var actions: [BubbleAction] = []
     var onDismiss: () -> Void
+    var onAction: ((BubbleAction) -> Void)?
+
     var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            Text(text)
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundColor(.primary)
-                .lineLimit(3)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(action: onDismiss) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 6) {
+                Text(text)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundColor(.primary)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            if !actions.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(actions, id: \.label) { action in
+                        Button(action.label) { onAction?(action) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                    }
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

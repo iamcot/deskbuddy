@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: MascotPanel!
     private var statusItem: NSStatusItem!
     private var chatPanel: ChatPanel?
+    private var reminderScheduler: ReminderScheduler!
 
     private var lastMood: MascotMood = .noSession
     private var previousSessionStates: [String: SessionState] = [:]
@@ -57,6 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         updateStatusIcon(.noSession)
 
+        // Reminder scheduler
+        reminderScheduler = ReminderScheduler(appModel: model, brainSession: brain)
+        reminderScheduler.start()
+
         // Global hotkeys (work from any app).
         // ⌥Space: toggle chat panel.
         toggleHotkey = GlobalHotkey(keyCode: 49, modifiers: .option, id: 1) { [weak self] in
@@ -70,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.stop()
         permissions.stop()
         brain.stop()
+        reminderScheduler.stop()
         toggleHotkey.unregister()
     }
 

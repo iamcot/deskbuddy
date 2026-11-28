@@ -86,8 +86,8 @@ final class BrainSession: @unchecked Sendable {
             "--include-partial-messages",
             "--replay-user-messages",
             "--permission-mode", "default",
-            "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,WebFetch,ListAgents,SendMessage",
-            "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
+            "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,WebFetch,ListAgents,SendMessage,mcp__deskbuddy__add_task,mcp__deskbuddy__list_tasks,mcp__deskbuddy__update_task,mcp__deskbuddy__log_progress,mcp__deskbuddy__complete_task,mcp__deskbuddy__read_ledger",
+            "--strict-mcp-config", "--mcp-config", Self.mcpConfig(),
             "--append-system-prompt", Self.systemPrompt,
         ]
         if isResume {
@@ -453,5 +453,15 @@ final class BrainSession: @unchecked Sendable {
 
     Be concise and focused on the outcome the user needs. Reply in the user's own language.
     """
-}
 
+    /// MCP config JSON trỏ tới DeskBuddyMCP binary cạnh app.
+    static func mcpConfig() -> String {
+        let execDir = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/MacOS").path
+        let mcpBin = "\(execDir)/DeskBuddyMCP"
+        let binExists = FileManager.default.isExecutableFile(atPath: mcpBin)
+        let finalBin = binExists ? mcpBin :
+            (ProcessInfo.processInfo.environment["DESKBUDDY_MCP_BIN"] ?? "DeskBuddyMCP")
+        return "{\"mcpServers\":{\"deskbuddy\":{\"command\":\"\(finalBin)\",\"args\":[]}}}"
+    }
+}
