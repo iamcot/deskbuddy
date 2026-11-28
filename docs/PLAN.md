@@ -208,8 +208,20 @@ Nguyên tắc cốt lõi: **đa số lời nhắc KHÔNG gọi AI.**
 - Lưu JSON tại `~/.deskbuddy/tasks.json` (app chưa có DB; dùng JSON cho khớp pattern hiện tại — không thêm SwiftData/SQLite). `~/.deskbuddy/` không nằm trong thư mục sync cloud.
 - Mỗi task: `{ id, title, note, deadline?, priority, kind: task|project|incident, status, progressLog[], reminderRule, lastNudgedAt?, createdAt }`.
   - `reminderRule`: khi nào nhắc + nhắc kiểu gì (vd `{ offsets: ["-1h","-15m"], template: "...", needsBrain: false }`). `needsBrain=false` → tầng app dựng câu; `true` → đánh thức brain.
+  - `recurrence?`: lịch lặp (xem 4.3a). Null = task một lần.
 - **Add qua brain + tool, không phải form.** Người dùng chat "nhắc tôi gửi báo cáo 5h chiều mai" → brain chính gọi tool MCP `add_task` → ghi tasks.json kèm rule. Tốn token một lần, ngay lúc đang chat sẵn.
-- Tool MCP cho brain: `add_task`, `list_tasks`, `update_task`, `log_progress`, `complete_task`.
+- Tool MCP cho brain: `add_task`, `list_tasks`, `update_task`, `log_progress`, `complete_task`, `delete_task`, `read_ledger`.
+
+### 4.3a Task lặp lại (recurring) — quan trọng, công việc thật dùng nhiều
+Công việc thật đầy task lặp (standup mỗi sáng, báo cáo mỗi thứ 6, review cuối sprint, ăn trưa 12h...). Recurring là phần CỐT LÕI của task store, không phải add-on.
+
+- **Field `recurrence`** trên task: mô tả lịch lặp. Hỗ trợ tối thiểu:
+  - `daily` (mỗi ngày lúc giờ X), `weekly` (thứ mấy trong tuần + giờ), `monthly` (ngày mấy), và `weekdays` (thứ 2–6) vì rất hay dùng cho việc công sở.
+  - Lưu dạng gọn, vd `{ freq: "daily", at: "12:00" }` / `{ freq: "weekly", days: ["fri"], at: "17:00" }`. Giờ theo **local timezone của user** (xem lại bài học timezone: lưu có offset hoặc hiểu là local, đừng ép UTC).
+- **Cơ chế "mốc kế tiếp" (next occurrence):** task recurring KHÔNG tạo sẵn 365 bản. Mỗi task recurring giữ **một `nextFireAt`** (mốc sắp tới). ReminderScheduler tới `nextFireAt` thì: (1) bắn nhắc, (2) **tính `nextFireAt` kế tiếp** từ `recurrence` rồi ghi lại. Vậy một task lặp mãi mà file chỉ giữ một dòng.
+- **Hoàn thành một lần lặp:** bấm ✓ cho lần hôm nay → ghi ledger "đã làm occurrence ngày X" NHƯNG task vẫn active với `nextFireAt` của ngày mai. Khác task một lần (✓ là xong hẳn). Skip một occurrence cũng chỉ bỏ lần đó, không huỷ cả chuỗi.
+- **Dừng hẳn task recurring:** cần hành động riêng ("huỷ nhắc ăn trưa") → `update_task` set `recurrence=null` + đóng, hoặc `delete_task`.
+- **Brain hiểu ngôn ngữ lặp:** "mỗi sáng", "thứ 6 hằng tuần", "ngày 1 mỗi tháng" → brain quy ra `recurrence` rồi `add_task`. Đây là việc của brain, không phải app.
 
 ### 4.4 Scheduler (trái tim proactive)
 - `ReminderScheduler` — `DispatchSourceTimer` tick ~60s. **Tick chỉ là code Swift đọc JSON + so deadline → 0 token.** Chỉ khi thật sự có điều kiện mới sinh nhắc.
