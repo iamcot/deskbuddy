@@ -28,8 +28,24 @@ final class ReminderScheduler {
     init(appModel: AppModel, brainSession: BrainSession) {
         self.appModel = appModel
         self.brainSession = brainSession
-        // Khôi phục lastBriefDate từ UserDefaults.
         lastBriefDate = UserDefaults.standard.string(forKey: "deskbuddy.lastBriefDate") ?? ""
+    }
+
+    /// Trigger thủ công khi user tương tác lần đầu trong ngày
+    /// (gọi từ AppDelegate khi chat GUI mở hoặc khi app foreground).
+    func triggerFirstInteractionIfNeeded() {
+        let today = dayString(Date())
+        guard lastBriefDate != today else { return }
+        let tasks = TaskStore.shared.activeTasks()
+        guard !tasks.isEmpty else { return }
+        // Clear chat cũ trước khi brief
+        appModel?.chat.removeAll()
+        // Gửi brief prompt vào brain
+        let prompt = "[morning-brief] Đầu ngày mới. Dùng list_tasks và read_ledger để xem việc hôm nay rồi tóm tắt ngắn gọn cho user (chỉ nếu có việc, không brief nếu rỗng)."
+        brainSession?.send(prompt, imagePaths: [])
+        lastBriefDate = today
+        UserDefaults.standard.set(today, forKey: "deskbuddy.lastBriefDate")
+        Ledger.shared.briefSent(scenario: "morning-brief")
     }
 
     // MARK: - Lifecycle
@@ -66,9 +82,6 @@ final class ReminderScheduler {
                 pendingNudges.append(nudge)
             }
         }
-        // Kiểm tra morning brief.
-        checkMorningBrief(tasks: tasks, now: now, nudges: &pendingNudges)
-
         // Kiểm tra wrap-up (~17:30–18:00).
         checkWrapUp(tasks: tasks, now: now, nudges: &pendingNudges)
 

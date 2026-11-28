@@ -146,7 +146,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         chatPanel = cp
         cp.show(near: panel.frame)
-        model.dismissBubble()   // mở chat = đã thấy → tắt bong bóng
+        model.dismissBubble()
+        // Lần mở chat đầu tiên trong ngày → morning brief
+        reminderScheduler.triggerFirstInteractionIfNeeded()
     }
 
     // MARK: - Menu bar
