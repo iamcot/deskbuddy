@@ -24,6 +24,8 @@ final class AppModel: ObservableObject {
     @Published var pendingImages: [String] = []
     /// Text dài đính kèm dưới dạng chip (≥ 500 ký tự paste vào input).
     @Published var pendingTexts: [String] = []
+    /// File bất kỳ đính kèm (không phải ảnh) — brain nhận path tự Read.
+    @Published var pendingFiles: [String] = []
 
     var badgeCount: Int { sessions.count }
     /// Skin nhân vật hiện tại.

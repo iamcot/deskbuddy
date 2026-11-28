@@ -252,8 +252,8 @@ struct ChatView: View {
 
     private var inputBar: some View {
         VStack(spacing: 6) {
-            // Hàng đính kèm: ảnh + text chip (nếu có).
-            if !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty {
+            // Hàng đính kèm: ảnh + text chip + file chip.
+            if !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty || !model.pendingFiles.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(model.pendingImages, id: \.self) { path in
@@ -262,18 +262,26 @@ struct ChatView: View {
                         ForEach(Array(model.pendingTexts.enumerated()), id: \.offset) { i, txt in
                             textChip(txt, index: i)
                         }
+                        ForEach(model.pendingFiles, id: \.self) { path in
+                            fileChip(path)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
-                Button(action: pickImages) {
+                Menu {
+                    Button("Image") { pickImages() }
+                    Button("Any file") { pickFiles() }
+                } label: {
                     Image(systemName: "plus.circle")
                         .font(.system(size: 18))
                         .foregroundColor(ChatTheme.secondary)
                 }
-                .buttonStyle(.plain)
-                .help("Attach image")
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Attach")
 
                 ChatInputView(
                     text: $input,
@@ -300,7 +308,7 @@ struct ChatView: View {
     }
 
     private var canSend: Bool {
-        !input.trimmingCharacters(in: .whitespaces).isEmpty || !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty
+        !input.trimmingCharacters(in: .whitespaces).isEmpty || !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty || !model.pendingFiles.isEmpty
     }
 
     /// Thumbnail ảnh đính kèm + nút X bỏ.
@@ -360,6 +368,64 @@ struct ChatView: View {
         return String(format: "%.1fKB", Double(bytes) / 1024)
     }
 
+    private func fileChip(_ path: String) -> some View {
+        ZStack(alignment: .topTrailing) {
+            HStack(spacing: 4) {
+                Image(systemName: fileIcon(path))
+                    .font(.system(size: 11))
+                Text(URL(fileURLWithPath: path).lastPathComponent)
+                    .font(.system(size: 11, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 120)
+            }
+            .foregroundColor(ChatTheme.secondary)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(ChatTheme.toolBlock))
+
+            Button {
+                model.pendingFiles.removeAll { $0 == path }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white, Color.black.opacity(0.55))
+            }
+            .buttonStyle(.plain)
+            .offset(x: 4, y: -4)
+        }
+        .padding(6)
+    }
+
+    private func fileIcon(_ path: String) -> String {
+        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        switch ext {
+        case "pdf":                          return "doc.richtext"
+        case "swift","py","js","ts","rb","go","rs","java","kt","c","cpp","h": return "chevron.left.forwardslash.chevron.right"
+        case "md","txt","log":               return "doc.text"
+        case "json","yaml","yml","toml":     return "doc.badge.gearshape"
+        case "csv","xlsx","xls":             return "tablecells"
+        case "zip","tar","gz":               return "archivebox"
+        default:                             return "doc"
+        }
+    }
+
+    private func pickFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = []  // tất cả loại file
+        if panel.runModal() == .OK {
+            let imageExts: Set<String> = ["png","jpg","jpeg","gif","webp","heic","heif","bmp","tiff"]
+            for url in panel.urls {
+                if imageExts.contains(url.pathExtension.lowercased()) {
+                    model.pendingImages.append(url.path)
+                } else {
+                    model.pendingFiles.append(url.path)
+                }
+            }
+        }
+    }
+
     private func pickImages() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -372,15 +438,20 @@ struct ChatView: View {
 
     private func sendNow() {
         let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty || !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty else { return }
-        // Gộp text chips + input thành 1 message.
+        guard !t.isEmpty || !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty || !model.pendingFiles.isEmpty else { return }
         var parts = model.pendingTexts
+        // File paths — brain tự Read
+        if !model.pendingFiles.isEmpty {
+            let fileLine = model.pendingFiles.map { "File: \($0)" }.joined(separator: "\n")
+            parts.append(fileLine)
+        }
         if !t.isEmpty { parts.append(t) }
         let full = parts.joined(separator: "\n\n")
         onSend(full, model.pendingImages)
         input = ""
         model.pendingImages = []
         model.pendingTexts = []
+        model.pendingFiles = []
     }
 
     // MARK: - Status bar (đáy) — khớp mockup: ● state · N repos · $cost

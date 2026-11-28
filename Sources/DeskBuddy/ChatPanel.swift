@@ -55,10 +55,13 @@ final class ChatPanel: NSPanel {
         if let bg = NSColor(ChatTheme.background).cgColor as CGColor? {
             hosting.layer?.backgroundColor = bg
         }
-        // Nhận kéo-thả file ảnh → đổ vào model.pendingImages.
         (hosting as? DropHostingView)?.onDropImages = { [weak self] paths in
             guard let self else { return }
             DispatchQueue.main.async { self.model.pendingImages.append(contentsOf: paths) }
+        }
+        (hosting as? DropHostingView)?.onDropFiles = { [weak self] paths in
+            guard let self else { return }
+            DispatchQueue.main.async { self.model.pendingFiles.append(contentsOf: paths) }
         }
         contentView = hosting
     }
@@ -212,16 +215,9 @@ final class ChatPanel: NSPanel {
     }
 }
 
-/// NSHostingView nhận kéo-thả file ảnh (SwiftUI .onDrop không hoạt động tin cậy
-/// trên nonactivatingPanel). Lọc file ảnh, trả path qua onDropImages.
-///
-/// Cũng chống NHÁY TRẮNG khi click text có `.textSelection(.enabled)`:
-/// textSelection tạo một NSTextView ẩn; click vào nó đổi firstResponder của
-/// window. Với panel `isOpaque=false` + `backgroundColor=.clear`, AppKit xoá
-/// backing store của window về clear trong chu kỳ redraw rồi mới composite lại
-/// layer → lộ 1 frame trắng. Layer opaque + bỏ focus ring để cắt nguồn redraw.
 final class DropHostingView: NSHostingView<AnyView> {
     var onDropImages: (([String]) -> Void)?
+    var onDropFiles: (([String]) -> Void)?
     private let imageExts: Set<String> = ["png","jpg","jpeg","gif","webp","heic","heif","bmp","tiff"]
 
     required init(rootView: AnyView) {
@@ -230,26 +226,25 @@ final class DropHostingView: NSHostingView<AnyView> {
     }
     @MainActor required init?(coder: NSCoder) { fatalError("init(coder:) not implemented") }
 
-    // Click vào hidden NSTextView (do `.textSelection` tạo) đổi first-responder
-    // → AppKit vẽ focus ring quanh hosting view → kéo theo 1 lần redraw/erase
-    // làm lộ nền clear của window (nháy trắng). Bỏ focus-ring ở đây để cắt
-    // nguồn redraw đó. (NSTextView con tự quản selection, không cần ring này.)
-    override func drawFocusRingMask() { /* no-op → no focus ring, no flash */ }
+    override func drawFocusRingMask() { }
     override var focusRingMaskBounds: NSRect { .zero }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        imagePaths(from: sender).isEmpty ? [] : .copy
+        allPaths(from: sender).isEmpty ? [] : .copy
     }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        let paths = imagePaths(from: sender)
-        guard !paths.isEmpty else { return false }
-        onDropImages?(paths)
+        let all = allPaths(from: sender)
+        guard !all.isEmpty else { return false }
+        let imgs = all.filter { imageExts.contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }
+        let files = all.filter { !imageExts.contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }
+        if !imgs.isEmpty { onDropImages?(imgs) }
+        if !files.isEmpty { onDropFiles?(files) }
         return true
     }
-    private func imagePaths(from sender: NSDraggingInfo) -> [String] {
+    private func allPaths(from sender: NSDraggingInfo) -> [String] {
         guard let urls = sender.draggingPasteboard.readObjects(
             forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
         else { return [] }
-        return urls.filter { imageExts.contains($0.pathExtension.lowercased()) }.map { $0.path }
+        return urls.map { $0.path }
     }
 }
