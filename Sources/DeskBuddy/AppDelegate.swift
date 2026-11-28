@@ -308,11 +308,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func clearChat() {
-        model.chat.removeAll()
-        // Reset brief date để sáng mai brief lại
-        brain.clearSession()
-        model.showBubble("Chat cleared")
-        rebuildMenu()
+        // Gửi prompt tổng kết vào brain trước khi clear
+        let summaryPrompt = """
+        [daily-summary] Trước khi clear chat, hãy tổng kết ngày hôm nay thành vài đoạn ngắn gọn:
+        - Hôm nay đã làm gì (dùng list_tasks và read_ledger để bổ sung)
+        - Quyết định / thay đổi quan trọng
+        - Việc còn dở, cần làm tiếp
+        - Note quan trọng khác
+        Ghi tóm tắt vào ledger bằng tool write (tạo file ~/.deskbuddy/daily/YYYY-MM-DD.md), rồi trả lời tóm tắt cho user thấy. Sau đó kết thúc bằng dòng [SUMMARY_DONE].
+        """
+        brain.send(summaryPrompt, imagePaths: [])
+        model.showBubble("Đang tổng kết ngày…")
+
+        // Theo dõi khi brain reply xong (có [SUMMARY_DONE]) → clear
+        waitForSummaryAndClear()
+    }
+
+    private func waitForSummaryAndClear() {
+        // Poll mỗi 1s, tối đa 60s
+        var attempts = 0
+        func check() {
+            attempts += 1
+            let lastMsg = model.chat.last
+            if let text = lastMsg?.text, text.contains("[SUMMARY_DONE]"), lastMsg?.streaming == false {
+                // Brain xong → clear
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    self.model.chat.removeAll()
+                    self.brain.clearSession()
+                    self.model.showBubble("Chat cleared. Tóm tắt đã ghi vào ledger.")
+                    self.rebuildMenu()
+                }
+                return
+            }
+            if attempts < 60 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { check() }
+            } else {
+                // Timeout → clear luôn
+                self.model.chat.removeAll()
+                self.brain.clearSession()
+                self.model.showBubble("Chat cleared.")
+                self.rebuildMenu()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { check() }
     }
 
     @objc private func quit() {
