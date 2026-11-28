@@ -13,7 +13,7 @@ struct ChatView: View {
 
     @State private var input = ""
     @State private var showSessions = false
-    @FocusState private var inputFocused: Bool
+    @State private var inputFocused = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,7 +46,6 @@ struct ChatView: View {
             return .handled
         })
         .onAppear {
-            // Auto-focus ô input khi mở chat (chờ 1 nhịp cho view dựng xong).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { inputFocused = true }
         }
     }
@@ -257,18 +256,12 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .help("Attach image")
 
-                TextField("Message \(Branding.displayName)…", text: $input, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...6)
-                    .focused($inputFocused)
-                    .onKeyPress(keys: [.return]) { press in
-                        if press.modifiers.contains(.shift) {
-                            return .ignored          // Shift+Enter → xuống dòng (TextField tự xử)
-                        }
-                        // Enter hoặc Cmd+Enter → gửi/queue (gửi được cả khi brain đang chạy)
-                        sendNow()
-                        return .handled
-                    }
+                ChatInputView(
+                    text: $input,
+                    placeholder: "Message \(Branding.displayName)…",
+                    isFocused: inputFocused,
+                    onSend: sendNow
+                )
                 Button(action: sendNow) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 20))
