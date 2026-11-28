@@ -5,29 +5,41 @@ final class SessionStateMachineTests: XCTestCase {
     private let now: Double = 1_000_000_000_000  // ms epoch cố định
 
     func testIdleStatus() {
-        let s = SessionStateMachine.state(rawStatus: "idle", updatedAt: now, now: now)
+        let s = SessionStateMachine.state(rawStatus: "idle", hookWaiting: false, updatedAt: now, now: now)
         XCTAssertEqual(s, .idle)
     }
 
     func testBusyStatusIsWorking() {
-        let s = SessionStateMachine.state(rawStatus: "busy", updatedAt: now, now: now)
+        let s = SessionStateMachine.state(rawStatus: "busy", hookWaiting: false, updatedAt: now, now: now)
         XCTAssertEqual(s, .working)
     }
 
     func testUnknownStatusFallsBackToIdle() {
-        let s = SessionStateMachine.state(rawStatus: "something", updatedAt: now, now: now)
+        let s = SessionStateMachine.state(rawStatus: "something", hookWaiting: false, updatedAt: now, now: now)
         XCTAssertEqual(s, .idle)
     }
 
     func testNilStatusFallsBackToIdle() {
-        let s = SessionStateMachine.state(rawStatus: nil, updatedAt: now, now: now)
+        let s = SessionStateMachine.state(rawStatus: nil, hookWaiting: false, updatedAt: now, now: now)
         XCTAssertEqual(s, .idle)
     }
 
     // Nguồn chính = status của Claude Code. "waiting" → chờ user.
     func testWaitingStatusIsWaitingForUser() {
-        let s = SessionStateMachine.state(rawStatus: "waiting", updatedAt: now, now: now)
+        let s = SessionStateMachine.state(rawStatus: "waiting", hookWaiting: false, updatedAt: now, now: now)
         XCTAssertEqual(s, .waitingForUser)
+    }
+
+    // Hook báo chờ user SỚM hơn status (vd idle_prompt khi status còn idle) → vẫn chờ user.
+    func testHookWaitingWhileIdleIsWaiting() {
+        let s = SessionStateMachine.state(rawStatus: "idle", hookWaiting: true, updatedAt: now, now: now)
+        XCTAssertEqual(s, .waitingForUser)
+    }
+
+    // busy LUÔN thắng cờ hook — session đang chạy thật, không treo như bug TTL cũ.
+    func testBusyBeatsHookWaiting() {
+        let s = SessionStateMachine.state(rawStatus: "busy", hookWaiting: true, updatedAt: now, now: now)
+        XCTAssertEqual(s, .working)
     }
 
     // Lý do chờ: hook phân biệt permission/input; không hook thì suy từ waitingFor.
@@ -52,19 +64,19 @@ final class SessionStateMachineTests: XCTestCase {
 
     func testBusyBecomesStaleAfterThreshold() {
         let old = now - (SessionStateMachine.staleThreshold * 1000) - 60_000  // quá ngưỡng 1 phút
-        let s = SessionStateMachine.state(rawStatus: "busy", updatedAt: old, now: now)
+        let s = SessionStateMachine.state(rawStatus: "busy", hookWaiting: false, updatedAt: old, now: now)
         XCTAssertEqual(s, .stale)
     }
 
     func testBusyNotStaleWithinThreshold() {
         let recent = now - 60_000  // 1 phút trước
-        let s = SessionStateMachine.state(rawStatus: "busy", updatedAt: recent, now: now)
+        let s = SessionStateMachine.state(rawStatus: "busy", hookWaiting: false, updatedAt: recent, now: now)
         XCTAssertEqual(s, .working)
     }
 
     func testIdleNeverStale() {
         let old = now - (SessionStateMachine.staleThreshold * 1000) - 999_999
-        let s = SessionStateMachine.state(rawStatus: "idle", updatedAt: old, now: now)
+        let s = SessionStateMachine.state(rawStatus: "idle", hookWaiting: false, updatedAt: old, now: now)
         XCTAssertEqual(s, .idle)
     }
 

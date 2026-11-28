@@ -85,23 +85,28 @@ enum SessionStateMachine {
     /// > ngưỡng này mà `updatedAt` không đổi trong khi busy → coi là stale.
     static let staleThreshold: TimeInterval = 30 * 60
 
-    /// Quyết định state của một phiên. Nguồn CHÍNH là `status` do Claude Code ghi:
-    /// "waiting" nghĩa là đang chờ user (chính xác, tự clear khi Claude đổi status).
-    /// Hook chỉ dùng để biết LÝ DO chờ (permission/input), không còn quyết định state.
+    /// Quyết định state của một phiên.
+    /// Nguồn chính là `status` do Claude Code ghi: "waiting" → chờ user (tự clear khi đổi).
+    /// Ngoài ra, hook (`idle_prompt`/`PermissionRequest`) có thể báo "chờ user" SỚM hơn khi
+    /// status chưa kịp chuyển — ta tôn trọng cờ hook MIỄN LÀ status không phải "busy".
+    /// `busy` luôn thắng (session đang chạy thật) nên không bao giờ treo như bug TTL cũ.
     /// - rawStatus: field `status` ("busy"/"idle"/"waiting"/khác).
+    /// - hookWaiting: hook đang báo phiên chờ user (permission/input).
     /// - updatedAt: ms epoch, lần cuối phiên đổi trạng thái.
     /// - now: thời điểm hiện tại (ms epoch) — tham số hoá để test.
     static func state(
         rawStatus: String?,
+        hookWaiting: Bool,
         updatedAt: Double,
         now: Double
     ) -> SessionState {
-        switch rawStatus {
-        case "waiting":
-            return .waitingForUser
-        case "busy":
+        if rawStatus == "busy" {
             let ageSec = (now - updatedAt) / 1000.0
             return ageSec > staleThreshold ? .stale : .working
+        }
+        // Không busy: "waiting" của status, hoặc cờ hook, đều → chờ user.
+        if rawStatus == "waiting" || hookWaiting { return .waitingForUser }
+        switch rawStatus {
         case "idle":
             return .idle
         default:
@@ -233,14 +238,16 @@ final class StatusMonitor: @unchecked Sendable {
             let waitKind = waiting[sid]
             let state = SessionStateMachine.state(
                 rawStatus: f.status,
+                hookWaiting: waitKind != nil,
                 updatedAt: f.updatedAt ?? 0,
                 now: now
             )
             let waitingMessage: String? = (state == .waitingForUser)
                 ? SessionStateMachine.waitingReason(hookKind: waitKind, waitingFor: f.waitingFor)
                 : nil
-            // Phiên không còn chờ nữa (status đã đổi) → dọn cờ hook cũ nếu còn.
-            if state != .waitingForUser, waitKind != nil { onSessionResumed?(sid) }
+            // Session đang chạy lại thật (busy) mà còn cờ hook cũ → dọn (self-heal).
+            // KHÔNG dọn khi idle+hook: đó vẫn là "chờ input", giữ cờ.
+            if f.status == "busy", waitKind != nil { onSessionResumed?(sid) }
 
             live.append(SessionInfo(
                 sessionId: sid,
