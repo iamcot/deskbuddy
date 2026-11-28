@@ -74,11 +74,24 @@ final class ChatPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// ⌘↑: expand/collapse — chạy trước responder chain nên không bị TextField nuốt.
+    /// ⌘↑: expand/collapse — xử lý trước. Các Cmd key khác (C/V/A/Z/X) forward thẳng
+    /// vào firstResponder vì nonactivatingPanel hay nuốt chúng.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.keyCode == 126 && event.modifierFlags.contains(.command) {
             toggleExpand()
             return true
+        }
+        // Forward Cmd+C/V/A/Z/X xuống firstResponder (NSTextView).
+        if event.modifierFlags.contains(.command),
+           let fr = firstResponder as? NSTextView {
+            switch event.keyCode {
+            case 8:  fr.copy(nil);              return true  // C
+            case 9:  fr.paste(nil);             return true  // V
+            case 0:  fr.selectAll(nil);         return true  // A
+            case 6:  fr.undoManager?.undo();    return true  // Z
+            case 7:  fr.cut(nil);               return true  // X
+            default: break
+            }
         }
         return super.performKeyEquivalent(with: event)
     }
