@@ -5,7 +5,7 @@ import SwiftUI
 /// Danh sách phiên nằm trong tab trượt ra từ nút header.
 struct ChatView: View {
     @ObservedObject var model: AppModel
-    var onSend: (String) -> Void
+    var onSend: (String, [String]) -> Void
     var onClose: () -> Void = {}
     var onToggleExpand: () -> Void = {}
     var onSelectModel: (String) -> Void = { _ in }
@@ -41,6 +41,10 @@ struct ChatView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundColor(ChatTheme.foreground)
+        .environment(\.openURL, OpenURLAction { url in
+            NSWorkspace.shared.open(url)
+            return .handled
+        })
         .onAppear {
             // Auto-focus ô input khi mở chat (chờ 1 nhịp cho view dựng xong).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { inputFocused = true }
@@ -232,29 +236,98 @@ struct ChatView: View {
     // MARK: - Input
 
     private var inputBar: some View {
-        HStack(spacing: 8) {
-            TextField("Message \(Branding.displayName)…", text: $input, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...4)
-                .focused($inputFocused)
-                .onSubmit(sendNow)
-            Button(action: sendNow) {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 20))
-                    .foregroundColor(input.trimmingCharacters(in: .whitespaces).isEmpty ? .secondary : .accentColor)
+        VStack(spacing: 6) {
+            // Hàng ảnh đính kèm (nếu có), mỗi ảnh có nút X để bỏ.
+            if !model.pendingImages.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(model.pendingImages, id: \.self) { path in
+                            attachmentThumb(path)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain)
-            .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
+            HStack(spacing: 8) {
+                Button(action: pickImages) {
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 18))
+                        .foregroundColor(ChatTheme.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Attach image")
+
+                TextField("Message \(Branding.displayName)…", text: $input, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...6)
+                    .focused($inputFocused)
+                    .onKeyPress(keys: [.return]) { press in
+                        if press.modifiers.contains(.shift) {
+                            return .ignored          // Shift+Enter → xuống dòng (TextField tự xử)
+                        }
+                        // Enter hoặc Cmd+Enter → gửi/queue (gửi được cả khi brain đang chạy)
+                        sendNow()
+                        return .handled
+                    }
+                Button(action: sendNow) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundColor(canSend ? .accentColor : .secondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSend)
+                .help(brainBusy ? "Queue message (brain is running)" : "Send")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
     }
 
+    private var canSend: Bool {
+        !input.trimmingCharacters(in: .whitespaces).isEmpty || !model.pendingImages.isEmpty
+    }
+
+    /// Thumbnail ảnh đính kèm + nút X bỏ.
+    private func attachmentThumb(_ path: String) -> some View {
+        ZStack(alignment: .topTrailing) {
+            if let img = NSImage(contentsOfFile: path) {
+                Image(nsImage: img).resizable().scaledToFill()
+                    .frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+            } else {
+                RoundedRectangle(cornerRadius: 6).fill(ChatTheme.toolBlock)
+                    .frame(width: 48, height: 48)
+                    .overlay(Image(systemName: "photo").foregroundColor(ChatTheme.secondary))
+            }
+            Button {
+                model.pendingImages.removeAll { $0 == path }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white, Color.black.opacity(0.55))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(6)   // chừa chỗ cho nút X khỏi bị cắt khi ở sát mép
+    }
+
+    private func pickImages() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.image]
+        if panel.runModal() == .OK {
+            model.pendingImages.append(contentsOf: panel.urls.map { $0.path })
+        }
+    }
+
     private func sendNow() {
         let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        onSend(t)
+        guard !t.isEmpty || !model.pendingImages.isEmpty else { return }
+        onSend(t, model.pendingImages)
         input = ""
+        model.pendingImages = []
     }
 
     // MARK: - Status bar (đáy) — khớp mockup: ● state · N repos · $cost
@@ -272,7 +345,7 @@ struct ChatView: View {
                 Text("$\(model.brainCostUsd, specifier: "%.2f")")
             }
             Spacer()
-            Text("⇧⏎ newline")
+            Text(brainBusy ? "⌘⏎ queue · ⇧⏎ newline" : "⇧⏎ newline")
         }
         .font(.system(size: 10, design: .monospaced))
         .foregroundColor(ChatTheme.secondary)

@@ -21,12 +21,12 @@ enum ChatTheme {
     // MARK: - Code block / diff
     /// Nền khối code (hơi tối hơn nền, kiểu giấy kẻ).
     static let codeBackground = Color(red: 0.945, green: 0.933, blue: 0.903)
-    /// Dòng diff thêm (+): nền xanh lá nhạt + chữ xanh đậm.
-    static let diffAddBg = Color(red: 0.42, green: 0.82, blue: 0.35).opacity(0.18)
-    static let diffAddFg = Color(red: 0.14, green: 0.45, blue: 0.11)
-    /// Dòng diff bớt (-): nền đỏ nhạt + chữ đỏ đậm.
-    static let diffDelBg = Color(red: 0.95, green: 0.35, blue: 0.33).opacity(0.16)
-    static let diffDelFg = Color(red: 0.6, green: 0.12, blue: 0.1)
+    /// Dòng diff thêm (+): nền xanh nhạt, CHỮ xanh lá tươi (kiểu iTerm).
+    static let diffAddBg = Color(red: 0.42, green: 0.82, blue: 0.35).opacity(0.13)
+    static let diffAddFg = Color(red: 0.18, green: 0.62, blue: 0.24)
+    /// Dòng diff bớt (-): nền đỏ nhạt, CHỮ đỏ tươi.
+    static let diffDelBg = Color(red: 0.95, green: 0.35, blue: 0.33).opacity(0.11)
+    static let diffDelFg = Color(red: 0.84, green: 0.25, blue: 0.22)
     /// Dòng hunk header (@@) / meta: xám.
     static let diffMeta = Color(red: 0.45, green: 0.42, blue: 0.38)
 }

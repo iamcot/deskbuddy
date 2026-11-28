@@ -1,5 +1,32 @@
 import SwiftUI
 
+/// Copy text vào clipboard (dùng chung cho nút copy message/code).
+@MainActor func copyToClipboard(_ s: String) {
+    let pb = NSPasteboard.general
+    pb.clearContents()
+    pb.setString(s, forType: .string)
+}
+
+/// Nút copy nhỏ, mờ, hiện rõ khi hover.
+struct CopyButton: View {
+    let text: String
+    @State private var copied = false
+    var body: some View {
+        Button {
+            copyToClipboard(text)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 10))
+                .foregroundColor(ChatTheme.secondary)
+                .padding(4)
+        }
+        .buttonStyle(.plain)
+        .help("Copy")
+    }
+}
+
 /// Một lượt chat: bong bóng user (phải) / assistant (trái, markdown + tool calls).
 struct ChatMessageView: View {
     let message: ChatMessage
@@ -8,12 +35,26 @@ struct ChatMessageView: View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 40)
-                Text(message.text)
-                    .font(.system(size: 13))
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 12)
-                        .fill(ChatTheme.userBubble))
-                    .textSelection(.enabled)
+                VStack(alignment: .trailing, spacing: 6) {
+                    // Ảnh đính kèm (nếu có). Click để mở bằng Preview.
+                    ForEach(message.imagePaths, id: \.self) { path in
+                        if let img = NSImage(contentsOfFile: path) {
+                            Image(nsImage: img).resizable().scaledToFit()
+                                .frame(maxWidth: 220, maxHeight: 180)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                                .help("Open image")
+                        }
+                    }
+                    if !message.text.isEmpty {
+                        Text(message.text)
+                            .font(.system(size: 13))
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 12)
+                                .fill(ChatTheme.userBubble))
+                            .textSelection(.enabled)
+                    }
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -43,12 +84,36 @@ struct ChatMessageView: View {
     }
 
     /// Render markdown bằng Foundation (không thêm dependency). Fallback text thô.
+    /// Sau đó dò các đường dẫn file trần → gắn link file:// (gạch chân nét đứt, click mở).
     private func rendered(_ s: String) -> AttributedString {
+        var attr: AttributedString
         if let a = try? AttributedString(
             markdown: s,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) { return a }
-        return AttributedString(s)
+        ) { attr = a } else { attr = AttributedString(s) }
+        linkifyPaths(&attr)
+        return attr
+    }
+
+    /// Tìm chuỗi trông như đường dẫn file (tuyệt đối /…, ~/…, hoặc a/b.ext) và biến
+    /// thành link file:// để click mở trong Finder/editor. Chỉ gắn nếu chưa là link.
+    private func linkifyPaths(_ attr: inout AttributedString) {
+        let plain = String(attr.characters)
+        // /abs/path.ext | ~/path.ext | rel/dir/file.ext — có ít nhất 1 "/" và đuôi mở rộng.
+        let pattern = #"(~?/?[\w.\-]+/[\w./\-]+\.[A-Za-z0-9]{1,8})"#
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return }
+        let ns = plain as NSString
+        for m in re.matches(in: plain, range: NSRange(location: 0, length: ns.length)).reversed() {
+            let pathStr = ns.substring(with: m.range)
+            guard let r = Range(m.range, in: attr) else { continue }
+            if attr[r].link != nil { continue }  // đã là link markdown → bỏ qua
+            let expanded = (pathStr as NSString).expandingTildeInPath
+            guard let url = URL(string: "file://" + expanded
+                .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!) else { continue }
+            attr[r].link = url
+            attr[r].underlineStyle = Text.LineStyle(pattern: .dot)
+            attr[r].foregroundColor = .accentColor
+        }
     }
 }
 
@@ -172,18 +237,28 @@ struct MessageSegment: Identifiable {
 struct CodeBlock: View {
     let code: String
     var isDiff: Bool = false
+    @State private var hovering = false
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line.isEmpty ? " " : line)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundColor(fg(line))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(bg(line))
+                ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
+                    HStack(alignment: .top, spacing: 0) {
+                        if isDiff {
+                            // Gutter: dấu +/- (kiểu iTerm), tách khỏi code.
+                            Text(sign(line))
+                                .frame(width: 16, alignment: .center)
+                                .foregroundColor(signColor(line))
+                        }
+                        Text(bodyText(line).isEmpty ? " " : bodyText(line))
+                            .foregroundColor(isDiff ? signColor(line) : ChatTheme.foreground)
+                            .padding(.leading, isDiff ? 2 : 10)
+                            .padding(.trailing, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .padding(.vertical, 1)
+                    .background(bg(line))
                 }
             }
             .padding(.vertical, 6)
@@ -191,16 +266,40 @@ struct CodeBlock: View {
         .textSelection(.enabled)
         .background(RoundedRectangle(cornerRadius: 8).fill(ChatTheme.codeBackground))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatTheme.divider, lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            if hovering {
+                CopyButton(text: copyText)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(ChatTheme.codeBackground))
+                    .padding(4)
+            }
+        }
+        .onHover { hovering = $0 }
+    }
+
+    /// Text để copy: với diff, bỏ ký tự +/- đầu dòng để copy ra code sạch.
+    private var copyText: String {
+        guard isDiff else { return code }
+        return lines.map { bodyText($0) }.joined(separator: "\n")
     }
 
     private var lines: [String] { code.components(separatedBy: "\n") }
 
-    private func fg(_ line: String) -> Color {
-        guard isDiff else { return ChatTheme.foreground }
-        if line.hasPrefix("@@") { return ChatTheme.diffMeta }
+    /// Dấu gutter cho dòng diff.
+    private func sign(_ line: String) -> String {
+        if line.hasPrefix("+") { return "+" }
+        if line.hasPrefix("-") { return "–" }
+        return ""
+    }
+    private func signColor(_ line: String) -> Color {
         if line.hasPrefix("+") { return ChatTheme.diffAddFg }
         if line.hasPrefix("-") { return ChatTheme.diffDelFg }
-        return ChatTheme.foreground
+        return ChatTheme.foreground   // dòng context/không đổi → chữ thường
+    }
+    /// Phần code (bỏ ký tự +/- đầu dòng khi là diff, để nó chỉ nằm ở gutter).
+    private func bodyText(_ line: String) -> String {
+        guard isDiff else { return line }
+        if line.hasPrefix("+") || line.hasPrefix("-") { return String(line.dropFirst()) }
+        return line
     }
 
     private func bg(_ line: String) -> Color {
