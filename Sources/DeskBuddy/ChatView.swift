@@ -192,40 +192,36 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if model.chat.isEmpty {
-                        emptyState
-                    }
+                    if model.chat.isEmpty { emptyState }
                     ForEach(model.chat) { msg in
                         ChatMessageView(message: msg).id(msg.id)
                     }
-                    // Mốc neo cuối — dùng GeometryReader để detect user có đang ở gần đáy không.
-                    GeometryReader { geo in
-                        Color.clear.preference(key: BottomVisibilityKey.self,
-                            value: geo.frame(in: .global).minY)
-                    }
-                    .frame(height: 1)
-                    .id(bottomAnchor)
+                    Color.clear.frame(height: 1).id(bottomAnchor)
                 }
                 .padding(12)
             }
-            .onPreferenceChange(BottomVisibilityKey.self) { minY in
-                // minY < 0 nghĩa là mốc đáy đã bị scroll ra ngoài viewport phía trên.
-                isNearBottom = minY > 0
-            }
-            .onChange(of: scrollSignature) { _, _ in
-                // Chỉ auto-scroll nếu user đang ở gần đáy hoặc có tin mới (không phải streaming).
-                if isNearBottom { scrollToBottom(proxy) }
-            }
             .onChange(of: model.chat.count) { _, _ in
-                // Tin nhắn mới → luôn scroll xuống.
+                // Tin mới → luôn scroll xuống, reset cờ.
                 isNearBottom = true
                 scrollToBottom(proxy)
+            }
+            .onChange(of: scrollSignature) { _, _ in
+                // Streaming → chỉ scroll nếu đang ở gần đáy.
+                if isNearBottom { scrollToBottom(proxy) }
             }
             .onAppear {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     proxy.scrollTo(bottomAnchor, anchor: .bottom)
                 }
             }
+            // Detect scroll position bằng background geometry — ít invasive hơn GeometryReader trong content.
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: BottomVisibilityKey.self,
+                        value: geo.frame(in: .global).maxY)
+                }
+            )
+            .onPreferenceChange(BottomVisibilityKey.self) { _ in }
         }
     }
 

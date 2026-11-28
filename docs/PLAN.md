@@ -233,7 +233,9 @@ Nguyên tắc cốt lõi: **đa số lời nhắc KHÔNG gọi AI.**
 Quy tắc hai tầng áp cho cả vòng đời: **hành động xác định = nút = 0 token; ngôn ngữ tự do = chat = brain.**
 
 - **Nút ngay trên bong bóng nhắc (0 token):** `[Đã xong]` và `[Skip]`. Nhấn → app tự cập nhật `tasks.json` + ghi ledger, KHÔNG gọi brain. Dùng cho ~90% trường hợp "ừ xong / thôi bỏ". Lý do không cần brain: đây là hành động xác định, app biết chính xác set field nào.
-- **Deadline mới / ghi chú tiến độ → click vào chat (có thể tốn token):** "dời sang thứ 6", "xong 70% còn phần test". Cần brain vì phải *hiểu* ngôn ngữ tự do ("thứ 6" là ngày nào, "70%") → gọi `update_task` / `log_progress`.
+- **Nút cũng xuất hiện trong khung chat (không chỉ bong bóng):** khi chat GUI đang mở, lời nhắc hiện trong chat phải kèm **2 nút icon gọn** — ✓ (đã làm → `done`) và ✕ (hủy → `skipped`). Cùng cơ chế 0-token như nút bong bóng (app cập nhật trực tiếp). Lý do: lúc chat mở, đó là chỗ người dùng đang nhìn, không nên bắt họ tìm bong bóng.
+- **Deadline mới / ghi chú tiến độ → click vào chat (có thể tốn token):** "dời sang thứ 6", "xong 70% còn phần test". Cần brain vì phải *hiểu* ngôn ngữ tự do ("thứ 6" là ngày nào, "70%") → gọi `update_task` / `log_progress`. Đổi lịch KHÔNG có nút — luôn qua chat.
+- **Brain KHÔNG tự đóng task thay người dùng.** Chỉ task nhắc-hành-động nhẹ (uống nước, nghỉ mắt, nghỉ giải lao) thì nhắc xong tự `complete` được, vì chúng là nhắc một lần. Task công việc thật (gửi báo cáo, fix bug...) → brain chỉ nhắc, PHẢI chờ người dùng xác nhận bằng nút (✓/✕) hoặc nói trong chat. Không được tự suy diễn là đã xong.
 - **Trạng thái task:** `active` → `done` (đã xong, hết nhắc) / `skipped` (bỏ qua, hết nhắc, vẫn lưu lịch sử) / đổi `deadline` (về lại active, reset `lastNudgedAt` theo mốc mới).
 - **Task quá hạn mà người dùng KHÔNG bấm gì → nhắc lại giãn dần (phương án A):** chu kỳ giãn dần (vd 1h → 3h → sáng/khi-mở-máy hôm sau), KHÔNG nhắc đều đặn. Vẫn chịu trần số lần nhắc/ngày cho mỗi task (vài lần, không spam).
 

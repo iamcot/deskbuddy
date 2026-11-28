@@ -78,6 +78,7 @@ struct ChatInputView: NSViewRepresentable {
     final class ChatTextView: NSTextView {
         weak var coordinator: Coordinator?
         private let longPasteThreshold = 500
+        private let imageExts: Set<String> = ["png","jpg","jpeg","gif","webp","heic","heif","bmp","tiff"]
 
         override func paste(_ sender: Any?) {
             let pb = NSPasteboard.general
@@ -88,9 +89,27 @@ struct ChatInputView: NSViewRepresentable {
             if str.count >= longPasteThreshold {
                 coordinator?.handleLongPaste(str)
             } else {
-                // Insert plain text trực tiếp, không qua super.paste (tránh format lạ).
                 insertText(str, replacementRange: selectedRange())
             }
+        }
+
+        // Drag ảnh vào ô input → chèn path text, không phải thumbnail/attachment.
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            imagePaths(from: sender).isEmpty ? super.draggingEntered(sender) : .copy
+        }
+
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            let paths = imagePaths(from: sender)
+            guard !paths.isEmpty else { return super.performDragOperation(sender) }
+            insertText(paths.joined(separator: "\n"), replacementRange: selectedRange())
+            return true
+        }
+
+        private func imagePaths(from sender: NSDraggingInfo) -> [String] {
+            guard let urls = sender.draggingPasteboard.readObjects(
+                forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+            else { return [] }
+            return urls.filter { imageExts.contains($0.pathExtension.lowercased()) }.map { $0.path }
         }
     }
 
