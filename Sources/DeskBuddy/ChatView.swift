@@ -270,18 +270,13 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
-                Menu {
-                    Button("Image") { pickImages() }
-                    Button("Any file") { pickFiles() }
-                } label: {
+                Button(action: pickFiles) {
                     Image(systemName: "plus.circle")
                         .font(.system(size: 18))
                         .foregroundColor(ChatTheme.secondary)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Attach")
+                .buttonStyle(.plain)
+                .help("Attach file or image")
 
                 ChatInputView(
                     text: $input,
@@ -413,7 +408,7 @@ struct ChatView: View {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.allowedContentTypes = []  // tất cả loại file
+        // Không filter — all files, ảnh cũng được
         if panel.runModal() == .OK {
             let imageExts: Set<String> = ["png","jpg","jpeg","gif","webp","heic","heif","bmp","tiff"]
             for url in panel.urls {

@@ -274,6 +274,7 @@ struct CodeBlock: View {
                     }
                     .font(.system(size: 11.5, design: .monospaced))
                     .padding(.vertical, 1)
+                    .background(diffBackground(line))
                 }
             }
             .padding(.vertical, 6)
@@ -306,5 +307,12 @@ struct CodeBlock: View {
         guard isDiff else { return line }
         if line.hasPrefix("+") || line.hasPrefix("-") { return String(line.dropFirst()) }
         return line
+    }
+
+    private func diffBackground(_ line: String) -> Color {
+        guard isDiff else { return .clear }
+        if line.hasPrefix("+") { return ChatTheme.diffAddBg }
+        if line.hasPrefix("-") { return ChatTheme.diffDelBg }
+        return .clear
     }
 }

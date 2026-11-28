@@ -79,6 +79,7 @@ final class BrainSession: @unchecked Sendable {
         p.executableURL = URL(fileURLWithPath: claudePath)
         var args = [
             "-p",
+            "--name", "cotlet-brain",
             "--model", Self.model,
             "--input-format", "stream-json",
             "--output-format", "stream-json",
