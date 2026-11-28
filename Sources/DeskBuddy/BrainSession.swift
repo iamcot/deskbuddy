@@ -156,7 +156,15 @@ final class BrainSession: @unchecked Sendable {
     func stop() {
         isRestarting = true   // tránh terminationHandler báo lỗi khi ta chủ động dừng
         stdinHandle?.closeFile()
-        process?.terminate()
+        if let p = process {
+            p.terminate()
+            // Chờ tối đa 1s, nếu chưa thoát thì SIGKILL.
+            DispatchQueue.global().async {
+                let deadline = Date().addingTimeInterval(1.0)
+                while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+                if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+            }
+        }
         process = nil
     }
 
