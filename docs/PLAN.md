@@ -241,6 +241,16 @@ Quy tắc hai tầng áp cho cả vòng đời: **hành động xác định = n
 - **`delete_task(id)` dùng khi nào:** (a) wrap-up cuối ngày dọn task done/skipped (ghi ledger TRƯỚC khi delete); (b) xóa task tạo nhầm/rác (không cần ledger). Brain tự quyết có ghi ledger trước khi gọi delete.
 - **Task quá hạn mà người dùng KHÔNG bấm gì → nhắc lại giãn dần (phương án A):** chu kỳ giãn dần (vd 1h → 3h → sáng/khi-mở-máy hôm sau), KHÔNG nhắc đều đặn. Vẫn chịu trần số lần nhắc/ngày cho mỗi task (vài lần, không spam).
 
+### 4.5c Nguồn sự thật task & quan hệ với cleanup chat
+Nguyên tắc nền: **`tasks.json` + ReminderScheduler là nguồn sự thật, SỐNG ĐỘC LẬP với chat log.** Việc theo dõi task quá hạn KHÔNG được phụ thuộc trí nhớ của brain hay việc người dùng phải nhớ hỏi.
+
+- **App = người gác cổng, không bao giờ quên.** ReminderScheduler đọc `tasks.json` mỗi tick, không phụ thuộc chat. Task quá hạn → cứ nhắc lại giãn dần (4.5a/A) tới khi `status` đổi. Đây là tầng đảm bảo chính: dù chat đã bị cleanup/compact, task vẫn được theo dõi vì nó nằm ở file.
+- **Brain = người đối thoại, ĐƯỢC PHÉP quên.** Brain KHÔNG tự nhớ task nào quá hạn — khi cần thì gọi `list_tasks` đọc thẳng từ file (tool, không phải trí nhớ). Nhờ vậy cleanup chat làm brain mất ngữ cảnh hội thoại nhưng KHÔNG mất task.
+- **Ai nhắc người dùng đóng task quá hạn (user KHÔNG phải chủ động hỏi):**
+  1. App tự nhắc giãn dần (0 token) — tầng chính.
+  2. Brain chủ động tại mốc tự nhiên (morning brief / wrap-up): gọi `list_tasks`, thấy task quá hạn chưa đóng → hỏi "mấy task này xong chưa?". Chủ động từ brain, không đợi user hỏi.
+- **Cleanup/load chat cũ KHÔNG đụng `tasks.json`.** Hai thứ tách rời: cleanup chat chỉ dọn hội thoại. Khi load lại (sau cleanup/mở lại app), brain KHÔNG khôi phục task từ chat cũ — luôn `list_tasks` lấy trạng thái hiện tại từ file trước khi vào việc. Chat cũ chỉ để người dùng xem lại lịch sử trò chuyện.
+
 ### 4.5b Trigger cho tổng hợp cần-brain (brief, wrap-up)
 Không dùng một giờ cố định cho mọi thứ — chọn trigger theo bản chात từng việc:
 

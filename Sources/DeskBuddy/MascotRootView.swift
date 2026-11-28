@@ -8,11 +8,8 @@ struct MascotRootView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Nền trong suốt phủ toàn panel — KHÔNG nhận hit (để mouse rơi xuống
-            // NSPanel lo kéo/click), nhưng giữ ZStack có kích thước ổn định.
             Color.clear
 
-            // Speech bubble phía trên đầu — không tự tắt, có nút X.
             if let text = model.bubble {
                 SpeechBubble(text: text, actions: model.bubbleActions) {
                     model.dismissBubble()
@@ -30,6 +27,13 @@ struct MascotRootView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
                 .offset(y: -6)
                 .zIndex(1)
+                // Transient (non-sticky) → tự ẩn sau 6s.
+                .onAppear {
+                    guard !model.bubbleSticky else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                        if model.bubble == text { model.dismissBubble() }
+                    }
+                }
             }
 
             MascotView(mood: model.mood, isDND: model.isDND, badgeCount: model.badgeCount)

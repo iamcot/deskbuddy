@@ -88,10 +88,13 @@ final class ReminderScheduler {
             let text = appNudges.count == 1
                 ? appNudges[0].message
                 : "\(appNudges.count) reminders: " + appNudges.map { $0.message }.joined(separator: " · ")
-            model.showBubble(text, actions: appNudges.compactMap { $0.taskId }.first.map { tid in
+            let actions: [BubbleAction] = appNudges.compactMap { $0.taskId }.first.map { tid in
                 [BubbleAction(label: "Done", taskId: tid, action: .done),
                  BubbleAction(label: "Skip", taskId: tid, action: .skip)]
-            } ?? [])
+            } ?? []
+            // Actionable nudge: sticky bubble + append vào chat log.
+            model.showBubble(text, actions: actions, sticky: !actions.isEmpty)
+            model.chat.append(ChatMessage(role: .assistant, text: text))
             nudgesThisHour.append(now)
             for n in appNudges {
                 if let id = n.taskId {

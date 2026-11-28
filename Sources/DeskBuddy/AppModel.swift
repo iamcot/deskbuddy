@@ -9,8 +9,10 @@ final class AppModel: ObservableObject {
 
     /// Bong bóng thoại hiện tại (nil = ẩn).
     @Published var bubble: String?
-    /// Nút hành động kèm bubble (Đã xong / Skip). Empty = không có nút.
+    /// Nút hành động kèm bubble. Empty = không có nút.
     @Published var bubbleActions: [BubbleAction] = []
+    /// true = sticky (lời nhắc cần action), không tự ẩn.
+    @Published var bubbleSticky: Bool = false
 
     /// Lịch sử chat với bộ não.
     @Published var chat: [ChatMessage] = []
@@ -23,17 +25,19 @@ final class AppModel: ObservableObject {
     /// Text dài đính kèm dưới dạng chip (≥ 500 ký tự paste vào input).
     @Published var pendingTexts: [String] = []
 
-    /// Badge luôn hiện tổng số phiên đang mở; màu badge theo trạng thái trội (mood).
     var badgeCount: Int { sessions.count }
 
-    func showBubble(_ text: String, actions: [BubbleAction] = []) {
+    /// Hiện bubble. sticky=true → không tự ắt (lời nhắc cần action).
+    func showBubble(_ text: String, actions: [BubbleAction] = [], sticky: Bool = false) {
         guard !isDND else { return }
         bubble = text
         bubbleActions = actions
+        bubbleSticky = sticky
     }
 
     func dismissBubble() {
         bubble = nil
         bubbleActions = []
+        bubbleSticky = false
     }
 }
