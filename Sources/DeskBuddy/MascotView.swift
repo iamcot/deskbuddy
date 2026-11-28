@@ -150,7 +150,7 @@ struct MascotView: View {
             let cy = CGFloat(anchor.1) * spriteSize
             // Offset từ topLeading để tâm badge nằm tại (cx, cy)
             let ox = cx - badgeSize / 2
-            let oy = cy - badgeSize / 2
+            let oy = cy - badgeSize * 0.75  // lộ chân anten phía dưới badge
 
             Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
                 .font(.system(size: badgeSize * 0.52, weight: .heavy, design: .rounded))
