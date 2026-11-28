@@ -74,17 +74,34 @@ final class ChatPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// ESC: expanded → collapse; small → close.
-    /// ⌘↑: expand / collapse full screen (local, only when chat is key window).
-    override func keyDown(with event: NSEvent) {
-        switch event.keyCode {
-        case 53: // kVK_Escape
-            if isExpanded { toggleExpand() } else { onClose() }
-        case 126 where event.modifierFlags.contains(.command): // kVK_UpArrow + ⌘
+    /// ⌘↑: expand/collapse — chạy trước responder chain nên không bị TextField nuốt.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == 126 && event.modifierFlags.contains(.command) {
             toggleExpand()
-        default:
-            super.keyDown(with: event)
+            return true
         }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// ESC via local NSEvent monitor — NSPanel.keyDown bị TextField nuốt mất.
+    private var escMonitor: Any?
+
+    private func installEscMonitor() {
+        guard escMonitor == nil else { return }
+        escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.isVisible, event.keyCode == 53 else { return event }
+            if self.isExpanded { self.toggleExpand() } else { self.onClose() }
+            return nil  // consume event
+        }
+    }
+
+    private func removeEscMonitor() {
+        if let m = escMonitor { NSEvent.removeMonitor(m); escMonitor = nil }
+    }
+
+    override func orderOut(_ sender: Any?) {
+        removeEscMonitor()
+        super.orderOut(sender)
     }
 
     /// Public wrapper — called when chat is not visible and we still want to expand (e.g. after open).
@@ -156,6 +173,7 @@ final class ChatPanel: NSPanel {
         setFrameOrigin(NSPoint(x: x, y: y))
         makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        installEscMonitor()
     }
 }
 
