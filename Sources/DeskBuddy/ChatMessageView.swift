@@ -99,17 +99,17 @@ struct ChatMessageView: View {
     /// thành link file:// để click mở trong Finder/editor. Chỉ gắn nếu chưa là link.
     private func linkifyPaths(_ attr: inout AttributedString) {
         let plain = String(attr.characters)
-        // /abs/path.ext | ~/path.ext | rel/dir/file.ext — có ít nhất 1 "/" và đuôi mở rộng.
         let pattern = #"(~?/?[\w.\-]+/[\w./\-]+\.[A-Za-z0-9]{1,8})"#
         guard let re = try? NSRegularExpression(pattern: pattern) else { return }
         let ns = plain as NSString
         for m in re.matches(in: plain, range: NSRange(location: 0, length: ns.length)).reversed() {
             let pathStr = ns.substring(with: m.range)
             guard let r = Range(m.range, in: attr) else { continue }
-            if attr[r].link != nil { continue }  // đã là link markdown → bỏ qua
+            if attr[r].link != nil { continue }
             let expanded = (pathStr as NSString).expandingTildeInPath
-            guard let url = URL(string: "file://" + expanded
-                .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!) else { continue }
+            // Chỉ linkify nếu file thực sự tồn tại — tránh layout explode với path giả.
+            guard FileManager.default.fileExists(atPath: expanded) else { continue }
+            let url = URL(fileURLWithPath: expanded)
             attr[r].link = url
             attr[r].underlineStyle = Text.LineStyle(pattern: .dot)
             attr[r].foregroundColor = .accentColor
