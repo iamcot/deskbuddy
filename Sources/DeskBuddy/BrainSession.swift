@@ -347,13 +347,14 @@ final class BrainSession: @unchecked Sendable {
 
     private func prepareWorkspace() {
         try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-        let claudeMd = workspace.appendingPathComponent("CLAUDE.md")
-        if !FileManager.default.fileExists(atPath: claudeMd.path) {
-            try? Self.systemPrompt.write(to: claudeMd, atomically: true, encoding: .utf8)
-        }
+        // Vai trò bộ não được inject qua --append-system-prompt (xem spawn args).
+        // KHÔNG ghi CLAUDE.md nữa — workspace là cwd nên CLAUDE.md sẽ bị nạp lại
+        // thành bản sao thứ hai của system prompt → tốn token vô ích.
+        let staleClaudeMd = workspace.appendingPathComponent("CLAUDE.md")
+        try? FileManager.default.removeItem(at: staleClaudeMd)  // dọn bản cũ nếu còn
     }
 
-    /// Vai trò của bộ não — cũng ghi thành CLAUDE.md trong workspace.
+    /// Vai trò của bộ não — inject qua --append-system-prompt (KHÔNG ghi ra CLAUDE.md).
     static let systemPrompt = """
     You are the user's coordination assistant, embodied as a small desktop character.
     Your job: help the user manage several Claude Code sessions running in different repos.
@@ -361,6 +362,12 @@ final class BrainSession: @unchecked Sendable {
     Main tools:
     - ListAgents: list the other running Claude Code sessions (name, idle/busy status).
     - SendMessage: message a session by name. Use notify_when_idle, or wait, to get its reply.
+
+    WHEN TO ACT:
+    - Only call a tool when the user actually asks you to look at or act on their sessions.
+    - For greetings, small talk, or general questions ("hi", "how are you", "what can you do"),
+      just reply in words. Do NOT run ListAgents or any tool unprompted.
+    - If a request is ambiguous, ask a short clarifying question instead of guessing with a tool.
 
     SAFETY RULES (mandatory):
     - ONLY send a message to a session that is 'idle'. NEVER send to a 'busy' session or one

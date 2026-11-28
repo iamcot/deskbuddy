@@ -7,7 +7,7 @@
 > 1. **App riêng**, dùng lại nguyên khối `StatusMonitor.swift` + `TokenReporter.swift` từ project tham khảo `ClaudeStatus` (`~/projects/personal/xcode-projects/ClaudeStatus`). App đó giữ nguyên, chạy độc lập.
 > 2. **Nguồn trạng thái session = `~/.claude/sessions/*.json`** (mỗi file 1 session: `pid`, `sessionId`, `cwd`, `status` busy/idle, `name`, `startedAt`, `updatedAt`, `messagingSocketPath`, `peerFeatures`...). Đây là cơ chế có sẵn của Claude Code — **không cần dựng hệ thống 5-hook ghi vào `~/.deskbuddy/events/`** như plan gốc mô tả ở mục 3.1.
 > 3. **Phase 1.5 nhắn tin qua peer socket** (`messagingSocketPath` + `peerFeatures: notify_idle`) của chính Claude Code, **không dùng tmux/iTerm2 send-keys**. Giao thức socket chưa có tài liệu công khai → sẽ dò khi tới Phase 1.5; Phase 1 không đụng tới.
-> 4. **Thêm đúng một hook `Notification`** — để bắt riêng sự kiện "phiên đang chờ duyệt quyền", thứ mà `sessions/*.json` (chỉ có busy/idle) không phân biệt được. Đáp ứng tiêu chí Phase 1 "báo trong 2 giây".
+> 4. **Hook là nguồn BỔ SUNG, không phải nguồn chính của "waiting".** _(Cập nhật 2026-11-28 sau khi quan sát payload thật, Claude Code 2.1.332.)_ Hoá ra `sessions/*.json` CÓ phân biệt chờ user: ngoài `busy`/`idle` còn có `status: "waiting"` + `waitingFor` (vd `"input needed"`), và `"shell"` (user chạy lệnh `!`). Nên trạng thái waiting lấy thẳng từ `status` — tự clear khi Claude đổi status, không treo. Hook (`PermissionRequest` + `Notification` matcher `idle_prompt|agent_needs_input`) chỉ còn 2 vai trò hẹp: (a) phân biệt LÝ DO chờ (permission vs input) để hiện đúng bong bóng; (b) bắt tín hiệu chờ-input SỚM hơn khi `status` chưa kịp chuyển (payload `idle_prompt` bắn lúc status vẫn idle/busy). `busy` luôn thắng cờ hook → không bao giờ treo.
 >
 > Các mô tả bên dưới về hook đầy đủ và tmux giữ lại để tham khảo, nhưng **ưu tiên theo 4 điểm trên**.
 
@@ -98,15 +98,17 @@ Claude Code hỗ trợ hooks, cấu hình trong `~/.claude/settings.json`. Hook 
 
 ### 3.2 Session state machine
 
-Nguồn chính là `~/.claude/sessions/<pid>.json` (field `status`), gộp thêm hook `Notification`.
+Nguồn chính là `~/.claude/sessions/<pid>.json` (field `status`), gộp thêm hook để biết lý do/bắt sớm.
 
 | Tín hiệu | State hiển thị |
 |---|---|
 | Không có file / pid chết | (ẩn session) |
-| `status: "idle"` trong sessions.json | `idle` |
-| `status: "busy"` trong sessions.json | `working` |
-| Hook `Notification` vừa bắn cho session đó | `waitingForUser` (lưu `message`, giữ cho tới khi status quay về idle) |
+| `status: "idle"` | `idle` |
+| `status: "busy"` | `working` (busy LUÔN thắng cờ hook) |
+| `status: "waiting"` (hoặc hook báo chờ, khi status≠busy) | `waitingForUser` — lý do từ hook (`PermissionRequest`→"needs your permission", `idle_prompt`→"waiting for your input") hoặc suy từ `waitingFor`. Tự hết khi status rời waiting/đổi sang busy. |
 | `busy` liên tục > 30 phút không đổi `updatedAt` | `stale` |
+
+- Đã BỎ TTL 5 phút đoán mò (bug cũ): waiting giờ tự clear theo `status`, không treo.
 
 - "done" của plan gốc nay map vào `idle` (session xong một lượt sẽ trở lại idle). Nếu cần phân biệt "vừa xong" để chúc mừng, dùng chuyển `busy → idle` làm mốc.
 - Desk Buddy **tự loại chính mình** (và process `claude -p` main session của nó) khỏi danh sách bằng `sessionId` / `pid`.
