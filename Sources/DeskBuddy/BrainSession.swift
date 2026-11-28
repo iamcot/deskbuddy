@@ -85,7 +85,7 @@ final class BrainSession: @unchecked Sendable {
             "--verbose",
             "--include-partial-messages",
             "--replay-user-messages",
-            "--dangerously-skip-permissions",
+            "--permission-mode", "bypassPermissions",
             "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,WebFetch,ListAgents,SendMessage",
             "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
             "--append-system-prompt", Self.systemPrompt,
