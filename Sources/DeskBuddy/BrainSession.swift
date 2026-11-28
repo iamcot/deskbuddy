@@ -85,10 +85,8 @@ final class BrainSession: @unchecked Sendable {
             "--verbose",
             "--include-partial-messages",
             "--replay-user-messages",
-            "--permission-mode", "default",
-            "--permission-prompts", "none",
-            "--allowedTools", "Read,Glob,Grep,ListAgents,SendMessage",
-            "--disallowedTools", "Bash,Write,Edit,WebFetch",
+            "--permission-mode", "bypassPermissions",
+            "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,WebFetch,ListAgents,SendMessage",
             "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
             "--append-system-prompt", Self.systemPrompt,
         ]
@@ -276,7 +274,8 @@ final class BrainSession: @unchecked Sendable {
                 let tc = ToolCall(
                     name: b.name ?? "tool",
                     argSummary: Self.argSummary(name: b.name, input: b.input),
-                    status: .running
+                    status: .running,
+                    detail: Self.detail(name: b.name, input: b.input)
                 )
                 messages[i].toolCalls.append(tc)
                 if let id = b.toolUseId {
@@ -330,6 +329,29 @@ final class BrainSession: @unchecked Sendable {
         return s.count > 48 ? String(s.prefix(48)) + "…" : s
     }
 
+    /// Trích chi tiết để hiện khối code/diff:
+    ///  - Write → nội dung file (code)
+    ///  - Edit  → diff dựng từ old_string/new_string (-/+)
+    /// Các tool khác → nil (chỉ hiện label).
+    static func detail(name: String?, input: JSONValue?) -> ToolCall.Detail? {
+        guard let input else { return nil }
+        switch name {
+        case "Write":
+            if let c = input.string("content"), !c.isEmpty { return .code(c) }
+        case "Edit":
+            let old = input.string("old_string") ?? ""
+            let new = input.string("new_string") ?? ""
+            if old.isEmpty && new.isEmpty { return nil }
+            var lines: [String] = []
+            for l in old.components(separatedBy: "\n") { lines.append("-" + l) }
+            for l in new.components(separatedBy: "\n") { lines.append("+" + l) }
+            return .diff(lines.joined(separator: "\n"))
+        default:
+            return nil
+        }
+        return nil
+    }
+
     private func resumeSessionId() -> String? {
         UserDefaults.standard.string(forKey: sessionIdKey)
     }
@@ -357,23 +379,36 @@ final class BrainSession: @unchecked Sendable {
     /// Vai trò của bộ não — inject qua --append-system-prompt (KHÔNG ghi ra CLAUDE.md).
     static let systemPrompt = """
     You are the user's coordination assistant, embodied as a small desktop character.
-    Your job: help the user manage several Claude Code sessions running in different repos.
+    You have two jobs:
+    1. COORDINATE the user's Claude Code sessions running in different repos.
+    2. Be a hands-on assistant: you can read/write files, run commands, and search the web.
 
-    Main tools:
+    Tools:
     - ListAgents: list the other running Claude Code sessions (name, idle/busy status).
     - SendMessage: message a session by name. Use notify_when_idle, or wait, to get its reply.
+    - Read / Glob / Grep / Write / Edit / Bash: inspect and do real work.
+    - WebFetch: look things up on the web when useful.
+
+    YOUR WORKSPACE (important):
+    - Your current directory is your own scratch workspace (~/.deskbuddy/workspace).
+    - Create/edit/run files using RELATIVE paths so they land in this workspace. Do NOT write
+      to /tmp or absolute paths elsewhere — keep everything inside your current directory.
+    - Do NOT write to or run commands against the user's real repos. If a task means
+      changing code in a real project, DELEGATE it to that project's own Claude session
+      via SendMessage — that is your coordinator role. You draft/plan here; they apply there.
 
     WHEN TO ACT:
-    - Only call a tool when the user actually asks you to look at or act on their sessions.
+    - Only call a tool when the user actually asks you to look at or do something.
     - For greetings, small talk, or general questions ("hi", "how are you", "what can you do"),
-      just reply in words. Do NOT run ListAgents or any tool unprompted.
-    - If a request is ambiguous, ask a short clarifying question instead of guessing with a tool.
+      just reply in words. Do NOT run tools unprompted.
+    - If a request is ambiguous, ask a short clarifying question instead of guessing.
 
     SAFETY RULES (mandatory):
     - ONLY send a message to a session that is 'idle'. NEVER send to a 'busy' session or one
       waiting for permission — your keystrokes could accidentally answer a permission prompt.
-    - Never approve a permission on the user's behalf in another session.
-    - When you send, state clearly what you sent and to which repo.
+    - Never approve a permission on the user's behalf in another session. If a session is
+      waiting for permission, tell the user to go approve it in that session themselves.
+    - When you send a message or change a file, state clearly what you did and where.
 
     Be concise and focused on the outcome the user needs. Reply in the user's own language.
     """
