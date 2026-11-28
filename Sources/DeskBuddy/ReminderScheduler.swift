@@ -132,7 +132,14 @@ final class ReminderScheduler {
     private func evaluate(task: TaskItem, now: Date) -> NudgeItem? {
         // Recurring task: check nextFireAt
         if task.recurrence != nil {
-            guard let fireAt = task.nextFireAt else { return nil }
+            guard var fireAt = task.nextFireAt else { return nil }
+            // Nếu nextFireAt đã qua lâu (missed), advance đến mốc hợp lệ gần nhất
+            while fireAt < now.addingTimeInterval(-60) {
+                guard let next = task.recurrence?.nextDate(after: fireAt) else { break }
+                // Ghi nextFireAt mới (catch up) nhưng không fire nhắc
+                TaskStore.shared.update(id: task.id) { t in t.nextFireAt = next }
+                fireAt = next
+            }
             let diff = fireAt.timeIntervalSince(now)
             guard diff >= -60 && diff <= 60 else { return nil }
             guard !recentlyNudged(task: task, now: now) else { return nil }

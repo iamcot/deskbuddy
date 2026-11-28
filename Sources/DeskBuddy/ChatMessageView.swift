@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import MarkdownUI
 
 // MARK: - CopyButton
 
@@ -34,7 +35,6 @@ struct ChatMessageView: View {
         let kind: MessageSegment.Kind
         let content: String
         let isDiff: Bool
-        let rendered: AttributedString?
     }
     @State private var cached: [CachedSeg] = []
 
@@ -49,13 +49,7 @@ struct ChatMessageView: View {
 
     private func rebuild() {
         cached = MessageSegment.parse(message.text).map { seg in
-            CachedSeg(
-                id: seg.id.uuidString,
-                kind: seg.kind,
-                content: seg.content,
-                isDiff: seg.isDiff,
-                rendered: seg.kind == .text ? rendered(seg.content) : nil
-            )
+            CachedSeg(id: seg.id.uuidString, kind: seg.kind, content: seg.content, isDiff: seg.isDiff)
         }
     }
 
@@ -95,8 +89,8 @@ struct ChatMessageView: View {
                 ForEach(cached) { seg in
                     switch seg.kind {
                     case .text:
-                        Text(seg.rendered ?? AttributedString(seg.content))
-                            .font(.system(size: 13))
+                        Markdown(seg.content)
+                            .markdownTheme(.cotlet)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contextMenu {
                                 Button("Copy") {
@@ -114,36 +108,19 @@ struct ChatMessageView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    // MARK: Render helpers (called once, result cached)
+// MARK: - Markdown theme
 
-    private func rendered(_ s: String) -> AttributedString {
-        var attr: AttributedString
-        if let a = try? AttributedString(
-            markdown: s,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) { attr = a } else { attr = AttributedString(s) }
-        linkifyPaths(&attr)
-        return attr
-    }
-
-    private func linkifyPaths(_ attr: inout AttributedString) {
-        let plain = String(attr.characters)
-        let pattern = #"(~?/?[\w.\-]+/[\w./\-]+\.[A-Za-z0-9]{1,8})"#
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return }
-        let ns = plain as NSString
-        for m in re.matches(in: plain, range: NSRange(location: 0, length: ns.length)).reversed() {
-            let pathStr = ns.substring(with: m.range)
-            guard let r = Range(m.range, in: attr) else { continue }
-            if attr[r].link != nil { continue }
-            let expanded = (pathStr as NSString).expandingTildeInPath
-            guard FileManager.default.fileExists(atPath: expanded) else { continue }
-            let url = URL(fileURLWithPath: expanded)
-            attr[r].link = url
-            attr[r].underlineStyle = Text.LineStyle(pattern: .dot)
-            attr[r].foregroundColor = .accentColor
+extension Theme {
+    @MainActor static let cotlet = Theme.gitHub
+        .text { FontSize(13) }
+        .code {
+            FontFamilyVariant(.monospaced)
+            FontSize(12)
+            BackgroundColor(Color(nsColor: .windowBackgroundColor).opacity(0.6))
         }
-    }
+        .link { ForegroundColor(.accentColor) }
 }
 
 // MARK: - ToolCallsBlock
