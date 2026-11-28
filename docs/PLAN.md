@@ -271,14 +271,20 @@ Không dùng một giờ cố định cho mọi thứ — chọn trigger theo b�
 - **Trigger theo điều kiện tích luỹ (trong ngày):** nhiều task quá hạn dồn → gom một brief "mấy việc đang trễ"; vài session Claude cùng xong → "mấy repo xong rồi, xem qua không?". Không theo đồng hồ.
 - Mọi trigger brain đều đi qua cùng **throttle + DND + cờ "đã làm hôm nay chưa"** → nhiều nguồn kích hoạt cũng không bắn trùng.
 
-### 4.6 Giữ context brain sạch bằng ledger + compact
-Vì nhắc cần-AI resume brain chính, phải giữ lịch sử chat **ngắn** để mỗi lần resume không đắt.
+### 4.6 Giữ context brain sạch bằng ledger + clear đầu ngày
+Vì nhắc cần-AI resume brain chính, phải giữ lịch sử chat **ngắn** để mỗi lần resume không đắt. Mô hình: **nhớ qua ledger khi cần, KHÔNG giữ chat log cũ.**
 
-- **Ledger là trí nhớ dài hạn, chat log chỉ là bộ nhớ ngắn hạn.** Task đã nằm trong `tasks.json`; thêm `~/.deskbuddy/ledger.jsonl` cho các sự kiện/ quyết định đáng nhớ (cam kết, incident đang theo dõi, nhắc đã bắn + phản hồi). Brain đọc lại quá khứ qua tool `read_ledger(filter)` thay vì mang cả lịch sử chat.
-- **Quy tắc vàng:** ghi ledger **ngay lúc sự kiện xảy ra**, không đợi tới lúc compact mới chắt. Nhờ vậy compact chỉ là dọn rác, không bao giờ mất trí nhớ.
-- **Compact theo ngưỡng/mốc, không theo giờ:** khi chat log vượt ngưỡng context, hoặc tại mốc tự nhiên là **cuối ngày sau wrap-up** (lúc đó mọi thứ đáng nhớ đã vào ledger qua standup → ranh giới sạch nhất). Claude Code đã có auto-compact; phần cần tự định nghĩa là *cái gì đáng ghi ledger trước khi compact*.
-  - Giữ: vài lượt hội thoại gần nhất, task active / deadline trong ngày.
-  - Bỏ được: chit-chat cũ đã giải quyết, output tool dài (giữ kết luận, bỏ raw).
+- **Ledger là trí nhớ dài hạn DUY NHẤT; chat log chỉ là bộ nhớ ngắn hạn, bỏ được.** Task hiện tại ở `tasks.json`; `~/.deskbuddy/ledger.jsonl` giữ sự kiện/ quyết định đáng nhớ (cam kết, incident, nhắc đã bắn + phản hồi, giờ mở máy/ giờ về). Brain KHÔNG "thấy" quá khứ qua chat — mà **tra cứu** qua `read_ledger(filter)` + `list_tasks` khi cần.
+- **Hệ quả: ledger phải đủ GIÀU để tra cứu có nghĩa.** Vì là nguồn nhớ duy nhất, lúc ghi phải đủ ngữ cảnh — không chỉ "task done" mà "task X done ~17h trong lúc làm Y". Ghi sơ sài → sau tra ra vô dụng.
+- **Quy tắc vàng:** ghi ledger **ngay lúc sự kiện xảy ra**, không đợi. Nhờ vậy clear chat gần như không mất gì — ledger đã đầy đủ.
+- **Cơ chế clear = B (tự quản) có hỗ trợ từ A (auto-compact):**
+  - **Trong ngày:** để **auto-compact sẵn của Claude Code** lo van an toàn chống tràn context. Không đụng tay.
+  - **Đầu ngày (lần mở máy / tương tác đầu tiên trong ngày):** **clear chat có kiểm soát** → brain bắt đầu phiên SẠCH → `read_ledger` + `list_tasks` lấy context hôm qua → dựng **morning brief**. Một mốc làm cả hai việc (clear + brief), khớp với trigger brief ở 4.5b.
+- **Vì sao đầu ngày, KHÔNG phải cuối ngày:** cuối ngày clear rủi ro (việc còn dở, máy sắp ngủ, tối có thể quay lại làm thêm, wrap-up có thể chưa chạy kịp). Qua đêm là ranh giới ngày tự nhiên — hôm qua đã khép hẳn; sáng mở máy clear rồi brief là sạch nhất.
+- **Điều kiện an toàn trước khi clear:** quét nhanh phiên cũ (hôm qua) xem có sự kiện nào CHƯA kịp vào ledger (lỡ tối qua máy tắt đột ngột, wrap-up không chạy) → ghi nốt rồi mới clear. Đảm bảo clear không bao giờ mất dữ liệu.
+- Ngày mới brain **không cần nhớ hôm qua sẵn trong đầu** — chỉ cần biết đường tra (ledger + tasks). Đúng tinh thần "nhớ khi cần".
+  - Clear đầu ngày: bỏ TOÀN BỘ chat hôm trước (sau khi đã chắt ledger). Không cố giữ lượt cũ — cần gì tra ledger.
+  - Auto-compact trong ngày (van an toàn): giữ vài lượt gần nhất, bỏ chit-chat đã xong + output tool dài (giữ kết luận, bỏ raw).
 
 ### 4.7 Hiển thị & log token
 - Lời nhắc (dù tầng app hay tầng brain) hiện ra như một `ChatMessage role=assistant` trong `AppModel.chat` → bong bóng + nằm trong lịch sử chat. Người dùng không cần biết (và không cần biết) nó sinh từ tầng nào.

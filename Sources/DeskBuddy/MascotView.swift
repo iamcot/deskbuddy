@@ -1,19 +1,30 @@
 import SwiftUI
 import Combine
 
-/// Bộ sprite mèo-terminal: load 4 frame / trạng thái từ Resources/mascot.
+/// Skin hiện tại của nhân vật. Lưu vào UserDefaults.
+enum MascotSkin: String, CaseIterable {
+    case crab, cat
+    var displayName: String { rawValue.capitalized }
+    /// Prefix tên file. Cat dùng file cũ (không prefix), crab dùng "crab_".
+    var filePrefix: String { self == .crab ? "crab_" : "" }
+
+    static var current: MascotSkin {
+        get { MascotSkin(rawValue: UserDefaults.standard.string(forKey: "deskbuddy.skin") ?? "crab") ?? .crab }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "deskbuddy.skin") }
+    }
+}
+
+/// Bộ sprite: load 4 frame / trạng thái từ Resources/mascot.
 @MainActor
 enum MascotSprites {
-    /// Trạng thái art khớp tên file: <state>_<frame>.png
     enum State: String, CaseIterable {
         case idle, working, attention, done, error, sleeping, talking
     }
 
-    /// Cache ảnh đã load.
     private static var cache: [String: NSImage] = [:]
 
-    static func frame(_ state: State, _ index: Int) -> NSImage? {
-        let name = "\(state.rawValue)_\(index)"
+    static func frame(_ state: State, _ index: Int, skin: MascotSkin = .current) -> NSImage? {
+        let name = "\(skin.filePrefix)\(state.rawValue)_\(index)"
         if let img = cache[name] { return img }
         guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "mascot"),
               let img = NSImage(contentsOf: url)
@@ -23,19 +34,17 @@ enum MascotSprites {
     }
 }
 
-/// Số frame mỗi trạng thái (hằng, không phụ thuộc actor).
 let mascotFrameCount = 4
 
-/// Nhân vật mèo-terminal dùng sprite thật, animate qua 4 frame.
+/// Nhân vật pixel, animate qua 4 frame, hỗ trợ đổi skin.
 struct MascotView: View {
     var mood: MascotMood
     var isDND: Bool
-    /// Số phiên tương ứng màu ring (để hiện badge đếm).
     var badgeCount: Int
+    var skin: MascotSkin = .current
 
     @State private var frame = 0
 
-    /// Map mood của app → trạng thái art.
     private var artState: MascotSprites.State {
         if isDND { return .sleeping }
         switch mood {
@@ -47,43 +56,40 @@ struct MascotView: View {
         }
     }
 
-    /// Màu trạng thái (dùng cho badge đếm): cam=working, vàng=attention, xanh=idle, đỏ=error.
-    private var statusColor: Color? {
+    private var badgeColor: Color? {
         if isDND { return nil }
         switch mood {
         case .noSession: return nil
-        case .working:   return Color(red: 1.0, green: 0.5, blue: 0.15)
-        case .attention: return Color(red: 1.0, green: 0.78, blue: 0.2)
+        case .working:   return Color(red: 0.851, green: 0.467, blue: 0.337) // #D97757
+        case .attention: return Color(red: 0.851, green: 0.467, blue: 0.337)
         case .error:     return Color(red: 0.95, green: 0.35, blue: 0.33)
-        case .idle:      return Color(red: 0.42, green: 0.82, blue: 0.35)
+        case .idle:      return Color(red: 0.435, green: 0.702, blue: 0.478) // #6FB37A
         }
     }
 
     var body: some View {
         ZStack {
-            // Sprite nhân vật
-            if let img = MascotSprites.frame(artState, frame) {
+            if let img = MascotSprites.frame(artState, frame, skin: skin) {
                 Image(nsImage: img)
-                    .interpolation(.none)        // giữ nét pixel-art
+                    .interpolation(.none)
                     .resizable()
                     .scaledToFit()
                     .frame(width: 104, height: 104)
             } else {
-                // fallback nếu thiếu asset
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(statusColor ?? .gray)
+                    .fill(badgeColor ?? .gray)
                     .frame(width: 90, height: 90)
             }
 
-            // Badge đếm tổng số phiên (luôn hiện khi có ≥1 phiên)
-            if badgeCount >= 1, let color = statusColor {
-                Text("\(badgeCount)")
+            if badgeCount >= 1, let color = badgeColor {
+                Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
                     .font(.system(size: 13, weight: .heavy, design: .rounded))
                     .foregroundColor(.white)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(color))
-                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                    .offset(x: 34, y: 30)
+                    .overlay(Circle().stroke(Color(red: 0.122, green: 0.118, blue: 0.114), lineWidth: 1.5))
+                    .offset(x: 34, y: -34) // ăng-ten crab ở trên đầu
+                    .scaleEffect(badgeCount != frame ? 1.0 : 1.0) // bounce placeholder
             }
         }
         .frame(width: 140, height: 140)
@@ -91,9 +97,9 @@ struct MascotView: View {
             frame = (frame + 1) % mascotFrameCount
         }
         .onChange(of: artState) { _, _ in frame = 0 }
+        .onChange(of: skin.rawValue) { _, _ in frame = 0 }
     }
 
-    /// Nhịp đổi frame: working/attention nhanh hơn, còn lại chậm (nhịp thở).
     private var ticker: Publishers.Autoconnect<Timer.TimerPublisher> {
         let interval: TimeInterval
         switch mood {

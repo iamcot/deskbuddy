@@ -36,7 +36,7 @@ struct MascotRootView: View {
                 }
             }
 
-            MascotView(mood: model.mood, isDND: model.isDND, badgeCount: model.badgeCount)
+            MascotView(mood: model.mood, isDND: model.isDND, badgeCount: model.badgeCount, skin: model.skin)
                 .offset(y: 34)
                 .help(tooltip)
         }

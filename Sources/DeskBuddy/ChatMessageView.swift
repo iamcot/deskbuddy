@@ -97,8 +97,13 @@ struct ChatMessageView: View {
                     case .text:
                         Text(seg.rendered ?? AttributedString(seg.content))
                             .font(.system(size: 13))
-                            .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .contextMenu {
+                                Button("Copy") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(seg.content, forType: .string)
+                                }
+                            }
                     case .code:
                         CodeBlock(code: seg.content, isDiff: seg.isDiff)
                     }

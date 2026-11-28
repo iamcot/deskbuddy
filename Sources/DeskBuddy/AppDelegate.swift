@@ -203,6 +203,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        // Skin submenu
+        let skinItem = NSMenuItem(title: "Pet skin", action: nil, keyEquivalent: "")
+        let skinMenu = NSMenu()
+        for skin in MascotSkin.allCases {
+            let mi = NSMenuItem(title: skin.displayName, action: #selector(selectSkin(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = skin.rawValue
+            mi.state = (model.skin == skin) ? .on : .off
+            skinMenu.addItem(mi)
+        }
+        skinItem.submenu = skinMenu
+        menu.addItem(skinItem)
+
         // Brain model submenu
         let modelItem = NSMenuItem(title: "Brain model", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
@@ -247,6 +260,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func selectModel(_ sender: NSMenuItem) {
         guard let alias = sender.representedObject as? String else { return }
         applyModel(alias)
+    }
+
+    @objc private func selectSkin(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let skin = MascotSkin(rawValue: raw) else { return }
+        MascotSkin.current = skin
+        model.skin = skin
+        rebuildMenu()
     }
 
     /// Đổi model bộ não (dùng chung cho menu bar + badge trên chat). Đồng bộ model.brainModel.

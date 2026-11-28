@@ -39,9 +39,10 @@ final class ChatPanel: NSPanel {
         )
         isFloatingPanel = true
         level = .floating
-        isOpaque = false
-        backgroundColor = .clear
+        isOpaque = true
+        backgroundColor = NSColor(ChatTheme.background)
         hasShadow = true
+        animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
 
@@ -50,7 +51,7 @@ final class ChatPanel: NSPanel {
         hosting.wantsLayer = true
         hosting.layer?.cornerRadius = 14
         hosting.layer?.masksToBounds = true
-        // Nền đặt ở layer level — tránh flash trắng khi panel redraw (isOpaque=false).
+        hosting.layer?.isOpaque = true
         if let bg = NSColor(ChatTheme.background).cgColor as CGColor? {
             hosting.layer?.backgroundColor = bg
         }
@@ -85,6 +86,16 @@ final class ChatPanel: NSPanel {
     // Chat cần gõ phím → cho phép thành key window (nhưng không "main").
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    // Suppress title bar redraw khi panel become/resign key — nguồn gốc nháy.
+    override func becomeKey() {
+        super.becomeKey()
+        contentView?.needsDisplay = false
+    }
+    override func resignKey() {
+        super.resignKey()
+        contentView?.needsDisplay = false
+    }
 
     /// ⌘↑: expand/collapse — xử lý trước. Các Cmd key khác (C/V/A/Z/X) forward thẳng
     /// vào firstResponder vì nonactivatingPanel hay nuốt chúng.
@@ -203,6 +214,12 @@ final class ChatPanel: NSPanel {
 
 /// NSHostingView nhận kéo-thả file ảnh (SwiftUI .onDrop không hoạt động tin cậy
 /// trên nonactivatingPanel). Lọc file ảnh, trả path qua onDropImages.
+///
+/// Cũng chống NHÁY TRẮNG khi click text có `.textSelection(.enabled)`:
+/// textSelection tạo một NSTextView ẩn; click vào nó đổi firstResponder của
+/// window. Với panel `isOpaque=false` + `backgroundColor=.clear`, AppKit xoá
+/// backing store của window về clear trong chu kỳ redraw rồi mới composite lại
+/// layer → lộ 1 frame trắng. Layer opaque + bỏ focus ring để cắt nguồn redraw.
 final class DropHostingView: NSHostingView<AnyView> {
     var onDropImages: (([String]) -> Void)?
     private let imageExts: Set<String> = ["png","jpg","jpeg","gif","webp","heic","heif","bmp","tiff"]
@@ -212,6 +229,13 @@ final class DropHostingView: NSHostingView<AnyView> {
         registerForDraggedTypes([.fileURL])
     }
     @MainActor required init?(coder: NSCoder) { fatalError("init(coder:) not implemented") }
+
+    // Click vào hidden NSTextView (do `.textSelection` tạo) đổi first-responder
+    // → AppKit vẽ focus ring quanh hosting view → kéo theo 1 lần redraw/erase
+    // làm lộ nền clear của window (nháy trắng). Bỏ focus-ring ở đây để cắt
+    // nguồn redraw đó. (NSTextView con tự quản selection, không cần ring này.)
+    override func drawFocusRingMask() { /* no-op → no focus ring, no flash */ }
+    override var focusRingMaskBounds: NSRect { .zero }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         imagePaths(from: sender).isEmpty ? [] : .copy

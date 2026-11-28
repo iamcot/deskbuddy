@@ -26,6 +26,8 @@ final class AppModel: ObservableObject {
     @Published var pendingTexts: [String] = []
 
     var badgeCount: Int { sessions.count }
+    /// Skin nhân vật hiện tại.
+    @Published var skin: MascotSkin = MascotSkin.current
 
     /// Hiện bubble. sticky=true → không tự ắt (lời nhắc cần action).
     func showBubble(_ text: String, actions: [BubbleAction] = [], sticky: Bool = false) {
