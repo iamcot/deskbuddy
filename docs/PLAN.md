@@ -186,6 +186,12 @@ Nhân vật **không phải** chatbot nhỏ chỉ biết điều phối. Nó là
 - Main session **tự loại mình ra** khỏi `list_sessions` (lọc theo `session_id`).
 - Quyền: dùng `--permission-mode` / `--allowedTools` cho main session. Khi nó cần xin quyền, hiện thẻ Allow/Deny ngay trong khung chat của nhân vật (dùng `--permission-prompt-tool` trỏ vào một tool của MCP server ở trên, tool này hỏi người dùng qua UI).
 
+### Đính kèm vào chat GUI (input)
+Khung chat của nhân vật nhận đính kèm để brain xử lý:
+- **Ảnh:** nút `+` hoặc drag vào vùng chat GUI → thumbnail (đã làm). Drag thẳng vào ô input → chèn string đường dẫn (đã làm).
+- **File bất kỳ — KHÔNG giới hạn extension:** cho attach mọi loại file (pdf, code, doc, csv, log...). App truyền **đường dẫn** file cho brain (brain tự `Read`), không encode nội dung vào message. Không chặn theo đuôi file. Nhiều file → nhiều chip/đường dẫn.
+- Chip ảnh và chip file hiển thị phân biệt (thumbnail cho ảnh, icon + tên cho file).
+
 ### Tiêu chí xong Phase 1.5
 - [x] Gửi message từ chat của nhân vật → hiện đúng trong terminal của session đích.
 - [x] Session trả lời xong → nhân vật tóm tắt lại trong khung chat.
@@ -366,6 +372,7 @@ Vì nhắc cần-AI resume brain chính, phải giữ lịch sử chat **ngắn*
 - [ ] Proxy lỗi → app vẫn chạy, chỉ báo nhẹ.
 
 ## 7. Phase 4 — Mở rộng (chưa làm)
+- **Hành vi pet có hồn** (đi dạo, ngáp nhắc nghỉ, ăn mừng merge/push, mang giấy về, streak/level, phụ kiện theo giờ) → tài liệu riêng: [BEHAVIORS.md](BEHAVIORS.md). Phụ thuộc Phase 1 + 1.5; phần phụ kiện-sắp-họp cần Phase 2 (Outlook, đang hoãn).
 - Gợi ý giao task tiếp theo khi một session xong.
 - Đọc Teams bằng cùng cơ chế như Outlook.
 - Push-to-talk (Speech framework, chạy on-device).

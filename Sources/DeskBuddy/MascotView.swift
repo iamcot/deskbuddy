@@ -88,8 +88,7 @@ struct MascotView: View {
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(color))
                     .overlay(Circle().stroke(Color(red: 0.122, green: 0.118, blue: 0.114), lineWidth: 1.5))
-                    .offset(x: 34, y: -34) // ăng-ten crab ở trên đầu
-                    .scaleEffect(badgeCount != frame ? 1.0 : 1.0) // bounce placeholder
+                    .offset(x: 0, y: -40)
             }
         }
         .frame(width: 140, height: 140)
