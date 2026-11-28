@@ -16,7 +16,7 @@ struct MascotRootView: View {
                 } onAction: { action in
                     switch action.action {
                     case .done:
-                        TaskStore.shared.complete(id: action.taskId)
+                        TaskStore.shared.completeOccurrence(id: action.taskId)
                         Ledger.shared.taskDone(id: action.taskId, title: action.label)
                     case .skip:
                         TaskStore.shared.skip(id: action.taskId)

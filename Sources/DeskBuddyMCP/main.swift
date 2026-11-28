@@ -1,25 +1,64 @@
 import Foundation
 
 // MARK: - MCP stdio server for DeskBuddy task tools
-// Protocol: JSON-RPC 2.0 over stdin/stdout (newline-delimited).
-// Tools: add_task, list_tasks, update_task, log_progress, complete_task, read_ledger
 
-// MARK: - Shared TaskStore (copy của model, không import DeskBuddy target)
+// MARK: - Shared models
+
+struct Recurrence: Codable {
+    var freq: String
+    var at: String
+    var days: [String]?
+    var dayOfMonth: Int?
+
+    func nextDate(after base: Date) -> Date? {
+        let cal = Calendar.current
+        let comps = at.split(separator: ":").compactMap { Int($0) }
+        guard comps.count == 2 else { return nil }
+        let h = comps[0], m = comps[1]
+        switch freq {
+        case "daily":
+            var c = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
+            if c <= base { c = cal.date(byAdding: .day, value: 1, to: c)! }
+            return c
+        case "weekdays":
+            var c = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
+            if c <= base { c = cal.date(byAdding: .day, value: 1, to: c)! }
+            while [7, 1].contains(cal.component(.weekday, from: c)) {
+                c = cal.date(byAdding: .day, value: 1, to: c)!
+            }
+            return c
+        case "weekly":
+            let map = ["sun":1,"mon":2,"tue":3,"wed":4,"thu":5,"fri":6,"sat":7]
+            let targets = (days ?? ["mon"]).compactMap { map[$0.lowercased()] }
+            guard !targets.isEmpty else { return nil }
+            var c = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
+            if c <= base { c = cal.date(byAdding: .day, value: 1, to: c)! }
+            for _ in 0..<14 {
+                if targets.contains(cal.component(.weekday, from: c)) { return c }
+                c = cal.date(byAdding: .day, value: 1, to: c)!
+            }
+            return nil
+        case "monthly":
+            let dom = dayOfMonth ?? 1
+            var dc = cal.dateComponents([.year, .month], from: base)
+            dc.day = dom; dc.hour = h; dc.minute = m; dc.second = 0
+            var c = cal.date(from: dc)!
+            if c <= base { c = cal.date(byAdding: .month, value: 1, to: c)! }
+            return c
+        default: return nil
+        }
+    }
+}
 
 struct ReminderRule: Codable {
     var offsets: [String]?
     var template: String?
     var needsBrain: Bool
 }
-
 enum TaskKind: String, Codable { case task, project, incident }
 enum TaskStatus: String, Codable { case active, done, skipped }
 enum TaskPriority: String, Codable { case low, medium, high }
-
-struct ProgressEntry: Codable {
-    var ts: Date
-    var note: String
-}
+struct ProgressEntry: Codable { var ts: Date; var note: String }
 
 struct TaskItem: Codable, Identifiable {
     var id: String
@@ -33,6 +72,8 @@ struct TaskItem: Codable, Identifiable {
     var reminderRule: ReminderRule?
     var lastNudgedAt: Date?
     var createdAt: Date
+    var recurrence: Recurrence?
+    var nextFireAt: Date?
 }
 
 let tasksPath = FileManager.default.homeDirectoryForCurrentUser
@@ -173,11 +214,15 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
             progressLog: [],
             reminderRule: parseRule(args["reminder_rule"]?.objectValue),
             lastNudgedAt: nil,
-            createdAt: Date()
+            createdAt: Date(),
+            recurrence: parseRecurrence(args["recurrence"]?.objectValue),
+            nextFireAt: nil
         )
+        // Tính nextFireAt nếu có recurrence
+        item.nextFireAt = item.recurrence?.nextDate(after: Date())
         tasks.append(item)
         saveTasks(tasks)
-        return .string("Added task \(item.id): \(item.title)")
+        return .string("Added task \(item.id): \(item.title)\(item.recurrence != nil ? " (recurring \(item.recurrence!.freq) at \(item.recurrence!.at))" : "")")
 
     case "list_tasks":
         let tasks = loadTasks()
@@ -194,6 +239,8 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
             if let d = t.deadline { obj["deadline"] = .string(isoString(d)) }
             if let n = t.note { obj["note"] = .string(n) }
             if let l = t.lastNudgedAt { obj["lastNudgedAt"] = .string(isoString(l)) }
+            if let r = t.recurrence { obj["recurrence"] = .string("\(r.freq) at \(r.at)") }
+            if let f = t.nextFireAt { obj["nextFireAt"] = .string(isoString(f)) }
             return .object(obj)
         }
         return .array(summaries)
@@ -206,13 +253,22 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         guard let idx = tasks.firstIndex(where: { $0.id == id }) else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "task not found"])
         }
-        if let t = args["title"]?.stringValue      { tasks[idx].title    = t }
-        if let n = args["note"]?.stringValue       { tasks[idx].note     = n }
-        if let d = args["deadline"]?.stringValue   { tasks[idx].deadline = parseDate(d) }
-        if let p = args["priority"]?.stringValue   { tasks[idx].priority = TaskPriority(rawValue: p) ?? tasks[idx].priority }
-        if let s = args["status"]?.stringValue     { tasks[idx].status   = TaskStatus(rawValue: s) ?? tasks[idx].status }
-        // Reset lastNudgedAt khi đổi deadline để không bị throttle block nhắc mới.
-        if args["deadline"] != nil { tasks[idx].lastNudgedAt = nil }
+        if let t = args["title"]?.stringValue    { tasks[idx].title    = t }
+        if let n = args["note"]?.stringValue     { tasks[idx].note     = n }
+        if let d = args["deadline"]?.stringValue { tasks[idx].deadline = parseDate(d) }
+        if let p = args["priority"]?.stringValue { tasks[idx].priority = TaskPriority(rawValue: p) ?? tasks[idx].priority }
+        if let s = args["status"]?.stringValue   { tasks[idx].status   = TaskStatus(rawValue: s) ?? tasks[idx].status }
+        if args["deadline"] != nil               { tasks[idx].lastNudgedAt = nil }
+        // Cập nhật recurrence: "null" string = xoá; object = đặt mới
+        if let recObj = args["recurrence"]?.objectValue {
+            let rec = parseRecurrence(recObj)
+            tasks[idx].recurrence = rec
+            tasks[idx].nextFireAt = rec?.nextDate(after: Date())
+            tasks[idx].lastNudgedAt = nil
+        } else if case .string(let s) = args["recurrence"], s == "null" {
+            tasks[idx].recurrence = nil
+            tasks[idx].nextFireAt = nil
+        }
         saveTasks(tasks)
         return .string("Updated task \(id)")
 
@@ -271,6 +327,13 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
 
 // MARK: - Helpers
 
+func parseRecurrence(_ obj: JSONObject?) -> Recurrence? {
+    guard let obj, let freq = obj["freq"]?.stringValue, let at = obj["at"]?.stringValue else { return nil }
+    let days = obj["days"].flatMap { if case .array(let a) = $0 { return a.compactMap { $0.stringValue } }; return nil }
+    let dom = obj["day_of_month"].flatMap { if case .int(let i) = $0 { return i }; return nil }
+    return Recurrence(freq: freq, at: at, days: days, dayOfMonth: dom)
+}
+
 func parseDate(_ s: String?) -> Date? {
     guard let s else { return nil }
     let f = ISO8601DateFormatter()
@@ -294,9 +357,10 @@ func toolDefinitions() -> [JSONValue] {
         toolDef("add_task", "Add a task to DeskBuddy task store", [
             "title": ("string", "Task title", true),
             "note": ("string", "Optional detail", false),
-            "deadline": ("string", "ISO8601 deadline, e.g. 2026-11-29T17:00:00Z", false),
+            "deadline": ("string", "ISO8601 deadline with local offset, e.g. 2026-11-29T17:00:00+07:00", false),
             "priority": ("string", "low|medium|high", false),
             "kind": ("string", "task|project|incident", false),
+            "recurrence": ("object", "{freq:daily|weekly|monthly|weekdays, at:HH:mm, days?:[mon..sun], day_of_month?:1-31}", false),
         ]),
         toolDef("list_tasks", "List tasks", [
             "status": ("string", "Filter by status: active|done|skipped (omit for all)", false),

@@ -66,7 +66,6 @@ final class ReminderScheduler {
                 pendingNudges.append(nudge)
             }
         }
-
         // Kiểm tra morning brief.
         checkMorningBrief(tasks: tasks, now: now, nudges: &pendingNudges)
 
@@ -118,16 +117,27 @@ final class ReminderScheduler {
     // MARK: - Evaluate task
 
     private func evaluate(task: TaskItem, now: Date) -> NudgeItem? {
+        // Recurring task: check nextFireAt
+        if task.recurrence != nil {
+            guard let fireAt = task.nextFireAt else { return nil }
+            let diff = fireAt.timeIntervalSince(now)
+            guard diff >= -60 && diff <= 60 else { return nil }
+            guard !recentlyNudged(task: task, now: now) else { return nil }
+            // Advance nextFireAt ngay khi bắn nhắc
+            TaskStore.shared.update(id: task.id) { t in
+                t.nextFireAt = t.recurrence?.nextDate(after: fireAt)
+            }
+            return NudgeItem(message: "⏰ \(task.title)", taskId: task.id, needsBrain: false, isRecurring: true)
+        }
+
         guard let deadline = task.deadline else { return nil }
         guard let rule = task.reminderRule else {
-            // Không có rule → nhắc đúng deadline (±1 phút) và 15 phút trước.
             let diff = deadline.timeIntervalSince(now)
             let shouldNudge = (diff >= -60 && diff <= 60) || (diff >= 14*60 && diff <= 15*60)
             guard shouldNudge else { return nil }
             return makeNudge(task: task, remain: diff, needsBrain: false)
         }
 
-        // Có rule → so theo offsets.
         let offsets = rule.offsets ?? ["-15m", "0"]
         for offset in offsets {
             let secs = parseOffset(offset)
@@ -231,6 +241,7 @@ struct NudgeItem {
     var message: String
     var taskId: String?
     var needsBrain: Bool
+    var isRecurring: Bool = false
 }
 
 enum BubbleActionKind { case done, skip }
