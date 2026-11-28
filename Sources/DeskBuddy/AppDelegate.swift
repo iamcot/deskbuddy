@@ -77,22 +77,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastMood = mood
     }
 
-    /// Phát bubble khi có chuyển biến đáng báo (ít làm phiền).
+    /// Phát bubble khi có chuyển biến đáng báo (ít làm phiền). Mỗi lần CHỈ một bubble,
+    /// và "waiting" ưu tiên tuyệt đối hơn "done".
     private func announceIfNeeded(mood: MascotMood, sessions: [SessionInfo]) {
         guard !model.isDND else { return }
 
-        // Phiên vừa chuyển sang chờ duyệt quyền
+        let waitingCount = sessions.filter { $0.state == .waitingForUser }.count
+        let waitingIds = Set(sessions.filter { $0.state == .waitingForUser }.map { $0.sessionId })
+
+        // Phiên vừa chuyển sang chờ duyệt quyền.
         let newlyWaiting = sessions.filter {
             $0.state == .waitingForUser && previousSessionStates[$0.sessionId] != .waitingForUser
         }
-        // Phiên vừa xong (working/stale → idle)
+        // Phiên vừa xong (working/stale → idle) — NHƯNG bỏ qua phiên đang chờ quyền
+        // (một phiên không thể vừa 'done' vừa 'waiting').
         let newlyDone = sessions.filter {
             $0.state == .idle &&
+            !waitingIds.contains($0.sessionId) &&
             (previousSessionStates[$0.sessionId] == .working || previousSessionStates[$0.sessionId] == .stale)
         }
 
-        let waitingCount = sessions.filter { $0.state == .waitingForUser }.count
-
+        // Ưu tiên waiting trước; chỉ phát MỘT bubble mỗi lần.
         if !newlyWaiting.isEmpty {
             if waitingCount > 1 {
                 model.showBubble("\(waitingCount) sessions waiting for you")
