@@ -1,7 +1,22 @@
 import AppKit
 import SwiftUI
 
-/// NSTextView wrapped for SwiftUI — handles Enter (send), Shift+Enter (newline),
+/// NSScrollView nhận intrinsicContentSize từ content height — SwiftUI dùng để sizing đúng.
+private class IntrinsicScrollView: NSScrollView {
+    override var intrinsicContentSize: NSSize {
+        guard let tv = documentView as? NSTextView,
+              let lm = tv.layoutManager,
+              let container = tv.textContainer else {
+            return NSSize(width: NSView.noIntrinsicMetric, height: 22)
+        }
+        lm.ensureLayout(for: container)
+        let used = lm.usedRect(for: container)
+        let h = max(used.height + tv.textContainerInset.height * 2, 22)
+        return NSSize(width: NSView.noIntrinsicMetric, height: h)
+    }
+}
+
+
 /// paste of long text, and auto-grows up to maxLines.
 struct ChatInputView: NSViewRepresentable {
     @Binding var text: String
@@ -9,6 +24,7 @@ struct ChatInputView: NSViewRepresentable {
     var isFocused: Bool = false
     var maxLines: Int = 6
     var onSend: () -> Void = {}
+    var onLongPaste: ((String) -> Void)?  // text ≥ 500 chars → chip
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -28,7 +44,7 @@ struct ChatInputView: NSViewRepresentable {
         tv.isHorizontallyResizable = false
         tv.autoresizingMask = [.width]
 
-        let scroll = NSScrollView()
+        let scroll = IntrinsicScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
@@ -58,15 +74,38 @@ struct ChatInputView: NSViewRepresentable {
 
     // MARK: - Coordinator
 
+    /// NSTextView subclass để intercept paste.
+    final class ChatTextView: NSTextView {
+        weak var coordinator: Coordinator?
+        private let longPasteThreshold = 500
+
+        override func paste(_ sender: Any?) {
+            guard let pb = NSPasteboard.general.string(forType: .string) else {
+                super.paste(sender); return
+            }
+            if pb.count >= longPasteThreshold {
+                coordinator?.handleLongPaste(pb)
+            } else {
+                super.paste(sender)
+            }
+        }
+    }
+
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: ChatInputView
-        let textView: NSTextView
+        let textView: ChatTextView
         private var placeholderLabel: NSTextField?
 
         override init() { fatalError() }
         init(_ parent: ChatInputView) {
             self.parent = parent
-            self.textView = NSTextView()
+            self.textView = ChatTextView()
+            super.init()
+            self.textView.coordinator = self
+        }
+
+        func handleLongPaste(_ text: String) {
+            parent.onLongPaste?(text)
         }
 
         func textDidChange(_ notification: Notification) {
@@ -116,23 +155,16 @@ struct ChatInputView: NSViewRepresentable {
         }
 
         func updateHeight(_ tv: NSTextView) {
-            guard let container = tv.textContainer, let lm = tv.layoutManager else { return }
+            guard let lm = tv.layoutManager, let container = tv.textContainer else { return }
             lm.ensureLayout(for: container)
             let used = lm.usedRect(for: container)
             let lineH = tv.font?.boundingRectForFont.height ?? 16
             let maxH = lineH * CGFloat(parent.maxLines) + tv.textContainerInset.height * 2
-            let newH = min(max(used.height + tv.textContainerInset.height * 2, lineH + 4), maxH)
+            let overMax = used.height + tv.textContainerInset.height * 2 > maxH
 
             if let scroll = tv.enclosingScrollView {
-                // Chỉ update nếu thực sự đổi để tránh layout loop.
-                if abs(scroll.frame.height - newH) > 0.5 {
-                    scroll.frame.size.height = newH
-                    // Báo SwiftUI cần layout lại.
-                    scroll.invalidateIntrinsicContentSize()
-                    scroll.superview?.needsLayout = true
-                }
-                // Bật scroll khi vượt max height.
-                scroll.hasVerticalScroller = used.height + tv.textContainerInset.height * 2 > maxH
+                scroll.hasVerticalScroller = overMax
+                scroll.invalidateIntrinsicContentSize()
             }
         }
     }

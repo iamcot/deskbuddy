@@ -18,6 +18,8 @@ final class AppModel: ObservableObject {
     @Published var brainModel: String = BrainSession.model
     /// Ảnh đang đính chờ gửi (đường dẫn file) — nút + hoặc kéo-thả vào chat.
     @Published var pendingImages: [String] = []
+    /// Text dài đính kèm dưới dạng chip (≥ 500 ký tự paste vào input).
+    @Published var pendingTexts: [String] = []
 
     /// Badge luôn hiện tổng số phiên đang mở; màu badge theo trạng thái trội (mood).
     var badgeCount: Int { sessions.count }

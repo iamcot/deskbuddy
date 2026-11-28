@@ -236,12 +236,15 @@ struct ChatView: View {
 
     private var inputBar: some View {
         VStack(spacing: 6) {
-            // Hàng ảnh đính kèm (nếu có), mỗi ảnh có nút X để bỏ.
-            if !model.pendingImages.isEmpty {
+            // Hàng đính kèm: ảnh + text chip (nếu có).
+            if !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(model.pendingImages, id: \.self) { path in
                             attachmentThumb(path)
+                        }
+                        ForEach(Array(model.pendingTexts.enumerated()), id: \.offset) { i, txt in
+                            textChip(txt, index: i)
                         }
                     }
                 }
@@ -260,8 +263,12 @@ struct ChatView: View {
                     text: $input,
                     placeholder: "Message \(Branding.displayName)…",
                     isFocused: inputFocused,
-                    onSend: sendNow
+                    onSend: sendNow,
+                    onLongPaste: { text in
+                        model.pendingTexts.append(text)
+                    }
                 )
+                .fixedSize(horizontal: false, vertical: true)
                 Button(action: sendNow) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 20))
@@ -277,7 +284,7 @@ struct ChatView: View {
     }
 
     private var canSend: Bool {
-        !input.trimmingCharacters(in: .whitespaces).isEmpty || !model.pendingImages.isEmpty
+        !input.trimmingCharacters(in: .whitespaces).isEmpty || !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty
     }
 
     /// Thumbnail ảnh đính kèm + nút X bỏ.
@@ -305,6 +312,38 @@ struct ChatView: View {
         .padding(6)   // chừa chỗ cho nút X khỏi bị cắt khi ở sát mép
     }
 
+    private func textChip(_ text: String, index: Int) -> some View {
+        ZStack(alignment: .topTrailing) {
+            HStack(spacing: 4) {
+                Image(systemName: "doc.text")
+                    .font(.system(size: 11))
+                Text(formatChipSize(text))
+                    .font(.system(size: 11, design: .monospaced))
+                    .lineLimit(1)
+            }
+            .foregroundColor(ChatTheme.secondary)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(ChatTheme.toolBlock))
+
+            Button {
+                model.pendingTexts.remove(at: index)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white, Color.black.opacity(0.55))
+            }
+            .buttonStyle(.plain)
+            .offset(x: 4, y: -4)
+        }
+        .padding(6)
+    }
+
+    private func formatChipSize(_ text: String) -> String {
+        let bytes = text.utf8.count
+        if bytes < 1024 { return "\(bytes)B" }
+        return String(format: "%.1fKB", Double(bytes) / 1024)
+    }
+
     private func pickImages() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -317,10 +356,15 @@ struct ChatView: View {
 
     private func sendNow() {
         let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty || !model.pendingImages.isEmpty else { return }
-        onSend(t, model.pendingImages)
+        guard !t.isEmpty || !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty else { return }
+        // Gộp text chips + input thành 1 message.
+        var parts = model.pendingTexts
+        if !t.isEmpty { parts.append(t) }
+        let full = parts.joined(separator: "\n\n")
+        onSend(full, model.pendingImages)
         input = ""
         model.pendingImages = []
+        model.pendingTexts = []
     }
 
     // MARK: - Status bar (đáy) — khớp mockup: ● state · N repos · $cost
