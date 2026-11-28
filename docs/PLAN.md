@@ -142,20 +142,27 @@ Người dùng **không cần xem nội dung session** trong app, vì họ tự 
 
 Mục tiêu: người dùng chat với nhân vật, ví dụ *"Bảo web-app chạy lại test rồi báo kết quả"*. Nhân vật **gửi message vào đúng phiên Claude Code đang mở** của repo đó, chờ phiên trả lời xong, rồi tóm tắt lại cho người dùng. Người dùng vẫn thấy toàn bộ cuộc trao đổi trong terminal của phiên đó như bình thường.
 
-### Cách gửi message — qua peer socket của Claude Code (cách chính)
+### Cách gửi message — qua CLI `claude` (cách chính)
 
-> **Cập nhật:** Claude Code bản hiện tại đã có kênh peer giữa các session. Mỗi `sessions/<pid>.json` có `messagingSocketPath` (ví dụ `/tmp/cc-socks/<pid>.sock`) và `peerFeatures` gồm `notify_idle`. Đây là cách gửi message đúng chuẩn, thay cho tmux send-keys ở plan gốc (giữ lại bên dưới làm fallback cuối).
+> **Cập nhật 2026-11-28 (đã dò thực tế, Claude Code 2.1.332):** KHÔNG cần reverse-engineer framing byte của peer socket — CLI `claude` đã bọc sẵn mọi thứ. Giao tiếp phiên↔phiên đã chạy ngon qua tool `SendMessage` built-in (bộ não đang dùng) và bộ lệnh `claude` dưới đây. Hướng "dò protocol UDS" ở bản plan cũ bị bỏ (xâm lấn, thừa); tmux send-keys cũng bỏ.
 
-1. **Peer socket (chính)**: kết nối tới `messagingSocketPath` của session đích, gửi message theo giao thức peer của Claude Code. Giao thức framing này **chưa có tài liệu công khai** → bước đầu Phase 1.5 là **dò nó** (quan sát cơ chế SendMessage giữa các session, hoặc thử nghiệm trên một session nháp). Nhận câu trả lời / biết khi nào session rảnh lại qua `notify_idle`.
-2. **Fallback — tmux**: nếu session không hỗ trợ peer (bản Claude cũ, `messagingSocketPath` trống), và chạy trong tmux: `tmux send-keys -t <pane> -l "<message>"` rồi `Enter`.
-3. **Terminal.app / VS Code không tmux**: không gửi tin cậy được → báo người dùng.
+Mỗi phiên vẫn lắng nghe trên UDS `messagingSocketPath` (`/tmp/cc-socks/<pid>.sock`), nhưng app/bộ não không nói trực tiếp với socket — dùng CLI:
+
+| Việc | Lệnh |
+|---|---|
+| Liệt kê phiên + trạng thái (JSON) | `claude agents --json` → mảng `{pid, sessionId, id?, cwd, kind, name, status, state?}` |
+| Tạo phiên nền chạy một việc | `claude --bg "<prompt>"` → in id ngắn (vd `dd052996`); id tự quản, `--session-id` bị bỏ qua |
+| Xem / dừng / xoá phiên nền | `claude logs <id>` · `claude stop <id>` · `claude rm <id>` |
+| Nhắn vào phiên đang mở | bộ não (một tiến trình `claude -p`) gọi tool `SendMessage` (đã chạy: gửi tới phiên theo tên, nhận reply, dùng `notify_when_idle`) |
+
+- Phiên `--bg` vẫn có `messagingSocketPath` + `peerFeatures: notify_idle, reply_across_default_dirs, artifact_yield` → nhận được `SendMessage` như phiên interactive.
+- Lưu ý trust: `claude --bg` trong thư mục chưa "trusted" sẽ từ chối ("Workspace not trusted"); chạy cần ở dir đã tin.
 
 ### Cách nhận câu trả lời
-- Ưu tiên tín hiệu `notify_idle` từ peer socket (session chuyển về idle là xong một lượt).
-- Fallback: watch `status` trong `sessions/<pid>.json` chuyển `busy → idle`, hoặc hook `Stop` nếu có cài.
-- Đọc `transcript_path` (JSONL) của đúng `session_id`, lấy **message assistant cuối cùng** sau thời điểm gửi.
-- Gửi nội dung đó cho AI của nhân vật tóm tắt ngắn, hiện trong khung chat + bubble.
-- Nếu trong lúc chờ có hook `Notification` (phiên hỏi quyền) → báo người dùng, nhưng **không tự duyệt**.
+- Qua `SendMessage` + `notify_when_idle` (reply tự về khung chat của bộ não) — đã hoạt động.
+- Hoặc watch `status` trong `sessions/<pid>.json` / `claude agents --json` (`status: busy→idle`, hoặc `state: done` cho phiên bg).
+- Đọc `transcript_path` (JSONL) của đúng `session_id`, lấy **message assistant cuối** sau thời điểm gửi (TranscriptLoader đã có sẵn).
+- Nếu trong lúc chờ phiên chuyển `waiting` (hỏi quyền / chờ input) → báo người dùng, **không tự duyệt**.
 
 ### Quy tắc an toàn (bắt buộc)
 - **Chỉ gửi khi session ở state `idle` hoặc `done`.** Không bao giờ gửi khi đang `working` hoặc `waitingForUser`, vì phím gõ vào có thể vô tình trả lời một prompt xin quyền.
