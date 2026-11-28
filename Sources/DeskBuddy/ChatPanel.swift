@@ -47,6 +47,13 @@ final class ChatPanel: NSPanel {
 
         hosting = DropHostingView(rootView: makeRoot())
         hosting.frame = NSRect(x: 0, y: 0, width: baseWidth, height: height)
+        hosting.wantsLayer = true
+        hosting.layer?.cornerRadius = 14
+        hosting.layer?.masksToBounds = true
+        // Nền đặt ở layer level — tránh flash trắng khi panel redraw (isOpaque=false).
+        if let bg = NSColor(ChatTheme.background).cgColor as CGColor? {
+            hosting.layer?.backgroundColor = bg
+        }
         // Nhận kéo-thả file ảnh → đổ vào model.pendingImages.
         (hosting as? DropHostingView)?.onDropImages = { [weak self] paths in
             guard let self else { return }
