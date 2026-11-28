@@ -405,10 +405,10 @@ struct ChatView: View {
     }
 
     private func pickFiles() {
+        NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        // Không filter — all files, ảnh cũng được
         if panel.runModal() == .OK {
             let imageExts: Set<String> = ["png","jpg","jpeg","gif","webp","heic","heif","bmp","tiff"]
             for url in panel.urls {
