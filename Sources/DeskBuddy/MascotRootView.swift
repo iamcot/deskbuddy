@@ -1,12 +1,17 @@
 import SwiftUI
 
 /// View gốc đặt trong NSPanel: nhân vật + speech bubble.
+/// Tap/drag do MascotPanel xử ở tầng AppKit (phân biệt click vs kéo), nên view này
+/// KHÔNG gắn gesture để không nuốt mất mouse event của panel.
 struct MascotRootView: View {
     @ObservedObject var model: AppModel
-    var onTap: () -> Void
 
     var body: some View {
         ZStack(alignment: .top) {
+            // Nền trong suốt phủ toàn panel — KHÔNG nhận hit (để mouse rơi xuống
+            // NSPanel lo kéo/click), nhưng giữ ZStack có kích thước ổn định.
+            Color.clear
+
             // Speech bubble phía trên đầu — không tự tắt, có nút X.
             if let text = model.bubble {
                 SpeechBubble(text: text) { model.dismissBubble() }
@@ -17,7 +22,6 @@ struct MascotRootView: View {
 
             MascotView(mood: model.mood, isDND: model.isDND, badgeCount: model.badgeCount)
                 .offset(y: 34)
-                .onTapGesture { onTap() }
                 .help(tooltip)
         }
         .frame(width: 180, height: 180)

@@ -2,10 +2,19 @@ import AppKit
 import SwiftUI
 
 /// Cửa sổ nhân vật: NSPanel nổi, không viền, không cướp focus, kéo thả được, nhớ vị trí.
+/// Tự phân biệt click (mở chat) vs drag (bứng mèo đi chỗ khác): nếu chuột di quá
+/// `dragThreshold` thì coi là kéo và KHÔNG mở chat.
 final class MascotPanel: NSPanel {
     private let posKey = "deskbuddy.mascot.origin"
+    private let onTap: () -> Void
+
+    private var didDrag = false
+    private var dragDX: CGFloat = 0   // tổng dịch chuyển tích luỹ khi kéo
+    private var dragDY: CGFloat = 0
+    private let dragThreshold: CGFloat = 4       // px vượt ngưỡng này = kéo, không phải click
 
     init(model: AppModel, onTap: @escaping () -> Void) {
+        self.onTap = onTap
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 180, height: 180),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -17,12 +26,14 @@ final class MascotPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
-        isMovableByWindowBackground = true
+        // Tự xử kéo ở mouseDragged nên KHÔNG dùng isMovableByWindowBackground
+        // (nó nuốt mất phân biệt click/drag).
+        isMovableByWindowBackground = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true
 
-        let root = MascotRootView(model: model, onTap: onTap)
+        let root = MascotRootView(model: model)
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(x: 0, y: 0, width: 180, height: 180)
         contentView = hosting
@@ -36,6 +47,37 @@ final class MascotPanel: NSPanel {
 
     func show() {
         orderFrontRegardless()
+    }
+
+    // MARK: - Kéo thả vs click
+
+    override func mouseDown(with event: NSEvent) {
+        didDrag = false
+        dragDX = 0
+        dragDY = 0
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        // Dùng delta tương đối của sự kiện (mượt, không lệch con trỏ như so toạ độ tuyệt đối).
+        dragDX += event.deltaX
+        dragDY += event.deltaY
+        if !didDrag && (abs(dragDX) > dragThreshold || abs(dragDY) > dragThreshold) {
+            didDrag = true
+        }
+        if didDrag {
+            // deltaY của AppKit hướng xuống; frame gốc toạ độ hướng lên → trừ dy.
+            let o = frame.origin
+            setFrameOrigin(NSPoint(x: o.x + event.deltaX, y: o.y - event.deltaY))
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if didDrag {
+            savePosition()   // vừa bứng mèo đi → nhớ chỗ mới
+        } else {
+            onTap()          // click thật (không kéo) → mở/đóng chat
+        }
+        didDrag = false
     }
 
     // MARK: - Nhớ vị trí
@@ -55,10 +97,5 @@ final class MascotPanel: NSPanel {
 
     func savePosition() {
         UserDefaults.standard.set(NSStringFromPoint(frame.origin), forKey: posKey)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        super.mouseUp(with: event)
-        savePosition()
     }
 }
