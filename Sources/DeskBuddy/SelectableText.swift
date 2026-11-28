@@ -1,13 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Read-only NSTextView dùng để hiển thị + cho phép select/copy text,
-/// mà không trigger focus-change redraw trên nonactivatingPanel.
+/// Read-only NSTextView — selectable, không trigger focus-change redraw trên nonactivatingPanel.
 struct SelectableText: NSViewRepresentable {
     let attributedString: AttributedString
     var font: NSFont = .systemFont(ofSize: 13)
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSTextView {
         let tv = NSTextView()
         tv.isEditable = false
         tv.isSelectable = true
@@ -18,33 +17,37 @@ struct SelectableText: NSViewRepresentable {
         tv.isHorizontallyResizable = false
         tv.textContainer?.widthTracksTextView = true
         tv.autoresizingMask = [.width]
-        tv.font = font
-
-        let scroll = NSScrollView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = false
-        scroll.hasHorizontalScroller = false
-        scroll.documentView = tv
-        return scroll
+        // Cho phép click link mà không cần focus.
+        tv.isAutomaticLinkDetectionEnabled = false
+        return tv
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let tv = scroll.documentView as? NSTextView else { return }
-        let ns = try? NSAttributedString(attributedString, including: \.appKit)
-        tv.textStorage?.setAttributedString(ns ?? NSAttributedString(string: String(attributedString.characters)))
-        tv.font = font
-        // Fit height to content.
-        tv.sizeToFit()
-        let h = tv.frame.height
-        if abs(scroll.frame.height - h) > 0.5 {
-            scroll.frame.size.height = h
-            scroll.invalidateIntrinsicContentSize()
+    func updateNSView(_ tv: NSTextView, context: Context) {
+        let ns = makeNSAttributedString()
+        if tv.attributedString() != ns {
+            tv.textStorage?.setAttributedString(ns)
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
-        guard let tv = nsView.documentView as? NSTextView else { return nil }
-        tv.sizeToFit()
-        return CGSize(width: proposal.width ?? tv.frame.width, height: tv.frame.height)
+    private func makeNSAttributedString() -> NSAttributedString {
+        // Thử convert qua AppKit scope trước (giữ bold/italic/link).
+        if let ns = try? NSAttributedString(attributedString, including: \.appKit) {
+            // Inject font + color cho range nào chưa có.
+            let m = NSMutableAttributedString(attributedString: ns)
+            let full = NSRange(location: 0, length: m.length)
+            m.enumerateAttributes(in: full) { attrs, range, _ in
+                if attrs[.font] == nil { m.addAttribute(.font, value: font, range: range) }
+                if attrs[.foregroundColor] == nil {
+                    m.addAttribute(.foregroundColor, value: NSColor(ChatTheme.foreground), range: range)
+                }
+            }
+            return m
+        }
+        // Fallback: plain text với font/color.
+        let plain = String(attributedString.characters)
+        return NSAttributedString(string: plain, attributes: [
+            .font: font,
+            .foregroundColor: NSColor(ChatTheme.foreground),
+        ])
     }
 }
