@@ -9,8 +9,20 @@ struct Recurrence: Codable {
     var at: String
     var days: [String]?
     var dayOfMonth: Int?
+    var every: Int?
+    var unit: String?
+    var maxOccurrences: Int?
 
     func nextDate(after base: Date) -> Date? {
+        if freq == "interval", let every = every, let unit = unit {
+            let secs: TimeInterval
+            switch unit {
+            case "minutes": secs = Double(every) * 60
+            case "hours":   secs = Double(every) * 3600
+            default:        return nil
+            }
+            return base.addingTimeInterval(secs)
+        }
         let cal = Calendar.current
         let comps = at.split(separator: ":").compactMap { Int($0) }
         guard comps.count == 2 else { return nil }
@@ -74,6 +86,7 @@ struct TaskItem: Codable, Identifiable {
     var createdAt: Date
     var recurrence: Recurrence?
     var nextFireAt: Date?
+    var occurrenceCount: Int = 0
 }
 
 let tasksPath = FileManager.default.homeDirectoryForCurrentUser
@@ -328,10 +341,14 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
 // MARK: - Helpers
 
 func parseRecurrence(_ obj: JSONObject?) -> Recurrence? {
-    guard let obj, let freq = obj["freq"]?.stringValue, let at = obj["at"]?.stringValue else { return nil }
+    guard let obj, let freq = obj["freq"]?.stringValue else { return nil }
+    let at = obj["at"]?.stringValue ?? "00:00"
     let days = obj["days"].flatMap { if case .array(let a) = $0 { return a.compactMap { $0.stringValue } }; return nil }
     let dom = obj["day_of_month"].flatMap { if case .int(let i) = $0 { return i }; return nil }
-    return Recurrence(freq: freq, at: at, days: days, dayOfMonth: dom)
+    let every = obj["every"].flatMap { if case .int(let i) = $0 { return i }; return nil }
+    let unit = obj["unit"]?.stringValue
+    let maxOcc = obj["max_occurrences"].flatMap { if case .int(let i) = $0 { return i }; return nil }
+    return Recurrence(freq: freq, at: at, days: days, dayOfMonth: dom, every: every, unit: unit, maxOccurrences: maxOcc)
 }
 
 func parseDate(_ s: String?) -> Date? {
@@ -360,7 +377,7 @@ func toolDefinitions() -> [JSONValue] {
             "deadline": ("string", "ISO8601 deadline with local offset, e.g. 2026-11-29T17:00:00+07:00", false),
             "priority": ("string", "low|medium|high", false),
             "kind": ("string", "task|project|incident", false),
-            "recurrence": ("object", "{freq:daily|weekly|monthly|weekdays, at:HH:mm, days?:[mon..sun], day_of_month?:1-31}", false),
+            "recurrence": ("object", "{freq:daily|weekly|monthly|weekdays|interval, at?:HH:mm, days?:[mon..sun], day_of_month?:1-31, every?:N, unit?:minutes|hours, max_occurrences?:N}", false),
         ]),
         toolDef("list_tasks", "List tasks", [
             "status": ("string", "Filter by status: active|done|skipped (omit for all)", false),

@@ -10,63 +10,70 @@ struct ReminderRule: Codable, Sendable {
 
 /// Lịch lặp của task. Giờ theo local timezone (không UTC).
 struct Recurrence: Codable, Sendable {
-    /// "daily" | "weekly" | "monthly" | "weekdays"
+    /// "daily" | "weekly" | "monthly" | "weekdays" | "interval"
     var freq: String
-    /// Giờ theo local, format "HH:mm", vd "12:00"
+    /// Giờ theo local, format "HH:mm" (không dùng cho interval)
     var at: String
-    /// Ngày trong tuần (weekly): ["mon","tue","wed","thu","fri","sat","sun"]
+    /// weekly: ["mon","tue",...]; interval: không dùng
     var days: [String]?
-    /// Ngày trong tháng (monthly): 1–31
+    /// monthly: 1–31
     var dayOfMonth: Int?
+    /// interval: số đơn vị giữa 2 lần
+    var every: Int?
+    /// interval: "minutes" | "hours"
+    var unit: String?
+    /// interval: tối đa bao nhiêu lần, nil = vô hạn
+    var maxOccurrences: Int?
 
-    /// Tính mốc kế tiếp từ một thời điểm cơ sở (thường là now hoặc nextFireAt vừa bắn).
     func nextDate(after base: Date) -> Date? {
         let cal = Calendar.current
+        // Interval-based
+        if freq == "interval", let every = every, let unit = unit {
+            let secs: TimeInterval
+            switch unit {
+            case "minutes": secs = Double(every) * 60
+            case "hours":   secs = Double(every) * 3600
+            default:        return nil
+            }
+            return base.addingTimeInterval(secs)
+        }
+
         let comps = at.split(separator: ":").compactMap { Int($0) }
         guard comps.count == 2 else { return nil }
         let h = comps[0], m = comps[1]
 
         switch freq {
         case "daily":
-            // Ngày mai cùng giờ (hoặc hôm nay nếu giờ chưa đến)
-            var candidate = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
-            if candidate <= base { candidate = cal.date(byAdding: .day, value: 1, to: candidate)! }
-            return candidate
-
+            var c = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
+            if c <= base { c = cal.date(byAdding: .day, value: 1, to: c)! }
+            return c
         case "weekdays":
-            var candidate = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
-            if candidate <= base { candidate = cal.date(byAdding: .day, value: 1, to: candidate)! }
-            // Bỏ qua thứ 7, chủ nhật
-            while [7, 1].contains(cal.component(.weekday, from: candidate)) {
-                candidate = cal.date(byAdding: .day, value: 1, to: candidate)!
+            var c = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
+            if c <= base { c = cal.date(byAdding: .day, value: 1, to: c)! }
+            while [7, 1].contains(cal.component(.weekday, from: c)) {
+                c = cal.date(byAdding: .day, value: 1, to: c)!
             }
-            return candidate
-
+            return c
         case "weekly":
-            let targetDays = (days ?? ["mon"]).compactMap { weekdayNum($0) }
-            guard !targetDays.isEmpty else { return nil }
-            var candidate = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
-            if candidate <= base { candidate = cal.date(byAdding: .day, value: 1, to: candidate)! }
+            let map = ["sun":1,"mon":2,"tue":3,"wed":4,"thu":5,"fri":6,"sat":7]
+            let targets = (days ?? ["mon"]).compactMap { map[$0.lowercased()] }
+            guard !targets.isEmpty else { return nil }
+            var c = cal.date(bySettingHour: h, minute: m, second: 0, of: base)!
+            if c <= base { c = cal.date(byAdding: .day, value: 1, to: c)! }
             for _ in 0..<14 {
-                if targetDays.contains(cal.component(.weekday, from: candidate)) { return candidate }
-                candidate = cal.date(byAdding: .day, value: 1, to: candidate)!
+                if targets.contains(cal.component(.weekday, from: c)) { return c }
+                c = cal.date(byAdding: .day, value: 1, to: c)!
             }
             return nil
-
         case "monthly":
             let dom = dayOfMonth ?? 1
-            var compsM = cal.dateComponents([.year, .month], from: base)
-            compsM.day = dom; compsM.hour = h; compsM.minute = m; compsM.second = 0
-            var candidate = cal.date(from: compsM)!
-            if candidate <= base { candidate = cal.date(byAdding: .month, value: 1, to: candidate)! }
-            return candidate
-
+            var dc = cal.dateComponents([.year, .month], from: base)
+            dc.day = dom; dc.hour = h; dc.minute = m; dc.second = 0
+            var c = cal.date(from: dc)!
+            if c <= base { c = cal.date(byAdding: .month, value: 1, to: c)! }
+            return c
         default: return nil
         }
-    }
-
-    private func weekdayNum(_ s: String) -> Int? {
-        ["sun":1,"mon":2,"tue":3,"wed":4,"thu":5,"fri":6,"sat":7][s.lowercased()]
     }
 }
 
@@ -99,10 +106,9 @@ struct TaskItem: Codable, Identifiable, Sendable {
     var reminderRule: ReminderRule?
     var lastNudgedAt: Date?
     var createdAt: Date
-    /// Lịch lặp — nil = task một lần.
     var recurrence: Recurrence?
-    /// Mốc kế tiếp cần bắn nhắc (recurring tasks).
     var nextFireAt: Date?
+    var occurrenceCount: Int = 0
 
     static func new(title: String, note: String? = nil, deadline: Date? = nil,
                     priority: TaskPriority = .medium, kind: TaskKind = .task,
@@ -186,9 +192,16 @@ final class TaskStore: @unchecked Sendable {
     func completeOccurrence(id: String) {
         update(id: id) { task in
             if task.recurrence != nil {
-                task.nextFireAt = task.recurrence?.nextDate(after: task.nextFireAt ?? Date())
-                task.lastNudgedAt = Date()
-                task.progressLog.append(ProgressEntry(ts: Date(), note: "Completed occurrence"))
+                task.occurrenceCount += 1
+                task.progressLog.append(ProgressEntry(ts: Date(), note: "Completed occurrence \(task.occurrenceCount)"))
+                // Kiểm tra maxOccurrences
+                if let max = task.recurrence?.maxOccurrences, task.occurrenceCount >= max {
+                    task.status = .done
+                    task.nextFireAt = nil
+                } else {
+                    task.nextFireAt = task.recurrence?.nextDate(after: task.nextFireAt ?? Date())
+                    task.lastNudgedAt = Date()
+                }
             } else {
                 task.status = .done
             }

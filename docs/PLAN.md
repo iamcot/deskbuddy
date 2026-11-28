@@ -223,7 +223,8 @@ Công việc thật đầy task lặp (standup mỗi sáng, báo cáo mỗi th�
 
 - **Field `recurrence`** trên task: mô tả lịch lặp. Hỗ trợ tối thiểu:
   - `daily` (mỗi ngày lúc giờ X), `weekly` (thứ mấy trong tuần + giờ), `monthly` (ngày mấy), và `weekdays` (thứ 2–6) vì rất hay dùng cho việc công sở.
-  - Lưu dạng gọn, vd `{ freq: "daily", at: "12:00" }` / `{ freq: "weekly", days: ["fri"], at: "17:00" }`. Giờ theo **local timezone của user** (xem lại bài học timezone: lưu có offset hoặc hiểu là local, đừng ép UTC).
+  - `interval` — nhắc theo khoảng thời gian ngắn, dùng cho nhắc-nhanh trong ngày (uống nước, nghỉ mắt...): `{ freq: "interval", every: 2, unit: "minutes"|"hours" }`. Tùy chọn `maxOccurrences: N` để tự dừng sau N lần (vd test 5 lần rồi thôi); không có `maxOccurrences` hoặc `maxOccurrences: 0` → lặp mãi tới khi người dùng huỷ.
+  - Lưu dạng gọn, vd `{ freq: "daily", at: "12:00" }` / `{ freq: "weekly", days: ["fri"], at: "17:00" }` / `{ freq: "interval", every: 30, unit: "minutes", maxOccurrences: 8 }`. Giờ theo **local timezone của user** (xem lại bài học timezone: lưu có offset hoặc hiểu là local, đừng ép UTC).
 - **Cơ chế "mốc kế tiếp" (next occurrence):** task recurring KHÔNG tạo sẵn 365 bản. Mỗi task recurring giữ **một `nextFireAt`** (mốc sắp tới). ReminderScheduler tới `nextFireAt` thì: (1) bắn nhắc, (2) **tính `nextFireAt` kế tiếp** từ `recurrence` rồi ghi lại. Vậy một task lặp mãi mà file chỉ giữ một dòng.
 - **Hoàn thành một lần lặp:** bấm ✓ cho lần hôm nay → ghi ledger "đã làm occurrence ngày X" NHƯNG task vẫn active với `nextFireAt` của ngày mai. Khác task một lần (✓ là xong hẳn). Skip một occurrence cũng chỉ bỏ lần đó, không huỷ cả chuỗi.
 - **Dừng hẳn task recurring:** cần hành động riêng ("huỷ nhắc ăn trưa") → `update_task` set `recurrence=null` + đóng, hoặc `delete_task`.
