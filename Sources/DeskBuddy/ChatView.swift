@@ -1,6 +1,9 @@
 import SwiftUI
 
-/// Khung chat với nhân vật (bộ não). Layout theo mockup "Chat panel — Technical":
+private struct BottomVisibilityKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
 /// header (icon + tên + N repos · tok + nút slide) · danh sách message · ô nhập.
 /// Danh sách phiên nằm trong tab trượt ra từ nút header.
 struct ChatView: View {
@@ -14,6 +17,7 @@ struct ChatView: View {
     @State private var input = ""
     @State private var showSessions = false
     @State private var inputFocused = false
+    @State private var isNearBottom = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -194,14 +198,30 @@ struct ChatView: View {
                     ForEach(model.chat) { msg in
                         ChatMessageView(message: msg).id(msg.id)
                     }
-                    // Mốc neo cuối để luôn cuộn xuống đáy.
-                    Color.clear.frame(height: 1).id(bottomAnchor)
+                    // Mốc neo cuối — dùng GeometryReader để detect user có đang ở gần đáy không.
+                    GeometryReader { geo in
+                        Color.clear.preference(key: BottomVisibilityKey.self,
+                            value: geo.frame(in: .global).minY)
+                    }
+                    .frame(height: 1)
+                    .id(bottomAnchor)
                 }
                 .padding(12)
             }
-            .onChange(of: scrollSignature) { _, _ in scrollToBottom(proxy) }
+            .onPreferenceChange(BottomVisibilityKey.self) { minY in
+                // minY < 0 nghĩa là mốc đáy đã bị scroll ra ngoài viewport phía trên.
+                isNearBottom = minY > 0
+            }
+            .onChange(of: scrollSignature) { _, _ in
+                // Chỉ auto-scroll nếu user đang ở gần đáy hoặc có tin mới (không phải streaming).
+                if isNearBottom { scrollToBottom(proxy) }
+            }
+            .onChange(of: model.chat.count) { _, _ in
+                // Tin nhắn mới → luôn scroll xuống.
+                isNearBottom = true
+                scrollToBottom(proxy)
+            }
             .onAppear {
-                // Vẽ lại lịch sử xong → nhảy xuống đáy ngay (không animate).
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     proxy.scrollTo(bottomAnchor, anchor: .bottom)
                 }

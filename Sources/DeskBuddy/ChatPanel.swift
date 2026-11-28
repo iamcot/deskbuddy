@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+/// Observable box để pass isExpanded vào SwiftUI mà không recreate view.
+final class ExpandState: ObservableObject {
+    @Published var isExpanded = false
+}
+
 /// Cửa sổ chat: NSPanel nổi cạnh nhân vật, KHÔNG tự đóng khi mất focus.
 /// Chỉ đóng khi nhấn lại nhân vật hoặc nút X trên header. Gõ phím được (key window).
 /// Nút expand: giãn full-width màn hình (giữ height), nhấn lại thu về cỡ ban đầu.

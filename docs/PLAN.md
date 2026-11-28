@@ -191,14 +191,101 @@ Nhân vật **không phải** chatbot nhỏ chỉ biết điều phối. Nó là
 - [x] Session trả lời xong → nhân vật tóm tắt lại trong khung chat.
 - [x] Session đang bận hoặc đang xin quyền → nhân vật từ chối gửi và nói rõ lý do.
 
-## 4. Phase 2 — Đọc Outlook
+## 4. Phase 2 — Task tracker + Nhắc chủ động (proactive)
 
-### 4.1 Nguyên tắc
+> **Thay thế cho Outlook (2026-11-28).** Đọc Outlook bằng screenshot/vision hay kẹt, lợi ích/công sức không xứng ở giai đoạn này → hoãn, chuyển xuống Phase 5 (cũ). Giá trị trợ lý thực tế hơn nằm ở: nhớ việc giùm người dùng và **chủ động** nhắc. Phần này không cần tích hợp ngoài, chỉ dùng dữ liệu app đã có + một scheduler chạy ngầm.
+
+### 4.1 Vì sao cần app chạy ngầm
+Main session (brain, `BrainSession.swift`) là một process `claude -p` **chỉ phản ứng khi app ghi vào stdin** (`BrainSession.send`). Nó không tự thức dậy. Proactive = app Swift làm "đồng hồ báo thức": một scheduler tick định kỳ, tới điều kiện thì (tuỳ loại) tự dựng câu nhắc **hoặc** đánh thức brain. App đã có sẵn 2 poller hạ tầng (`StatusMonitor`, `PermissionWatcher`) dùng `DispatchSourceTimer` — scheduler mới theo đúng pattern đó.
+
+### 4.2 Hai tầng nhắc (quyết định token nằm ở đây)
+Nguyên tắc cốt lõi: **đa số lời nhắc KHÔNG gọi AI.**
+
+- **Tầng app (0 token)** — app tự đọc rule trong task store, tự dựng câu theo template, hiện thẳng bong bóng. Dùng cho: tới/gần deadline, focus timer, nhắc nghỉ, session Claude kẹt `waiting` quá lâu. Y hệt cách Phase 1 đã dựng bong bóng trạng thái session mà không tốn token.
+- **Tầng brain (tốn token, vài lần/ngày)** — chỉ dùng khi cần tổng hợp/suy luận: morning brief, gom+ưu tiên nhiều việc thành một câu khôn, draft standup. Đi qua **brain chính** (xem 4.5), không phải session rời.
+
+### 4.3 Task store (nền tảng)
+- Lưu JSON tại `~/.deskbuddy/tasks.json` (app chưa có DB; dùng JSON cho khớp pattern hiện tại — không thêm SwiftData/SQLite). `~/.deskbuddy/` không nằm trong thư mục sync cloud.
+- Mỗi task: `{ id, title, note, deadline?, priority, kind: task|project|incident, status, progressLog[], reminderRule, lastNudgedAt?, createdAt }`.
+  - `reminderRule`: khi nào nhắc + nhắc kiểu gì (vd `{ offsets: ["-1h","-15m"], template: "...", needsBrain: false }`). `needsBrain=false` → tầng app dựng câu; `true` → đánh thức brain.
+- **Add qua brain + tool, không phải form.** Người dùng chat "nhắc tôi gửi báo cáo 5h chiều mai" → brain chính gọi tool MCP `add_task` → ghi tasks.json kèm rule. Tốn token một lần, ngay lúc đang chat sẵn.
+- Tool MCP cho brain: `add_task`, `list_tasks`, `update_task`, `log_progress`, `complete_task`.
+
+### 4.4 Scheduler (trái tim proactive)
+- `ReminderScheduler` — `DispatchSourceTimer` tick ~60s. **Tick chỉ là code Swift đọc JSON + so deadline → 0 token.** Chỉ khi thật sự có điều kiện mới sinh nhắc.
+- Điều kiện đánh giá mỗi tick:
+  - Task tới/gần deadline theo `reminderRule.offsets`.
+  - Project lớn / incident chưa cập nhật tiến độ trong N giờ → nhắc cập nhật.
+  - Cuối ngày (vd 17h30) → wrap-up + nhắc cập nhật tiến độ (tầng brain).
+  - Session Claude `waiting` quá lâu mà người dùng quên (dữ liệu từ `StatusMonitor`).
+- **Chống spam (ở Swift, không ở AI):**
+  - `lastNudgedAt` mỗi task: không nhắc lại trong X phút.
+  - Trần toàn cục: tối đa N lần nhắc/giờ.
+  - Tôn trọng Do Not Disturb (đã có Phase 1): DND → chỉ đổi animation, không bong bóng.
+  - Nhiều nhắc dồn trong một tick → gom thành **một** bong bóng.
+
+### 4.5 Nhắc cần-AI đi qua brain chính (không tạo session rời)
+- Khi `needsBrain=true` hoặc brief/standup: scheduler gọi `BrainSession.send(...)` với **context tối giản** (vd `"[nhắc] task X hạn 17h, giờ 16h45, nói với người dùng"`). Brain tự soạn + tự phát → message vào **cả UI lẫn transcript** của brain.
+- Lý do chọn brain chính (không spawn `claude -p` one-shot rời): **một nguồn sự thật**. Message nằm trong lịch sử brain → mở chat GUI thấy liền mạch, người dùng reply được ("ừ gửi rồi" / "hoãn 30p") và brain hiểu ngữ cảnh. One-shot rời sẽ sinh ra message mà brain chính không biết → mở chat ra brain ngơ ngác khi bị reply.
+- One-shot/model rẻ (Haiku) **tạm chưa làm** — chỉ cân nhắc sau nếu đo thấy nhắc dày và token brain quá cao. Đừng tối ưu sớm.
+
+### 4.5a Vòng đời task & xử lý quá hạn
+Quy tắc hai tầng áp cho cả vòng đời: **hành động xác định = nút = 0 token; ngôn ngữ tự do = chat = brain.**
+
+- **Nút ngay trên bong bóng nhắc (0 token):** `[Đã xong]` và `[Skip]`. Nhấn → app tự cập nhật `tasks.json` + ghi ledger, KHÔNG gọi brain. Dùng cho ~90% trường hợp "ừ xong / thôi bỏ". Lý do không cần brain: đây là hành động xác định, app biết chính xác set field nào.
+- **Deadline mới / ghi chú tiến độ → click vào chat (có thể tốn token):** "dời sang thứ 6", "xong 70% còn phần test". Cần brain vì phải *hiểu* ngôn ngữ tự do ("thứ 6" là ngày nào, "70%") → gọi `update_task` / `log_progress`.
+- **Trạng thái task:** `active` → `done` (đã xong, hết nhắc) / `skipped` (bỏ qua, hết nhắc, vẫn lưu lịch sử) / đổi `deadline` (về lại active, reset `lastNudgedAt` theo mốc mới).
+- **Task quá hạn mà người dùng KHÔNG bấm gì → nhắc lại giãn dần (phương án A):** chu kỳ giãn dần (vd 1h → 3h → sáng/khi-mở-máy hôm sau), KHÔNG nhắc đều đặn. Vẫn chịu trần số lần nhắc/ngày cho mỗi task (vài lần, không spam).
+
+### 4.5b Trigger cho tổng hợp cần-brain (brief, wrap-up)
+Không dùng một giờ cố định cho mọi thứ — chọn trigger theo bản chात từng việc:
+
+- **Morning brief = sự kiện "mở máy / hoạt động lần đầu trong ngày", KHÔNG theo giờ cứng.** Người dùng có thể bắt đầu làm lúc sáng, trưa hay chiều → brief vào lần đầu tương tác trong ngày, bất kể mấy giờ. Cần cờ "đã brief ngày YYYY-MM-DD chưa" (lưu ngày brief cuối) để mở/đóng máy nhiều lần không brief lại. **Chỉ brief nếu có việc** (task/ deadline/ session dở); không có gì thì im.
+- **End-of-day wrap-up ≈ 17h30–18h, nhưng học dần "giờ sống" của người dùng.** Mặc định quanh 17h30–18h và chỉ bắn khi người dùng còn active (không bắn lúc máy đã ngủ). Theo thời gian, ghi vào ledger mỗi ngày: giờ mở máy đầu ngày + giờ hoạt động cuối cùng (lần cuối gõ chat / session busy / máy còn thức). Lấy trung bình vài ngày gần nhất → dời wrap-up về sát giờ-về-thường-lệ, và bám activity thực (máy sắp ngủ / lâu không tương tác) thay vì giờ máy móc. **Tiến hoá:** mấy ngày đầu dùng mặc định, tích luỹ ~1 tuần ledger rồi mới tự điều chỉnh (tránh đoán sai sớm).
+- **Trigger theo điều kiện tích luỹ (trong ngày):** nhiều task quá hạn dồn → gom một brief "mấy việc đang trễ"; vài session Claude cùng xong → "mấy repo xong rồi, xem qua không?". Không theo đồng hồ.
+- Mọi trigger brain đều đi qua cùng **throttle + DND + cờ "đã làm hôm nay chưa"** → nhiều nguồn kích hoạt cũng không bắn trùng.
+
+### 4.6 Giữ context brain sạch bằng ledger + compact
+Vì nhắc cần-AI resume brain chính, phải giữ lịch sử chat **ngắn** để mỗi lần resume không đắt.
+
+- **Ledger là trí nhớ dài hạn, chat log chỉ là bộ nhớ ngắn hạn.** Task đã nằm trong `tasks.json`; thêm `~/.deskbuddy/ledger.jsonl` cho các sự kiện/ quyết định đáng nhớ (cam kết, incident đang theo dõi, nhắc đã bắn + phản hồi). Brain đọc lại quá khứ qua tool `read_ledger(filter)` thay vì mang cả lịch sử chat.
+- **Quy tắc vàng:** ghi ledger **ngay lúc sự kiện xảy ra**, không đợi tới lúc compact mới chắt. Nhờ vậy compact chỉ là dọn rác, không bao giờ mất trí nhớ.
+- **Compact theo ngưỡng/mốc, không theo giờ:** khi chat log vượt ngưỡng context, hoặc tại mốc tự nhiên là **cuối ngày sau wrap-up** (lúc đó mọi thứ đáng nhớ đã vào ledger qua standup → ranh giới sạch nhất). Claude Code đã có auto-compact; phần cần tự định nghĩa là *cái gì đáng ghi ledger trước khi compact*.
+  - Giữ: vài lượt hội thoại gần nhất, task active / deadline trong ngày.
+  - Bỏ được: chit-chat cũ đã giải quyết, output tool dài (giữ kết luận, bỏ raw).
+
+### 4.7 Hiển thị & log token
+- Lời nhắc (dù tầng app hay tầng brain) hiện ra như một `ChatMessage role=assistant` trong `AppModel.chat` → bong bóng + nằm trong lịch sử chat. Người dùng không cần biết (và không cần biết) nó sinh từ tầng nào.
+- **Log token riêng cho proactive (bắt buộc từ đầu):** mỗi lần tầng brain chạy, ghi một dòng `~/.deskbuddy/usage.jsonl`: `{ ts, scenario: "reminder|brief|standup", model, inputTokens, outputTokens }` (lấy từ event `result` của stream-json). Panel hiện một dòng nhỏ: *"Hôm nay: nhắc 8 lần, ~1.2k token"* để thấy proactive có ngốn token lén không.
+
+### 4.8 Focus / wellbeing (nhẹ, độc lập — làm sau cùng)
+- `FocusTimer` — Pomodoro: bật focus → nhân vật "ngủ"/im; hết phiên → nhắc nghỉ. Hoàn toàn tầng app, 0 token.
+- Dùng lại dữ liệu đã có: foreground/busy liên tục quá lâu → nhắc uống nước, nghỉ mắt.
+
+### 4.9 Tiêu chí xong Phase 2
+- [ ] "nhắc tôi X lúc 15h" (chat với nhân vật) → brain gọi `add_task`, đúng 15h nhân vật nhắc.
+- [ ] Nhắc deadline thường → tầng app dựng câu, **không tốn token** (kiểm bằng usage.jsonl không tăng).
+- [ ] Task quá hạn chưa xong → nhắc giãn dần (A), có throttle, không spam.
+- [ ] Bong bóng nhắc có nút `[Đã xong]` / `[Skip]` → nhấn cập nhật task + ghi ledger, **0 token** (usage.jsonl không tăng).
+- [ ] Báo deadline mới / tiến độ qua chat → brain gọi `update_task`/`log_progress`, nhắc theo mốc mới.
+- [ ] Morning brief → bắn vào **lần tương tác đầu trong ngày** (bất kể giờ), chỉ khi có việc, không brief lại trong ngày.
+- [ ] Morning brief / standup → đi qua brain chính, message nằm trong lịch sử chat, reply được và brain hiểu ngữ cảnh.
+- [ ] Wrap-up bắn quanh 17h30–18h khi còn active; ledger ghi giờ mở máy đầu ngày + giờ hoạt động cuối (nền cho "học giờ sống").
+- [ ] Bật focus 25 phút → hết giờ nhắc nghỉ.
+- [ ] Nhiều nhắc cùng lúc → gom một bong bóng. Do Not Disturb → im hoàn toàn.
+- [ ] Ledger ghi đúng lúc sự kiện xảy ra; sau compact brain vẫn trả lời đúng về task/ incident cũ (qua `read_ledger`).
+- [ ] Panel hiện số lần nhắc + token proactive trong ngày.
+
+## 5. Phase 2 cũ (HOÃN) — Đọc Outlook
+
+> Hoãn 2026-11-28, xem lý do ở đầu Phase 2. Giữ lại mô tả để sau quay lại.
+
+### 5.1 Nguyên tắc
 - **Chỉ đọc.** Không click, không gõ phím vào Outlook trong chế độ tự động.
 - Chỉ lưu metadata (subject, sender, thời gian, snippet ≤ 500 ký tự). Ảnh chụp lưu tạm trong `~/.deskbuddy/cache/`, xoá ngay sau khi parse.
 - `~/.deskbuddy/` **không được** nằm trong thư mục đồng bộ cloud (iCloud, Dropbox...).
 
-### 4.2 Cách 1 — Screenshot + vision (cách chính)
+### 5.2 Cách 1 — Screenshot + vision (cách chính)
 - Tìm cửa sổ Outlook qua `SCShareableContent` (bundle id `com.microsoft.Outlook`). Chụp **đúng cửa sổ đó**, không chụp toàn màn hình. Cửa sổ bị che vẫn chụp được.
 - Cần quyền **Screen Recording**: lần đầu chạy thì hướng dẫn người dùng bật trong System Settings.
 - Gửi ảnh lên Claude qua proxy với prompt yêu cầu trả **JSON đúng schema**:
@@ -211,47 +298,48 @@ Nhân vật **không phải** chatbot nhỏ chỉ biết điều phối. Nó là
 - Tần suất: calendar 15 phút/lần, inbox 5 phút/lần (chỉ gọi AI khi ảnh đổi), cộng nút "Sync now".
 - Người dùng cần để Outlook mở sẵn ở view tương ứng. Nếu chỉ có một cửa sổ Outlook thì hướng dẫn mở thêm cửa sổ thứ hai (một cho Calendar, một cho Mail).
 
-### 4.3 Cách 2 — Accessibility API (thử song song)
+### 5.3 Cách 2 — Accessibility API (thử song song)
 - `AXUIElementCreateApplication(pid)`, duyệt cây UI để đọc text của danh sách mail / calendar. Cần quyền **Accessibility**.
 - Nếu đọc ổn định thì dùng làm nguồn chính (nhanh, chính xác, không tốn token), còn screenshot giữ lại làm fallback.
 
-### 4.4 Hành vi
+### 5.4 Hành vi
 - Còn 10 phút là tới cuộc họp → bubble *"10' nữa họp 'Sprint review' — có link Teams"* + nút mở link.
 - Email mới từ người trong danh sách VIP hoặc có từ khoá gấp → `attention`.
 
-### 4.5 Tiêu chí xong Phase 2
+### 5.5 Tiêu chí xong (Outlook — khi quay lại)
 - [ ] Tab "Hôm nay" hiện đúng lịch như Outlook.
 - [ ] Nhắc họp đúng giờ.
 - [ ] Tab "Inbox" hiện các email gần nhất.
 - [ ] Outlook đang đóng → không crash, hiện "Outlook chưa mở".
 
-## 5. Phase 3 — Lớp AI
+## 6. Phase 3 — Lớp AI nâng cao
 
-### 5.1 Dùng main session cho mọi việc AI
+> Phần nào phụ thuộc dữ liệu Outlook (rút action item từ email, meeting prep, follow-up) chỉ làm được sau khi Phase 2 cũ (Outlook, mục 5) được mở lại. Các tính năng không phụ thuộc Outlook — morning brief (phần session Claude), end-of-day standup — đã phần lớn thuộc Phase 2 mới (task + ledger + scheduler).
+
+### 6.1 Dùng main session cho mọi việc AI
 - Mọi tính năng dưới đây do **main session** (xem Phase 1.5) thực hiện: app chỉ cần gửi prompt đúng lúc (theo lịch) hoặc người dùng tự hỏi trong chat.
-- Riêng việc đọc ảnh chụp Outlook (Phase 2) cũng có thể giao cho main session (đưa đường dẫn ảnh cho nó đọc), hoặc gọi một lệnh `claude -p` riêng chỉ để parse ảnh, để không làm rối lịch sử chat.
+- Riêng việc đọc ảnh chụp Outlook (mục 5) cũng có thể giao cho main session (đưa đường dẫn ảnh cho nó đọc), hoặc gọi một lệnh `claude -p` riêng chỉ để parse ảnh, để không làm rối lịch sử chat.
 - Không log nội dung email. Có tuỳ chọn che số điện thoại, số tài khoản... trước khi gửi.
 
-### 5.2 Tính năng (làm theo thứ tự ưu tiên)
-1. **Morning brief** (lần mở máy đầu tiên trong ngày, hoặc 8:30): lịch hôm nay, email cần trả lời, session Claude còn dở.
-2. **Rút action item từ email**: `{needsReply, deadline, actionItems[]}` → đưa vào tab "Việc cần làm", có nút Xong / Bỏ qua.
-3. **Meeting prep**: 15 phút trước họp, tóm tắt email liên quan tới cuộc họp hoặc người tham dự (3–5 gạch đầu dòng).
-4. **Follow-up**: email đã gửi chưa có phản hồi sau N ngày → nhắc (đọc Sent Items theo cách ở Phase 2).
-5. **End-of-day log**: tổng hợp session Claude trong ngày + `git log --since=midnight` các repo đó → bản nháp dùng cho daily standup.
-6. **Chat với nhân vật**: đã có từ Phase 1.5 (main session). Ở phase này chỉ cần bổ sung tool dữ liệu Outlook để hỏi được kiểu *"Chiều nay tôi rảnh lúc nào?"*.
+### 6.2 Tính năng (làm theo thứ tự ưu tiên)
+1. **Morning brief** (lần mở máy đầu tiên trong ngày, hoặc 8:30): lịch hôm nay, email cần trả lời, session Claude còn dở. _(Phần session Claude + task làm được ngay ở Phase 2 mới; phần email chờ Outlook.)_
+2. **Rút action item từ email**: `{needsReply, deadline, actionItems[]}` → đưa vào task store. _(Chờ Outlook.)_
+3. **Meeting prep**: 15 phút trước họp, tóm tắt email liên quan. _(Chờ Outlook.)_
+4. **Follow-up**: email đã gửi chưa có phản hồi sau N ngày → nhắc. _(Chờ Outlook.)_
+5. **End-of-day log**: tổng hợp session Claude trong ngày + `git log --since=midnight` các repo đó → bản nháp standup. _(Làm được ngay, gắn với wrap-up cuối ngày ở Phase 2 mới 4.4/4.6.)_
+6. **Chat với nhân vật**: đã có từ Phase 1.5 (main session). Ở phase này chỉ cần bổ sung tool dữ liệu Outlook để hỏi được kiểu *"Chiều nay tôi rảnh lúc nào?"*. _(Chờ Outlook.)_
 
-### 5.3 Tiêu chí xong Phase 3
+### 6.3 Tiêu chí xong Phase 3
 - [ ] Brief gọn trong khoảng một màn hình, đúng dữ liệu.
 - [ ] Proxy lỗi → app vẫn chạy, chỉ báo nhẹ.
 
-## 6. Phase 4 — Mở rộng (chưa làm)
-- Focus mode (Pomodoro, gom thông báo, nhân vật "ngủ").
+## 7. Phase 4 — Mở rộng (chưa làm)
 - Gợi ý giao task tiếp theo khi một session xong.
 - Đọc Teams bằng cùng cơ chế như Outlook.
 - Push-to-talk (Speech framework, chạy on-device).
 - Nhiều skin nhân vật.
 
-## 7. Yêu cầu chung
+## 8. Yêu cầu chung
 - Hết mỗi phase thì dừng, tóm tắt những gì đã làm và cách test.
 - **Không có kết nối mạng ra ngoài nào khác ngoài proxy AI công ty**: không analytics, không crash reporting, không auto-updater, không tải asset từ mạng. Thêm một test grep toàn bộ URL trong source để kiểm tra.
 - Hạn chế package Swift bên thứ ba. Nếu cần dùng thì nêu lý do cho người dùng trước.

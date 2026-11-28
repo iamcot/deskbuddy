@@ -251,14 +251,13 @@ struct CodeBlock: View {
                                 .foregroundColor(signColor(line))
                         }
                         Text(bodyText(line).isEmpty ? " " : bodyText(line))
-                            .foregroundColor(isDiff ? signColor(line) : ChatTheme.foreground)
+                            .foregroundColor(ChatTheme.foreground)
                             .padding(.leading, isDiff ? 2 : 10)
                             .padding(.trailing, 10)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .font(.system(size: 11.5, design: .monospaced))
                     .padding(.vertical, 1)
-                    .background(bg(line))
                 }
             }
             .padding(.vertical, 6)
