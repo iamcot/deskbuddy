@@ -197,7 +197,6 @@ final class ChatPanel: NSPanel {
 
         setFrameOrigin(NSPoint(x: x, y: y))
         makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
         installEscMonitor()
     }
 }

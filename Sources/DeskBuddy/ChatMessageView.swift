@@ -96,7 +96,8 @@ struct ChatMessageView: View {
                 ForEach(cached) { seg in
                     switch seg.kind {
                     case .text:
-                        SelectableText(attributedString: seg.rendered ?? AttributedString(seg.content))
+                        Text(seg.rendered ?? AttributedString(seg.content))
+                            .font(.system(size: 13))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     case .code:
                         CodeBlock(code: seg.content, isDiff: seg.isDiff)
