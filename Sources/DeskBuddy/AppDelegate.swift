@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Behavior engine (ngáp nhắc nghỉ, etc.)
         behaviorEngine = BehaviorEngine(appModel: model, brainSession: brain)
+        behaviorEngine.mascotPanel = panel
         behaviorEngine.start()
 
         // Global hotkeys (work from any app).
@@ -91,6 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.mood = mood
         model.sessions = sessions
         updateStatusIcon(mood)
+
+        // Có việc quan trọng → pet về nhà ngay
+        if mood == .attention || mood == .error {
+            behaviorEngine?.returnHome()
+        }
 
         // Dọn trạng thái "chờ duyệt" cho phiên đã thoát khỏi đó
         let currentWaiting = Set(sessions.filter { $0.state == .waitingForUser }.map { $0.sessionId })

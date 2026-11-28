@@ -30,6 +30,10 @@ final class AppModel: ObservableObject {
     var badgeCount: Int { sessions.count }
     /// Skin nhân vật hiện tại.
     @Published var skin: MascotSkin = MascotSkin.current
+    /// Override state từ BehaviorEngine (walk, celebrate...). Nil = dùng mood bình thường.
+    @Published var behaviorState: MascotSprites.State? = nil
+    /// Flip sprite ngang (walk sang trái).
+    @Published var spriteFlipped: Bool = false
 
     /// Hiện bubble. sticky=true → không tự ắt (lời nhắc cần action).
     func showBubble(_ text: String, actions: [BubbleAction] = [], sticky: Bool = false) {

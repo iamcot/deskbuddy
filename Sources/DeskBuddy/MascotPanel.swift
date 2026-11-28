@@ -49,6 +49,43 @@ final class MascotPanel: NSPanel {
         orderFrontRegardless()
     }
 
+    /// Di chuyển panel đến điểm đến theo animation (30fps, ~40pt/s).
+    /// Callback onDone gọi khi đến nơi hoặc bị cancel.
+    private var walkTimer: Timer?
+    private var walkTarget: NSPoint?
+
+    func walkTo(_ target: NSPoint, onDone: (() -> Void)? = nil) {
+        walkTimer?.invalidate()
+        walkTarget = target
+        let speed: CGFloat = 40.0 / 30.0  // pt mỗi frame ở 30fps
+        walkTimer = Timer.scheduledTimer(withTimeInterval: 1/30.0, repeats: true) { [weak self] t in
+            guard let self else { t.invalidate(); return }
+            let cur = self.frame.origin
+            let dx = target.x - cur.x
+            let dy = target.y - cur.y
+            let dist = sqrt(dx*dx + dy*dy)
+            if dist <= speed {
+                self.setFrameOrigin(target)
+                t.invalidate()
+                self.walkTimer = nil
+                self.walkTarget = nil
+                onDone?()
+            } else {
+                let nx = cur.x + dx/dist * speed
+                let ny = cur.y + dy/dist * speed
+                self.setFrameOrigin(NSPoint(x: nx, y: ny))
+            }
+        }
+    }
+
+    func stopWalking() {
+        walkTimer?.invalidate()
+        walkTimer = nil
+        walkTarget = nil
+    }
+
+    var isWalking: Bool { walkTimer != nil }
+
     // MARK: - Kéo thả vs click
 
     override func mouseDown(with event: NSEvent) {

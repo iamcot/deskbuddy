@@ -49,6 +49,8 @@ struct SpriteSheetMeta {
 enum MascotSprites {
     enum State: String, CaseIterable {
         case idle, working, attention, done, error, sleeping, talking
+        // BEHAVIORS states (CRT sheet)
+        case walk, celebrate, fetch, sit
     }
     private static var cache: [String: NSImage] = [:]
     private static var metaCache: [String: SpriteSheetMeta] = [:]
@@ -79,6 +81,8 @@ struct MascotView: View {
     var isDND: Bool
     var badgeCount: Int
     var skin: MascotSkin = .current
+    var behaviorState: MascotSprites.State? = nil
+    var spriteFlipped: Bool = false
 
     private let spriteSize: CGFloat = 104
 
@@ -87,6 +91,7 @@ struct MascotView: View {
     @State private var prevBadgeCount = 0
 
     private var artState: MascotSprites.State {
+        if let s = behaviorState { return s }
         if isDND { return .sleeping }
         switch mood {
         case .noSession: return .idle
@@ -114,9 +119,8 @@ struct MascotView: View {
                     .interpolation(.none)
                     .resizable()
                     .frame(width: spriteSize, height: spriteSize)
-                    .overlay(alignment: .topLeading) {
-                        badgeOverlay
-                    }
+                    .scaleEffect(x: spriteFlipped ? -1 : 1, y: 1)
+                    .overlay(alignment: .topLeading) { badgeOverlay }
             } else {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(badgeColor ?? .gray)
