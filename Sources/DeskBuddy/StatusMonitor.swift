@@ -31,7 +31,8 @@ enum MascotMood: String, Equatable {
 /// Dữ liệu thô đọc từ ~/.claude/sessions/<pid>.json.
 struct SessionFile: Decodable {
     let pid: Int32?
-    let status: String?
+    let status: String?        // "busy" | "idle" | "waiting"
+    let waitingFor: String?    // vd "input needed" khi status == "waiting"
     let updatedAt: Double?
     let startedAt: Double?
     let entrypoint: String?
@@ -84,19 +85,20 @@ enum SessionStateMachine {
     /// > ngưỡng này mà `updatedAt` không đổi trong khi busy → coi là stale.
     static let staleThreshold: TimeInterval = 30 * 60
 
-    /// Quyết định state của một phiên từ dữ liệu file + tín hiệu phụ.
-    /// - rawStatus: field `status` ("busy"/"idle"/khác).
-    /// - isWaitingForPermission: hook Notification còn hiệu lực cho phiên này.
+    /// Quyết định state của một phiên. Nguồn CHÍNH là `status` do Claude Code ghi:
+    /// "waiting" nghĩa là đang chờ user (chính xác, tự clear khi Claude đổi status).
+    /// Hook chỉ dùng để biết LÝ DO chờ (permission/input), không còn quyết định state.
+    /// - rawStatus: field `status` ("busy"/"idle"/"waiting"/khác).
     /// - updatedAt: ms epoch, lần cuối phiên đổi trạng thái.
     /// - now: thời điểm hiện tại (ms epoch) — tham số hoá để test.
     static func state(
         rawStatus: String?,
-        isWaitingForPermission: Bool,
         updatedAt: Double,
         now: Double
     ) -> SessionState {
-        if isWaitingForPermission { return .waitingForUser }
         switch rawStatus {
+        case "waiting":
+            return .waitingForUser
         case "busy":
             let ageSec = (now - updatedAt) / 1000.0
             return ageSec > staleThreshold ? .stale : .working
@@ -105,6 +107,21 @@ enum SessionStateMachine {
         default:
             return .idle  // thiếu/không rõ → coi là idle
         }
+    }
+
+    /// Câu chữ hiển thị cho phiên đang chờ user. Ưu tiên lý do từ hook (phân biệt
+    /// permission vs input); nếu không có hook thì suy từ `waitingFor` của session file;
+    /// mặc định coi là chờ input.
+    static func waitingReason(hookKind: WaitKind?, waitingFor: String?) -> String {
+        if let k = hookKind {
+            return k == .permission ? "needs your permission" : "waiting for your input"
+        }
+        // Không có hook: dựa vào waitingFor. Claude ghi "input needed" cho chờ nhập;
+        // nếu nhắc tới quyền/permission thì coi là xin quyền.
+        if let w = waitingFor?.lowercased(), w.contains("permission") {
+            return "needs your permission"
+        }
+        return "waiting for your input"
     }
 
     /// Trạng thái gộp cho nhân vật từ danh sách phiên.
@@ -141,8 +158,11 @@ final class StatusMonitor: @unchecked Sendable {
     /// pid của chính app — phòng khi app cũng có file session.
     var excludedPID: Int32?
 
-    /// Cung cấp tập sessionId đang chờ duyệt quyền (do PermissionWatcher nạp vào).
-    var permissionWaitingProvider: (() -> Set<String>)?
+    /// Cung cấp map sessionId → lý do chờ (do PermissionWatcher nạp vào).
+    var permissionWaitingProvider: (() -> [String: WaitKind])?
+    /// Gọi khi phát hiện phiên đã hoạt động lại (busy) nhưng vẫn còn cờ waiting cũ —
+    /// để PermissionWatcher xoá cờ đó ngay (self-heal, thay cho TTL).
+    var onSessionResumed: ((String) -> Void)?
 
     var onChange: ((MascotMood, [SessionInfo]) -> Void)?
 
@@ -195,7 +215,7 @@ final class StatusMonitor: @unchecked Sendable {
         let jsonFiles = files.filter { $0.pathExtension == "json" }
         if jsonFiles.isEmpty { publish(sessions: []); return }
 
-        let waiting = permissionWaitingProvider?() ?? []
+        let waiting = permissionWaitingProvider?() ?? [:]
         let now = Date().timeIntervalSince1970 * 1000
         var live: [SessionInfo] = []
         let decoder = JSONDecoder()
@@ -210,13 +230,17 @@ final class StatusMonitor: @unchecked Sendable {
             if let ex = excludedSessionId, !ex.isEmpty, sid == ex { continue }
             if let exPid = excludedPID, pid == exPid { continue }
 
-            let isWaiting = waiting.contains(sid)
+            let waitKind = waiting[sid]
             let state = SessionStateMachine.state(
                 rawStatus: f.status,
-                isWaitingForPermission: isWaiting,
                 updatedAt: f.updatedAt ?? 0,
                 now: now
             )
+            let waitingMessage: String? = (state == .waitingForUser)
+                ? SessionStateMachine.waitingReason(hookKind: waitKind, waitingFor: f.waitingFor)
+                : nil
+            // Phiên không còn chờ nữa (status đã đổi) → dọn cờ hook cũ nếu còn.
+            if state != .waitingForUser, waitKind != nil { onSessionResumed?(sid) }
 
             live.append(SessionInfo(
                 sessionId: sid,
@@ -229,7 +253,7 @@ final class StatusMonitor: @unchecked Sendable {
                 updatedAt: f.updatedAt ?? 0,
                 startedAt: f.startedAt ?? 0,
                 messagingSocketPath: f.messagingSocketPath,
-                waitingMessage: isWaiting ? "waiting for permission" : nil
+                waitingMessage: waitingMessage
             ))
         }
 

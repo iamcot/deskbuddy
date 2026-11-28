@@ -28,6 +28,14 @@ final class SessionFileDecodeTests: XCTestCase {
         XCTAssertEqual(f.messagingSocketPath, "/tmp/cc-socks/97711.sock")
     }
 
+    /// Session đang chờ user — Claude Code ghi status="waiting" + waitingFor (thật, 2.1.332).
+    func testDecodeWaitingSession() throws {
+        let json = #"{"pid": 95867, "status": "waiting", "waitingFor": "input needed", "sessionId": "a29421b6-f6f5-4935-9b8b-eacf7010c527"}"#.data(using: .utf8)!
+        let f = try JSONDecoder().decode(SessionFile.self, from: json)
+        XCTAssertEqual(f.status, "waiting")
+        XCTAssertEqual(f.waitingFor, "input needed")
+    }
+
     /// File thiếu nhiều field tuỳ chọn vẫn decode được.
     func testDecodeMinimal() throws {
         let json = #"{"pid": 42, "status": "idle"}"#.data(using: .utf8)!
@@ -35,6 +43,7 @@ final class SessionFileDecodeTests: XCTestCase {
         XCTAssertEqual(f.pid, 42)
         XCTAssertEqual(f.status, "idle")
         XCTAssertNil(f.name)
+        XCTAssertNil(f.waitingFor)
         XCTAssertNil(f.messagingSocketPath)
     }
 

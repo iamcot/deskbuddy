@@ -1,44 +1,52 @@
 import Foundation
 
-/// Theo dõi ~/.deskbuddy/events/ nơi hook `Notification` ghi vào.
-/// Mỗi file = một sự kiện "phiên hỏi quyền". Đọc xong thì xoá file.
-/// Giữ sessionId trong trạng thái "chờ duyệt" tối đa `ttl`, trừ khi được xoá sớm
-/// (khi phiên quay về busy/idle, StatusMonitor sẽ không còn thấy nó là waiting).
+/// Vì sao một phiên đang "chờ user".
+enum WaitKind: String, Equatable {
+    case permission  // cần duyệt quyền (hook PermissionRequest)
+    case input       // đang đợi user nhập (Notification: idle_prompt / agent_needs_input)
+}
+
+/// Theo dõi ~/.deskbuddy/events/ nơi hook PermissionRequest/Notification ghi vào.
+/// Mỗi file = một sự kiện "phiên cần user". Đọc xong thì xoá file.
+/// KHÔNG dùng TTL: một phiên ở trạng thái "chờ" cho tới khi được `clear()` —
+/// StatusMonitor gọi clear khi phiên hoạt động lại (status về busy).
 final class PermissionWatcher: @unchecked Sendable {
     private let eventsURL: URL
     private let queue = DispatchQueue(label: "deskbuddy.permission.watcher", qos: .utility)
-    private let ttl: TimeInterval
 
     private var dirSource: DispatchSourceFileSystemObject?
     private var dirFD: Int32 = -1
     private var pollTimer: DispatchSourceTimer?
 
     private let lock = NSLock()
-    // sessionId → thời điểm hết hạn
-    private var waiting: [String: Date] = [:]
+    // sessionId → lý do đang chờ
+    private var waiting: [String: WaitKind] = [:]
 
-    /// Gọi khi tập "chờ duyệt" đổi, để StatusMonitor tính lại ngay.
+    /// Gọi khi tập "chờ" đổi, để StatusMonitor tính lại ngay.
     var onChange: (() -> Void)?
 
-    init(eventsURL: URL? = nil, ttl: TimeInterval = 5 * 60) {
+    init(eventsURL: URL? = nil) {
         if let url = eventsURL {
             self.eventsURL = url
         } else {
             let home = FileManager.default.homeDirectoryForCurrentUser
             self.eventsURL = home.appendingPathComponent(".deskbuddy/events")
         }
-        self.ttl = ttl
     }
 
-    /// Tập sessionId đang chờ duyệt quyền (đã lọc hết hạn).
+    /// Map sessionId → lý do chờ hiện tại.
+    func waitingKinds() -> [String: WaitKind] {
+        lock.lock(); defer { lock.unlock() }
+        return waiting
+    }
+
+    /// Tập sessionId đang chờ (bất kể lý do).
     func waitingSessionIDs() -> Set<String> {
         lock.lock(); defer { lock.unlock() }
-        let now = Date()
-        waiting = waiting.filter { $0.value > now }
         return Set(waiting.keys)
     }
 
-    /// Phiên đã thoát khỏi trạng thái chờ (vd status về idle) → xoá khỏi tập.
+    /// Phiên đã thoát khỏi trạng thái chờ (vd status về busy/idle) → xoá khỏi tập.
     func clear(sessionId: String) {
         lock.lock(); let removed = waiting.removeValue(forKey: sessionId) != nil; lock.unlock()
         if removed { onChange?() }
@@ -63,10 +71,31 @@ final class PermissionWatcher: @unchecked Sendable {
         struct Payload: Decodable {
             let session_id: String?
             let hook_event_name: String?
+            let notification_type: String?
             let message: String?
             let cwd: String?
         }
         let payload: Payload?
+    }
+
+    /// Phân loại một payload → lý do chờ, hoặc nil nếu không phải tín hiệu "chờ user".
+    static func classify(hookEvent: String?, notificationType: String?) -> WaitKind? {
+        switch hookEvent {
+        case "PermissionRequest":
+            return .permission
+        case "Notification":
+            // Chỉ các type có nghĩa "đang đợi user"; mọi type khác
+            // (auth_*, quota_*, elicitation_*, plugin_*, permission_prompt…) bỏ qua.
+            // permission_prompt đã do PermissionRequest lo nên không nhận lại ở đây.
+            switch notificationType {
+            case "idle_prompt", "agent_needs_input":
+                return .input
+            default:
+                return nil
+            }
+        default:
+            return nil
+        }
     }
 
     private func drain() {
@@ -81,12 +110,13 @@ final class PermissionWatcher: @unchecked Sendable {
             defer { try? fm.removeItem(at: url) }   // đọc xong xoá ngay
             guard let data = try? Data(contentsOf: url),
                   let ev = try? decoder.decode(EventFile.self, from: data),
-                  let sid = ev.payload?.session_id, !sid.isEmpty
+                  let sid = ev.payload?.session_id, !sid.isEmpty,
+                  let kind = Self.classify(
+                      hookEvent: ev.payload?.hook_event_name,
+                      notificationType: ev.payload?.notification_type)
             else { continue }
-            // Chỉ quan tâm Notification (hook duy nhất ta cài), nhưng không chặn cứng
-            // phòng khi payload thiếu hook_event_name.
             lock.lock()
-            waiting[sid] = Date().addingTimeInterval(ttl)
+            waiting[sid] = kind
             lock.unlock()
             changed = true
         }

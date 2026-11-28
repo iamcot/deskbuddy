@@ -7,9 +7,22 @@ final class HookMergeTests: XCTestCase {
     func testInstallIntoEmpty() {
         let out = HookMerge.install(into: [:], command: cmd)
         let hooks = out["hooks"] as? [String: Any]
+        // Cài vào CẢ hai event.
         let notif = hooks?["Notification"] as? [[String: Any]]
+        let perm = hooks?["PermissionRequest"] as? [[String: Any]]
         XCTAssertEqual(notif?.count, 1)
+        XCTAssertEqual(perm?.count, 1)
         XCTAssertTrue(HookMerge.containsCommand(notif ?? [], command: cmd))
+        XCTAssertTrue(HookMerge.containsCommand(perm ?? [], command: cmd))
+    }
+
+    func testNotificationHasMatcherPermissionDoesNot() {
+        let out = HookMerge.install(into: [:], command: cmd)
+        let hooks = out["hooks"] as? [String: Any]
+        let notifGroup = (hooks?["Notification"] as? [[String: Any]])?.first
+        let permGroup = (hooks?["PermissionRequest"] as? [[String: Any]])?.first
+        XCTAssertEqual(notifGroup?["matcher"] as? String, "idle_prompt|agent_needs_input")
+        XCTAssertNil(permGroup?["matcher"])  // PermissionRequest không cần matcher
     }
 
     func testInstallIsIdempotent() {

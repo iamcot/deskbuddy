@@ -1,43 +1,58 @@
 import Foundation
 
-/// Cài/gỡ hook `Notification` vào ~/.claude/settings.json.
+/// Cài/gỡ hook phát hiện "phiên chờ user" vào ~/.claude/settings.json.
 /// Logic merge thuần được tách ra `HookMerge` để unit-test không chạm filesystem.
+///
+/// Ta cài 2 event, cùng trỏ về một script:
+///  - `PermissionRequest` (không matcher): bắn khi tool call cần duyệt quyền — chính xác, không delay.
+///  - `Notification` với matcher `idle_prompt|agent_needs_input`: phiên đang chờ user nhập input.
+/// (permission_prompt của Notification bị bỏ qua — đã có PermissionRequest lo, tránh trùng.)
 enum HookMerge {
-    /// Trả về settings mới sau khi thêm hook Notification trỏ tới `command`.
-    /// Idempotent: chạy nhiều lần không nhân đôi cùng một command.
+    /// Các event + matcher mà ta cài. matcher == nil nghĩa là group không có khoá "matcher".
+    static let targets: [(event: String, matcher: String?)] = [
+        ("PermissionRequest", nil),
+        ("Notification", "idle_prompt|agent_needs_input"),
+    ]
+
+    /// Trả về settings mới sau khi cài hook cho mọi target, trỏ tới `command`.
+    /// Idempotent: chạy nhiều lần không nhân đôi cùng một (event, command).
     static func install(into settings: [String: Any], command: String) -> [String: Any] {
         var out = settings
         var hooks = (out["hooks"] as? [String: Any]) ?? [:]
-        var notification = (hooks["Notification"] as? [[String: Any]]) ?? []
-
-        if !containsCommand(notification, command: command) {
-            notification.append(["hooks": [["type": "command", "command": command]]])
+        for t in targets {
+            var groups = (hooks[t.event] as? [[String: Any]]) ?? []
+            if !containsCommand(groups, command: command) {
+                var group: [String: Any] = ["hooks": [["type": "command", "command": command]]]
+                if let m = t.matcher { group["matcher"] = m }
+                groups.append(group)
+            }
+            hooks[t.event] = groups
         }
-        hooks["Notification"] = notification
         out["hooks"] = hooks
         return out
     }
 
-    /// Gỡ mọi matcher-group có chứa đúng `command` khỏi Notification.
-    /// Dọn luôn Notification rỗng và hooks rỗng để trả settings về gần như cũ.
+    /// Gỡ mọi matcher-group có chứa đúng `command` khỏi tất cả target event.
+    /// Dọn luôn event rỗng và hooks rỗng để trả settings về gần như cũ.
     static func uninstall(from settings: [String: Any], command: String) -> [String: Any] {
         var out = settings
-        guard var hooks = out["hooks"] as? [String: Any],
-              var notification = hooks["Notification"] as? [[String: Any]]
-        else { return out }
+        guard var hooks = out["hooks"] as? [String: Any] else { return out }
 
-        notification = notification.filter { group in
-            let inner = (group["hooks"] as? [[String: Any]]) ?? []
-            let remaining = inner.filter { ($0["command"] as? String) != command }
-            // bỏ group nếu sau khi lọc không còn command nào
-            return !remaining.isEmpty && remaining.count == inner.count
+        for t in targets {
+            guard var groups = hooks[t.event] as? [[String: Any]] else { continue }
+            groups = groups.filter { group in
+                let inner = (group["hooks"] as? [[String: Any]]) ?? []
+                let remaining = inner.filter { ($0["command"] as? String) != command }
+                // bỏ group nếu sau khi lọc không còn command nào
+                return !remaining.isEmpty && remaining.count == inner.count
+            }
+            if groups.isEmpty {
+                hooks.removeValue(forKey: t.event)
+            } else {
+                hooks[t.event] = groups
+            }
         }
 
-        if notification.isEmpty {
-            hooks.removeValue(forKey: "Notification")
-        } else {
-            hooks["Notification"] = notification
-        }
         if hooks.isEmpty {
             out.removeValue(forKey: "hooks")
         } else {
@@ -80,7 +95,8 @@ enum HookInstaller {
 
     static let hookScriptBody = """
     #!/bin/sh
-    # deskbuddy-hook — ghi payload hook Notification thành 1 file JSON / event.
+    # deskbuddy-hook — ghi payload hook (PermissionRequest/Notification) thành 1 file JSON / event.
+    # stdin đã chứa sẵn hook_event_name + notification_type nên không cần biến đổi gì thêm.
     # Luôn exit 0, chạy nhanh, không bao giờ làm chậm Claude Code.
     dir="$HOME/.deskbuddy/events"
     mkdir -p "$dir"
@@ -92,7 +108,7 @@ enum HookInstaller {
 
     enum InstallError: Error { case readFailed, writeFailed }
 
-    /// Cài hook: backup settings cũ rồi merge.
+    /// Cài hook: backup settings cũ, gỡ sạch bản cũ của ta rồi merge bản mới.
     @discardableResult
     static func install() throws -> String {
         let command = hookScriptPath()
@@ -105,7 +121,10 @@ enum HookInstaller {
                 .appendingPathExtension("json.deskbuddy-backup")
             try? data.write(to: backup)
         }
-        let merged = HookMerge.install(into: settings, command: command)
+        // Gỡ mọi group cũ của ta trước (vd hook Notification không-matcher đời trước),
+        // rồi cài lại đúng dạng mới — tránh để lại rác / trùng lặp.
+        let cleaned = HookMerge.uninstall(from: settings, command: command)
+        let merged = HookMerge.install(into: cleaned, command: command)
         try writeSettings(merged, to: url)
         return command
     }
@@ -120,15 +139,17 @@ enum HookInstaller {
         try writeSettings(cleaned, to: url)
     }
 
-    /// Hook đã cài chưa?
+    /// Hook đã cài chưa? (đủ khi mọi target event đều có command của ta)
     static func isInstalled() -> Bool {
         let command = hookScriptPath()
         guard let data = try? Data(contentsOf: settingsURL),
               let settings = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let hooks = settings["hooks"] as? [String: Any],
-              let notification = hooks["Notification"] as? [[String: Any]]
+              let hooks = settings["hooks"] as? [String: Any]
         else { return false }
-        return HookMerge.containsCommand(notification, command: command)
+        return HookMerge.targets.allSatisfy { t in
+            let groups = (hooks[t.event] as? [[String: Any]]) ?? []
+            return HookMerge.containsCommand(groups, command: command)
+        }
     }
 
     private static func writeSettings(_ dict: [String: Any], to url: URL) throws {

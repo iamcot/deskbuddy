@@ -19,7 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Permission watcher → cung cấp tập "chờ duyệt" cho monitor
         permissions.onChange = { [weak self] in self?.monitor.refreshNow() }
         monitor.permissionWaitingProvider = { [weak self] in
-            self?.permissions.waitingSessionIDs() ?? []
+            self?.permissions.waitingKinds() ?? [:]
+        }
+        // Phiên busy trở lại → xoá cờ waiting cũ ngay (self-heal, thay cho TTL).
+        monitor.onSessionResumed = { [weak self] sid in
+            self?.permissions.clear(sessionId: sid)
         }
         // Tự loại chính app khỏi danh sách phiên
         monitor.excludedPID = ProcessInfo.processInfo.processIdentifier
@@ -102,7 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if waitingCount > 1 {
                 model.showBubble("\(waitingCount) sessions waiting for you")
             } else if let s = newlyWaiting.first {
-                model.showBubble("\(s.name) is waiting for you")
+                // Khác chữ theo lý do chờ (cùng mood attention).
+                let reason = s.waitingMessage ?? "is waiting for you"
+                model.showBubble("\(s.name) \(reason)")
             }
         } else if !newlyDone.isEmpty, let s = newlyDone.first {
             model.showBubble("\(s.name) is done 🎉")
