@@ -96,9 +96,7 @@ struct ChatMessageView: View {
                 ForEach(cached) { seg in
                     switch seg.kind {
                     case .text:
-                        Text(seg.rendered ?? AttributedString(seg.content))
-                            .font(.system(size: 13))
-                            .textSelection(.enabled)
+                        SelectableText(attributedString: seg.rendered ?? AttributedString(seg.content))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     case .code:
                         CodeBlock(code: seg.content, isDiff: seg.isDiff)
@@ -251,7 +249,6 @@ struct MessageSegment: Identifiable {
 struct CodeBlock: View {
     let code: String
     var isDiff: Bool = false
-    @State private var hovering = false
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -275,17 +272,11 @@ struct CodeBlock: View {
             }
             .padding(.vertical, 6)
         }
-        .textSelection(.enabled)
         .background(RoundedRectangle(cornerRadius: 8).fill(ChatTheme.codeBackground))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatTheme.divider, lineWidth: 1))
         .overlay(alignment: .topTrailing) {
-            if hovering {
-                CopyButton(text: copyText)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(ChatTheme.codeBackground))
-                    .padding(4)
-            }
+            CopyButton(text: copyText).padding(4)
         }
-        .onHover { hovering = $0 }
     }
 
     private var copyText: String {
