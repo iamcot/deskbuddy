@@ -41,10 +41,13 @@ enum TranscriptLoader {
             switch ev.type {
             case "user":
                 guard let msg = ev.message else { continue }
-                // Chỉ lấy tin người dùng dạng text thật; bỏ tool_result & tin hệ thống.
                 guard let userText = msg.plainUserText, !userText.isEmpty else { continue }
                 if isSystemInjected(userText) { continue }
-                messages.append(ChatMessage(role: .user, text: userText))
+                // Tách path ảnh từ marker "[Image: source: /path]" mà Claude chèn vào,
+                // để render lại thành ảnh thật thay vì text thô.
+                let (cleanText, imgs) = Self.extractImages(userText)
+                if cleanText.isEmpty && imgs.isEmpty { continue }
+                messages.append(ChatMessage(role: .user, text: cleanText, imagePaths: imgs))
 
             case "assistant":
                 guard let msg = ev.message else { continue }
@@ -84,6 +87,24 @@ enum TranscriptLoader {
     private static func lastAssistantIndex(_ messages: inout [ChatMessage]) -> Int? {
         guard let last = messages.indices.last, messages[last].role == .assistant else { return nil }
         return last
+    }
+
+    /// Tách các marker "[Image: source: /path]" (Claude chèn khi user gửi ảnh) khỏi text,
+    /// trả về (text sạch, danh sách path ảnh).
+    static func extractImages(_ text: String) -> (String, [String]) {
+        let pattern = #"\[Image:\s*source:\s*([^\]]+?)\s*\]"#
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return (text, []) }
+        let ns = text as NSString
+        let matches = re.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return (text, []) }
+        var paths: [String] = []
+        for m in matches where m.numberOfRanges > 1 {
+            paths.append(ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces))
+        }
+        let cleaned = re.stringByReplacingMatches(
+            in: text, range: NSRange(location: 0, length: ns.length), withTemplate: ""
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (cleaned, paths)
     }
 
     /// Tin hệ thống bơm vào (không phải người dùng gõ).

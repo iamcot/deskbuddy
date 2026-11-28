@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let cp = chatPanel ?? ChatPanel(
             model: model,
-            onSend: { [weak self] text in self?.brain.send(text) },
+            onSend: { [weak self] text, images in self?.brain.send(text, imagePaths: images) },
             onClose: { [weak self] in self?.chatPanel?.orderOut(nil) },
             onSelectModel: { [weak self] alias in self?.applyModel(alias) }
         )

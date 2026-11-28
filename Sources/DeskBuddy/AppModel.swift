@@ -16,6 +16,8 @@ final class AppModel: ObservableObject {
     @Published var brainCostUsd: Double = 0
     /// Model bộ não đang chạy (alias: sonnet/opus/fable). Hiện trên chat header.
     @Published var brainModel: String = BrainSession.model
+    /// Ảnh đang đính chờ gửi (đường dẫn file) — nút + hoặc kéo-thả vào chat.
+    @Published var pendingImages: [String] = []
 
     /// Badge luôn hiện tổng số phiên đang mở; màu badge theo trạng thái trội (mood).
     var badgeCount: Int { sessions.count }

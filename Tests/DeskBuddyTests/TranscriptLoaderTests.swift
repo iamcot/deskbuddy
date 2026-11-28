@@ -60,3 +60,19 @@ final class TranscriptLoaderTests: XCTestCase {
         XCTAssertEqual(msgs.filter { $0.role == .user }.count, 1)
     }
 }
+
+extension TranscriptLoaderTests {
+    func testExtractImagesPullsPathAndCleansText() {
+        let (text, imgs) = TranscriptLoader.extractImages(
+            "xem ảnh này [Image: source: /tmp/claude/images/1.png] giúp mình")
+        XCTAssertEqual(imgs, ["/tmp/claude/images/1.png"])
+        XCTAssertFalse(text.contains("[Image"))
+        XCTAssertTrue(text.contains("xem ảnh này"))
+    }
+
+    func testExtractImagesNoMarkerUnchanged() {
+        let (text, imgs) = TranscriptLoader.extractImages("chỉ có text thường")
+        XCTAssertTrue(imgs.isEmpty)
+        XCTAssertEqual(text, "chỉ có text thường")
+    }
+}

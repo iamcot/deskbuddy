@@ -11,11 +11,13 @@ struct ChatMessage: Identifiable, Equatable {
     let time: Date
     /// true khi assistant còn đang stream (chưa xong result).
     var streaming: Bool
+    /// Đường dẫn ảnh đính kèm (lượt user). Rỗng nếu không có.
+    var imagePaths: [String]
 
     init(role: Role, text: String = "", toolCalls: [ToolCall] = [],
-         time: Date = Date(), streaming: Bool = false) {
+         time: Date = Date(), streaming: Bool = false, imagePaths: [String] = []) {
         self.role = role; self.text = text; self.toolCalls = toolCalls
-        self.time = time; self.streaming = streaming
+        self.time = time; self.streaming = streaming; self.imagePaths = imagePaths
     }
 }
 

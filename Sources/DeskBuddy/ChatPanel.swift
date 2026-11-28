@@ -9,7 +9,7 @@ final class ChatPanel: NSPanel {
     private let height: CGFloat = 520
 
     private let model: AppModel
-    private let onSend: (String) -> Void
+    private let onSend: (String, [String]) -> Void
     private let onClose: () -> Void
     private let onSelectModel: (String) -> Void
 
@@ -19,7 +19,7 @@ final class ChatPanel: NSPanel {
     private var collapsedFrame: NSRect?
 
     init(model: AppModel,
-         onSend: @escaping (String) -> Void,
+         onSend: @escaping (String, [String]) -> Void,
          onClose: @escaping () -> Void,
          onSelectModel: @escaping (String) -> Void = { _ in }) {
         self.model = model
@@ -40,8 +40,13 @@ final class ChatPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
 
-        hosting = NSHostingView(rootView: makeRoot())
+        hosting = DropHostingView(rootView: makeRoot())
         hosting.frame = NSRect(x: 0, y: 0, width: baseWidth, height: height)
+        // Nhận kéo-thả file ảnh → đổ vào model.pendingImages.
+        (hosting as? DropHostingView)?.onDropImages = { [weak self] paths in
+            guard let self else { return }
+            DispatchQueue.main.async { self.model.pendingImages.append(contentsOf: paths) }
+        }
         contentView = hosting
     }
 
@@ -132,5 +137,34 @@ final class ChatPanel: NSPanel {
         setFrameOrigin(NSPoint(x: x, y: y))
         makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// NSHostingView nhận kéo-thả file ảnh (SwiftUI .onDrop không hoạt động tin cậy
+/// trên nonactivatingPanel). Lọc file ảnh, trả path qua onDropImages.
+final class DropHostingView: NSHostingView<AnyView> {
+    var onDropImages: (([String]) -> Void)?
+    private let imageExts: Set<String> = ["png","jpg","jpeg","gif","webp","heic","heif","bmp","tiff"]
+
+    required init(rootView: AnyView) {
+        super.init(rootView: rootView)
+        registerForDraggedTypes([.fileURL])
+    }
+    @MainActor required init?(coder: NSCoder) { fatalError("init(coder:) not implemented") }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        imagePaths(from: sender).isEmpty ? [] : .copy
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let paths = imagePaths(from: sender)
+        guard !paths.isEmpty else { return false }
+        onDropImages?(paths)
+        return true
+    }
+    private func imagePaths(from sender: NSDraggingInfo) -> [String] {
+        guard let urls = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        else { return [] }
+        return urls.filter { imageExts.contains($0.pathExtension.lowercased()) }.map { $0.path }
     }
 }

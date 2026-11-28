@@ -182,23 +182,46 @@ final class BrainSession: @unchecked Sendable {
     // MARK: - Gửi
 
     /// Gửi một message của người dùng vào bộ não.
-    func send(_ text: String) {
+    func send(_ text: String, imagePaths: [String] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        // Cho phép gửi khi chỉ có ảnh (text rỗng).
+        guard !trimmed.isEmpty || !imagePaths.isEmpty else { return }
 
-        // Hiện ngay bong bóng user.
+        // Hiện ngay bong bóng user (kèm ảnh nếu có).
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.messages.append(ChatMessage(role: .user, text: trimmed))
-            // mở sẵn một lượt assistant streaming
+            self.messages.append(ChatMessage(role: .user, text: trimmed, imagePaths: imagePaths))
             self.messages.append(ChatMessage(role: .assistant, streaming: true))
             self.currentAssistantIndex = self.messages.count - 1
             self.onMessagesChanged?(self.messages)
         }
 
+        // Content: chuỗi thuần nếu không ảnh; nếu có ảnh → mảng block (image base64 + text).
+        let content: Any
+        if imagePaths.isEmpty {
+            content = trimmed
+        } else {
+            var blocks: [[String: Any]] = []
+            for p in imagePaths {
+                guard let data = try? Data(contentsOf: URL(fileURLWithPath: p)) else { continue }
+                blocks.append([
+                    "type": "image",
+                    "source": [
+                        "type": "base64",
+                        "media_type": Self.mediaType(forPath: p),
+                        "data": data.base64EncodedString(),
+                    ],
+                ])
+            }
+            if !trimmed.isEmpty {
+                blocks.append(["type": "text", "text": trimmed])
+            }
+            content = blocks
+        }
+
         let payload: [String: Any] = [
             "type": "user",
-            "message": ["role": "user", "content": trimmed],
+            "message": ["role": "user", "content": content],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8)
@@ -207,7 +230,6 @@ final class BrainSession: @unchecked Sendable {
         ioQueue.async { [weak self] in
             guard let self, let handle = self.stdinHandle,
                   let bytes = line.data(using: .utf8) else { return }
-            // Ghi an toàn: tiến trình con có thể đã chết → bỏ qua lỗi, không giết app.
             do {
                 try handle.write(contentsOf: bytes)
             } catch {
@@ -215,6 +237,17 @@ final class BrainSession: @unchecked Sendable {
                     self.onError?("Couldn't send — brain has stopped. Reopen chat to retry.")
                 }
             }
+        }
+    }
+
+    /// media_type từ đuôi file ảnh.
+    static func mediaType(forPath p: String) -> String {
+        switch (p as NSString).pathExtension.lowercased() {
+        case "png":         return "image/png"
+        case "gif":         return "image/gif"
+        case "webp":        return "image/webp"
+        case "heic", "heif": return "image/heic"
+        default:            return "image/jpeg"
         }
     }
 
