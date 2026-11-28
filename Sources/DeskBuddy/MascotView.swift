@@ -5,8 +5,8 @@ import Combine
 enum MascotSkin: String, CaseIterable {
     case crab, cat
     var displayName: String { rawValue.capitalized }
-    /// Prefix tên file. Cat dùng file cũ (không prefix), crab dùng "crab_".
     var filePrefix: String { self == .crab ? "crab_" : "" }
+    var jsonName: String { rawValue == "crab" ? "crab_sheet" : "cat_sheet" }
 
     static var current: MascotSkin {
         get { MascotSkin(rawValue: UserDefaults.standard.string(forKey: "deskbuddy.skin") ?? "crab") ?? .crab }
@@ -14,36 +14,77 @@ enum MascotSkin: String, CaseIterable {
     }
 }
 
-/// Bộ sprite: load 4 frame / trạng thái từ Resources/mascot.
+// MARK: - SpriteSheet JSON
+
+struct SpriteSheetMeta {
+    let cell: Int
+    /// badgeAnchors[state][frame] = (x, y) normalized 0-1, origin top-left of cell
+    let badgeAnchors: [String: [(Double, Double)]]
+
+    static func load(skin: MascotSkin) -> SpriteSheetMeta? {
+        guard let url = Bundle.module.url(forResource: skin.jsonName, withExtension: "json",
+                                          subdirectory: "mascot"),
+              let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        let cell = json["cell"] as? Int ?? 237
+        var anchors: [String: [(Double, Double)]] = [:]
+        if let raw = json["badgeAnchors"] as? [String: [[Double]]] {
+            for (k, v) in raw {
+                anchors[k] = v.map { ($0[0], $0[1]) }
+            }
+        }
+        return SpriteSheetMeta(cell: cell, badgeAnchors: anchors)
+    }
+
+    func badgeAnchor(state: String, frame: Int) -> (Double, Double) {
+        guard let frames = badgeAnchors[state], frame < frames.count else { return (0.5, 0.08) }
+        return frames[frame]
+    }
+}
+
+// MARK: - Sprites
+
 @MainActor
 enum MascotSprites {
     enum State: String, CaseIterable {
         case idle, working, attention, done, error, sleeping, talking
     }
-
     private static var cache: [String: NSImage] = [:]
+    private static var metaCache: [String: SpriteSheetMeta] = [:]
 
     static func frame(_ state: State, _ index: Int, skin: MascotSkin = .current) -> NSImage? {
         let name = "\(skin.filePrefix)\(state.rawValue)_\(index)"
         if let img = cache[name] { return img }
         guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "mascot"),
-              let img = NSImage(contentsOf: url)
-        else { return nil }
+              let img = NSImage(contentsOf: url) else { return nil }
         cache[name] = img
         return img
+    }
+
+    static func meta(skin: MascotSkin = .current) -> SpriteSheetMeta? {
+        if let m = metaCache[skin.rawValue] { return m }
+        let m = SpriteSheetMeta.load(skin: skin)
+        if let m { metaCache[skin.rawValue] = m }
+        return m
     }
 }
 
 let mascotFrameCount = 4
 
-/// Nhân vật pixel, animate qua 4 frame, hỗ trợ đổi skin.
+// MARK: - MascotView
+
 struct MascotView: View {
     var mood: MascotMood
     var isDND: Bool
     var badgeCount: Int
     var skin: MascotSkin = .current
 
+    private let spriteSize: CGFloat = 104
+
     @State private var frame = 0
+    @State private var badgeBounce: CGFloat = 1.0
+    @State private var prevBadgeCount = 0
 
     private var artState: MascotSprites.State {
         if isDND { return .sleeping }
@@ -60,8 +101,7 @@ struct MascotView: View {
         if isDND { return nil }
         switch mood {
         case .noSession: return nil
-        case .working:   return Color(red: 0.851, green: 0.467, blue: 0.337) // #D97757
-        case .attention: return Color(red: 0.851, green: 0.467, blue: 0.337)
+        case .working, .attention: return Color(red: 0.851, green: 0.467, blue: 0.337) // #D97757
         case .error:     return Color(red: 0.95, green: 0.35, blue: 0.33)
         case .idle:      return Color(red: 0.435, green: 0.702, blue: 0.478) // #6FB37A
         }
@@ -73,22 +113,14 @@ struct MascotView: View {
                 Image(nsImage: img)
                     .interpolation(.none)
                     .resizable()
-                    .scaledToFit()
-                    .frame(width: 104, height: 104)
+                    .frame(width: spriteSize, height: spriteSize)
+                    .overlay(alignment: .topLeading) {
+                        badgeOverlay
+                    }
             } else {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(badgeColor ?? .gray)
                     .frame(width: 90, height: 90)
-            }
-
-            if badgeCount >= 1, let color = badgeColor {
-                Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
-                    .font(.system(size: 13, weight: .heavy, design: .rounded))
-                    .foregroundColor(.white)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(color))
-                    .overlay(Circle().stroke(Color(red: 0.122, green: 0.118, blue: 0.114), lineWidth: 1.5))
-                    .offset(x: 0, y: -40)
             }
         }
         .frame(width: 140, height: 140)
@@ -97,6 +129,38 @@ struct MascotView: View {
         }
         .onChange(of: artState) { _, _ in frame = 0 }
         .onChange(of: skin.rawValue) { _, _ in frame = 0 }
+        .onChange(of: badgeCount) { _, new in
+            if new != prevBadgeCount {
+                prevBadgeCount = new
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { badgeBounce = 1.2 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    withAnimation(.spring(response: 0.15)) { badgeBounce = 1.0 }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var badgeOverlay: some View {
+        if badgeCount >= 1, let color = badgeColor {
+            let anchor = MascotSprites.meta(skin: skin)?.badgeAnchor(state: artState.rawValue, frame: frame) ?? (0.574, 0.18)
+            let badgeSize: CGFloat = spriteSize * 0.26  // ~27pt at 104pt sprite
+            // Vị trí tâm badge trong hệ toạ độ sprite (0,0 = top-left)
+            let cx = CGFloat(anchor.0) * spriteSize
+            let cy = CGFloat(anchor.1) * spriteSize
+            // Offset từ topLeading để tâm badge nằm tại (cx, cy)
+            let ox = cx - badgeSize / 2
+            let oy = cy - badgeSize / 2
+
+            Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
+                .font(.system(size: badgeSize * 0.52, weight: .heavy, design: .rounded))
+                .foregroundColor(.white)
+                .frame(width: badgeSize, height: badgeSize)
+                .background(Circle().fill(color))
+                .overlay(Circle().stroke(Color(red: 0.122, green: 0.118, blue: 0.114), lineWidth: 1.5))
+                .scaleEffect(badgeBounce)
+                .offset(x: ox, y: oy)
+        }
     }
 
     private var ticker: Publishers.Autoconnect<Timer.TimerPublisher> {
