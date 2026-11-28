@@ -106,6 +106,16 @@ final class TaskStore: @unchecked Sendable {
         update(id: id) { $0.status = .skipped }
     }
 
+    @discardableResult
+    func delete(id: String) -> TaskItem? {
+        queue.sync {
+            guard let idx = tasks.firstIndex(where: { $0.id == id }) else { return nil }
+            let removed = tasks.remove(at: idx)
+            save()
+            return removed
+        }
+    }
+
     func logProgress(id: String, note: String) {
         update(id: id) { task in
             task.progressLog.append(ProgressEntry(ts: Date(), note: note))

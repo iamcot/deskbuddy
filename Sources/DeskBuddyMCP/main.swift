@@ -241,6 +241,18 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         saveTasks(tasks)
         return .string("Completed task \(id): \(tasks[idx].title)")
 
+    case "delete_task":
+        guard let id = args["id"]?.stringValue else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "id required"])
+        }
+        var tasks = loadTasks()
+        guard let idx = tasks.firstIndex(where: { $0.id == id }) else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "task not found"])
+        }
+        let removed = tasks.remove(at: idx)
+        saveTasks(tasks)
+        return .string("Deleted task \(id): \(removed.title)")
+
     case "read_ledger":
         let ledgerPath = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".deskbuddy/ledger.jsonl")
@@ -302,6 +314,9 @@ func toolDefinitions() -> [JSONValue] {
             "note": ("string", "Progress note", true),
         ]),
         toolDef("complete_task", "Mark a task as done", [
+            "id": ("string", "Task ID", true),
+        ]),
+        toolDef("delete_task", "Permanently remove a task from tasks.json", [
             "id": ("string", "Task ID", true),
         ]),
         toolDef("read_ledger", "Read recent ledger entries (last 50 lines)", [:]),

@@ -86,7 +86,7 @@ final class BrainSession: @unchecked Sendable {
             "--include-partial-messages",
             "--replay-user-messages",
             "--permission-mode", "default",
-            "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,WebFetch,ListAgents,SendMessage,mcp__deskbuddy__add_task,mcp__deskbuddy__list_tasks,mcp__deskbuddy__update_task,mcp__deskbuddy__log_progress,mcp__deskbuddy__complete_task,mcp__deskbuddy__read_ledger",
+            "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,WebFetch,ListAgents,SendMessage,mcp__deskbuddy__add_task,mcp__deskbuddy__list_tasks,mcp__deskbuddy__update_task,mcp__deskbuddy__log_progress,mcp__deskbuddy__complete_task,mcp__deskbuddy__delete_task,mcp__deskbuddy__read_ledger",
             "--strict-mcp-config", "--mcp-config", Self.mcpConfig(),
             "--append-system-prompt", Self.systemPrompt,
         ]
