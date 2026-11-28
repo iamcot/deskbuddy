@@ -15,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastMood: MascotMood = .noSession
     private var previousSessionStates: [String: SessionState] = [:]
 
+    /// ⌥Space — toggle chat panel from any app.
+    private var toggleHotkey: GlobalHotkey!
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Permission watcher → cung cấp tập "chờ duyệt" cho monitor
         permissions.onChange = { [weak self] in self?.monitor.refreshNow() }
@@ -53,6 +56,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Menu bar
         setupStatusItem()
         updateStatusIcon(.noSession)
+
+        // Global hotkeys (work from any app).
+        // ⌥Space: toggle chat panel.
+        toggleHotkey = GlobalHotkey(keyCode: 49, modifiers: .option, id: 1) { [weak self] in
+            self?.toggleDetail()
+        }
+        toggleHotkey.register()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -60,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.stop()
         permissions.stop()
         brain.stop()
+        toggleHotkey.unregister()
     }
 
     // MARK: - Cập nhật trạng thái

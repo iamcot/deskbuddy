@@ -74,6 +74,25 @@ final class ChatPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// ESC: expanded → collapse; small → close.
+    /// ⌘↑: expand / collapse full screen (local, only when chat is key window).
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 53: // kVK_Escape
+            if isExpanded { toggleExpand() } else { onClose() }
+        case 126 where event.modifierFlags.contains(.command): // kVK_UpArrow + ⌘
+            toggleExpand()
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    /// Public wrapper — called when chat is not visible and we still want to expand (e.g. after open).
+    func triggerExpand() {
+        guard isVisible else { return }
+        toggleExpand()
+    }
+
     /// Mở rộng full (width + height, chừa lề) / thu về cỡ ban đầu.
     private func toggleExpand() {
         // Chọn màn hình chứa panel (robust hơn self.screen cho borderless panel).

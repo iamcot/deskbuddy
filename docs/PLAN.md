@@ -133,10 +133,10 @@ Nguồn chính là `~/.claude/sessions/<pid>.json` (field `status`), gộp thêm
 Người dùng **không cần xem nội dung session** trong app, vì họ tự chuyển qua lại giữa các terminal. Panel chỉ cần một danh sách gọn: repo, branch, state, message cuối. Danh sách này để người dùng (và AI điều phối ở Phase 1.5) biết đang có những session nào. Không làm phần xem diff hay xem transcript.
 
 ### 3.6 Tiêu chí xong Phase 1
-- [ ] Mở 3 phiên Claude Code ở 3 repo → panel hiện đủ, state đúng realtime.
-- [ ] Phiên hỏi quyền → nhân vật báo trong vòng 2 giây.
-- [ ] Tắt app → Claude Code vẫn chạy bình thường, không lỗi, không chậm.
-- [ ] Install hooks hai lần không bị nhân đôi; uninstall trả về như cũ.
+- [x] Mở 3 phiên Claude Code ở 3 repo → panel hiện đủ, state đúng realtime.
+- [x] Phiên hỏi quyền → nhân vật báo trong vòng 2 giây.
+- [x] Tắt app → Claude Code vẫn chạy bình thường, không lỗi, không chậm.
+- [x] Install hooks hai lần không bị nhân đôi; uninstall trả về như cũ.
 
 ## 3.7 Phase 1.5 — Điều phối: gửi message vào session và nhận câu trả lời
 
@@ -187,9 +187,9 @@ Nhân vật **không phải** chatbot nhỏ chỉ biết điều phối. Nó là
 - Quyền: dùng `--permission-mode` / `--allowedTools` cho main session. Khi nó cần xin quyền, hiện thẻ Allow/Deny ngay trong khung chat của nhân vật (dùng `--permission-prompt-tool` trỏ vào một tool của MCP server ở trên, tool này hỏi người dùng qua UI).
 
 ### Tiêu chí xong Phase 1.5
-- [ ] Gửi message từ chat của nhân vật → hiện đúng trong terminal của session đích.
-- [ ] Session trả lời xong → nhân vật tóm tắt lại trong khung chat.
-- [ ] Session đang bận hoặc đang xin quyền → nhân vật từ chối gửi và nói rõ lý do.
+- [x] Gửi message từ chat của nhân vật → hiện đúng trong terminal của session đích.
+- [x] Session trả lời xong → nhân vật tóm tắt lại trong khung chat.
+- [x] Session đang bận hoặc đang xin quyền → nhân vật từ chối gửi và nói rõ lý do.
 
 ## 4. Phase 2 — Đọc Outlook
 

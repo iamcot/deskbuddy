@@ -8,7 +8,8 @@ let package = Package(
         .executableTarget(
             name: "DeskBuddy",
             path: "Sources/DeskBuddy",
-            resources: [.copy("Resources/mascot")]
+            resources: [.copy("Resources/mascot")],
+            linkerSettings: [.linkedFramework("Carbon")]
         ),
         .testTarget(
             name: "DeskBuddyTests",
