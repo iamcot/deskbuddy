@@ -134,7 +134,21 @@ func handle(method: String, params: JSONObject?) throws -> JSONValue {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "missing name"])
         }
         let args = params?["arguments"]?.objectValue ?? [:]
-        return try callTool(name: name, args: args)
+        let result = try callTool(name: name, args: args)
+        // MCP spec: tools/call result phải là {content:[{type,text}], isError?}
+        let text: String
+        switch result {
+        case .string(let s): text = s
+        case .array(let a):
+            let enc = JSONEncoder(); enc.outputFormatting = .prettyPrinted
+            text = (try? String(data: enc.encode(a), encoding: .utf8)) ?? "\(a)"
+        default:
+            let enc = JSONEncoder(); enc.outputFormatting = .prettyPrinted
+            text = (try? String(data: enc.encode(result), encoding: .utf8)) ?? "\(result)"
+        }
+        return .object([
+            "content": .array([.object(["type": .string("text"), "text": .string(text)])])
+        ])
 
     default:
         throw NSError(domain: "", code: -32601, userInfo: [NSLocalizedDescriptionKey: "Method not found"])
