@@ -3,7 +3,7 @@ import Foundation
 /// Vì sao một phiên đang "chờ user".
 enum WaitKind: String, Equatable {
     case permission  // cần duyệt quyền (hook PermissionRequest)
-    case input       // đang đợi user nhập (Notification: idle_prompt / agent_needs_input)
+    case input       // đang đợi user nhập (background agent: agent_needs_input)
 }
 
 /// Theo dõi ~/.deskbuddy/events/ nơi hook PermissionRequest/Notification ghi vào.
@@ -84,11 +84,13 @@ final class PermissionWatcher: @unchecked Sendable {
         case "PermissionRequest":
             return .permission
         case "Notification":
-            // Chỉ các type có nghĩa "đang đợi user"; mọi type khác
-            // (auth_*, quota_*, elicitation_*, plugin_*, permission_prompt…) bỏ qua.
-            // permission_prompt đã do PermissionRequest lo nên không nhận lại ở đây.
+            // CHỈ nhận khi là background agent thật sự chờ input.
+            // KHÔNG nhận `idle_prompt`: nó bắn khi session chỉ NHÀN RỖI >60s (idle thường),
+            // không phải phiên chủ động dừng để hỏi — báo nó sẽ gây dương tính giả.
+            // `status: "waiting"` trong session file mới là nguồn chuẩn cho "chờ user".
+            // Các type khác (auth_*, quota_*, elicitation_*, plugin_*, permission_prompt…) cũng bỏ.
             switch notificationType {
-            case "idle_prompt", "agent_needs_input":
+            case "agent_needs_input":
                 return .input
             default:
                 return nil

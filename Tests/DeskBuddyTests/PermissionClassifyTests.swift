@@ -9,10 +9,10 @@ final class PermissionClassifyTests: XCTestCase {
             .permission)
     }
 
-    func testIdlePromptIsInput() {
-        XCTAssertEqual(
-            PermissionWatcher.classify(hookEvent: "Notification", notificationType: "idle_prompt"),
-            .input)
+    func testIdlePromptIsIgnored() {
+        // idle_prompt = session nhàn rỗi >60s (idle thường), KHÔNG phải chờ user → bỏ.
+        XCTAssertNil(
+            PermissionWatcher.classify(hookEvent: "Notification", notificationType: "idle_prompt"))
     }
 
     func testAgentNeedsInputIsInput() {

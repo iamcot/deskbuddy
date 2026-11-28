@@ -5,13 +5,14 @@ import Foundation
 ///
 /// Ta cài 2 event, cùng trỏ về một script:
 ///  - `PermissionRequest` (không matcher): bắn khi tool call cần duyệt quyền — chính xác, không delay.
-///  - `Notification` với matcher `idle_prompt|agent_needs_input`: phiên đang chờ user nhập input.
-/// (permission_prompt của Notification bị bỏ qua — đã có PermissionRequest lo, tránh trùng.)
+///  - `Notification` với matcher `agent_needs_input`: background agent thật sự chờ input.
+/// KHÔNG nhận `idle_prompt` (nó chỉ là session nhàn rỗi >60s = idle, không phải chờ user);
+/// nguồn "chờ user" chính là `status: "waiting"` trong session file.
 enum HookMerge {
     /// Các event + matcher mà ta cài. matcher == nil nghĩa là group không có khoá "matcher".
     static let targets: [(event: String, matcher: String?)] = [
         ("PermissionRequest", nil),
-        ("Notification", "idle_prompt|agent_needs_input"),
+        ("Notification", "agent_needs_input"),
     ]
 
     /// Trả về settings mới sau khi cài hook cho mọi target, trỏ tới `command`.

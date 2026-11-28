@@ -21,7 +21,7 @@ final class HookMergeTests: XCTestCase {
         let hooks = out["hooks"] as? [String: Any]
         let notifGroup = (hooks?["Notification"] as? [[String: Any]])?.first
         let permGroup = (hooks?["PermissionRequest"] as? [[String: Any]])?.first
-        XCTAssertEqual(notifGroup?["matcher"] as? String, "idle_prompt|agent_needs_input")
+        XCTAssertEqual(notifGroup?["matcher"] as? String, "agent_needs_input")
         XCTAssertNil(permGroup?["matcher"])  // PermissionRequest không cần matcher
     }
 

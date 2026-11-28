@@ -87,7 +87,7 @@ enum SessionStateMachine {
 
     /// Quyết định state của một phiên.
     /// Nguồn chính là `status` do Claude Code ghi: "waiting" → chờ user (tự clear khi đổi).
-    /// Ngoài ra, hook (`idle_prompt`/`PermissionRequest`) có thể báo "chờ user" SỚM hơn khi
+    /// Ngoài ra, hook (`PermissionRequest`/`agent_needs_input`) có thể báo "chờ user" SỚM hơn khi
     /// status chưa kịp chuyển — ta tôn trọng cờ hook MIỄN LÀ status không phải "busy".
     /// `busy` luôn thắng (session đang chạy thật) nên không bao giờ treo như bug TTL cũ.
     /// - rawStatus: field `status` ("busy"/"idle"/"waiting"/khác).
