@@ -80,13 +80,16 @@ struct ChatInputView: NSViewRepresentable {
         private let longPasteThreshold = 500
 
         override func paste(_ sender: Any?) {
-            guard let pb = NSPasteboard.general.string(forType: .string) else {
+            let pb = NSPasteboard.general
+            // Force plain text — tránh NSTextView tự chọn RTF/file từ iTerm hay app khác.
+            guard let str = pb.string(forType: .string) else {
                 super.paste(sender); return
             }
-            if pb.count >= longPasteThreshold {
-                coordinator?.handleLongPaste(pb)
+            if str.count >= longPasteThreshold {
+                coordinator?.handleLongPaste(str)
             } else {
-                super.paste(sender)
+                // Insert plain text trực tiếp, không qua super.paste (tránh format lạ).
+                insertText(str, replacementRange: selectedRange())
             }
         }
     }
