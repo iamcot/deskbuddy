@@ -19,6 +19,10 @@ struct ChatView: View {
             header
             Rectangle().fill(ChatTheme.divider).frame(height: 1)
 
+            if !showSessions, let banner = waitingBanner {
+                waitingBar(banner)
+            }
+
             ZStack(alignment: .top) {
                 messagesList
                 if showSessions {
@@ -98,6 +102,44 @@ struct ChatView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(ChatTheme.headerBackground)
+    }
+
+    // MARK: - Waiting banner
+
+    /// Phiên đang chờ duyệt quyền.
+    private var waitingSessions: [SessionInfo] {
+        model.sessions.filter { $0.state == .waitingForUser }
+    }
+
+    /// Nội dung banner (nil nếu không có phiên nào chờ).
+    private var waitingBanner: String? {
+        let w = waitingSessions
+        switch w.count {
+        case 0: return nil
+        case 1: return "\(w[0].name) is waiting for permission"
+        default: return "\(w.count) sessions waiting for permission"
+        }
+    }
+
+    private func waitingBar(_ text: String) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { showSessions = true }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                Text(text)
+                    .font(.system(size: 12, weight: .medium))
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 10))
+            }
+            .foregroundColor(Color(red: 0.55, green: 0.4, blue: 0.0))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            .background(Color(red: 1.0, green: 0.78, blue: 0.2).opacity(0.25))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var moodColor: Color {

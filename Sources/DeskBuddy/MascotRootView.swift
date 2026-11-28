@@ -7,13 +7,9 @@ struct MascotRootView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Speech bubble phía trên đầu
+            // Speech bubble phía trên đầu — không tự tắt, có nút X.
             if let text = model.bubble {
-                SpeechBubble(text: text)
-                    .onHover { hovering in
-                        if hovering { model.cancelBubbleHide() }
-                        else { model.scheduleBubbleHide() }
-                    }
+                SpeechBubble(text: text) { model.dismissBubble() }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .offset(y: -6)
                     .zIndex(1)
@@ -39,27 +35,36 @@ struct MascotRootView: View {
     }
 }
 
-/// Bong bóng thoại pixel-ish đơn giản.
+/// Bong bóng thoại pixel-ish đơn giản, có nút X để tắt.
 struct SpeechBubble: View {
     var text: String
+    var onDismiss: () -> Void
     var body: some View {
-        Text(text)
-            .font(.system(size: 12, weight: .medium, design: .rounded))
-            .foregroundColor(.primary)
-            .lineLimit(3)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: 170)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(nsColor: .windowBackgroundColor))
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-            )
+        HStack(alignment: .top, spacing: 6) {
+            Text(text)
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundColor(.primary)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 180)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(nsColor: .windowBackgroundColor))
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+        )
     }
 }

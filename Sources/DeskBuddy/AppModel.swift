@@ -15,27 +15,18 @@ final class AppModel: ObservableObject {
     /// Tổng chi phí phiên bộ não (USD), nếu có.
     @Published var brainCostUsd: Double = 0
 
-    private var bubbleHideWork: DispatchWorkItem?
-
     /// Badge luôn hiện tổng số phiên đang mở; màu badge theo trạng thái trội (mood).
     var badgeCount: Int { sessions.count }
 
-    /// Hiện bubble, tự ẩn sau `seconds` (giữ lại nếu hover — xử lý ở view).
-    func showBubble(_ text: String, seconds: TimeInterval = 6) {
+    /// Hiện bubble. KHÔNG tự tắt — người dùng bấm X, hoặc gọi dismissBubble()
+    /// (vd khi mở chat).
+    func showBubble(_ text: String) {
         guard !isDND else { return }
         bubble = text
-        bubbleHideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.bubble = nil }
-        bubbleHideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    func cancelBubbleHide() { bubbleHideWork?.cancel() }
-
-    func scheduleBubbleHide(seconds: TimeInterval = 2) {
-        bubbleHideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.bubble = nil }
-        bubbleHideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    /// Tắt bubble (nút X trên bubble, hoặc khi mở chat).
+    func dismissBubble() {
+        bubble = nil
     }
 }
