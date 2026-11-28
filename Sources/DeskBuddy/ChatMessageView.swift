@@ -79,7 +79,6 @@ struct ChatMessageView: View {
                         .font(.system(size: 13))
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 12).fill(ChatTheme.userBubble))
-                        .textSelection(.enabled)
                 }
             }
         }
@@ -98,6 +97,7 @@ struct ChatMessageView: View {
                     case .text:
                         Text(seg.rendered ?? AttributedString(seg.content))
                             .font(.system(size: 13))
+                            .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     case .code:
                         CodeBlock(code: seg.content, isDiff: seg.isDiff)
