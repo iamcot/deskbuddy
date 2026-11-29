@@ -1,0 +1,58 @@
+{
+  "beanie" : {
+    "file" : "beanie.png",
+    "layer" : "front",
+    "pivot" : [0.5, 0.88],
+    "rotation" : -26,
+    "scale" : 0.37,
+    "slot" : "head"
+  },
+  "coffee" : {
+    "file" : "coffee.png",
+    "layer" : "front",
+    "pivot" : [0.5, 0.92],
+    "rotation" : 0,
+    "scale" : 0.32,
+    "slot" : "hand"
+  },
+  "crown" : {
+    "file" : "crown.png",
+    "layer" : "front",
+    "pivot" : [0.5, 0.92],
+    "rotation" : -15,
+    "scale" : 0.26,
+    "slot" : "head"
+  },
+  "papers" : {
+    "file" : "papers.png",
+    "layer" : "front",
+    "pivot" : [0.5, 0.85],
+    "rotation" : 0,
+    "scale" : 0.26,
+    "slot" : "hand"
+  },
+  "scroll" : {
+    "file" : "scroll.png",
+    "layer" : "front",
+    "pivot" : [0.5, 0.6],
+    "rotation" : -25,
+    "scale" : 0.35,
+    "slot" : "hand"
+  },
+  "sleep_cap" : {
+    "file" : "sleep_cap.png",
+    "layer" : "front",
+    "pivot" : [0.55, 0.85],
+    "rotation" : -40,
+    "scale" : 0.36,
+    "slot" : "head"
+  },
+  "tie" : {
+    "file" : "tie.png",
+    "layer" : "front",
+    "pivot" : [0.5, 0.06],
+    "rotation" : 0,
+    "scale" : 0.26,
+    "slot" : "body"
+  }
+}
