@@ -199,9 +199,11 @@ final class SpriteConfigStore: ObservableObject {
         let itemDst = URL(fileURLWithPath: projectRoot)
             .appendingPathComponent("Sources/DeskBuddy/Resources/accessories/items.json")
         if let url = userSlotURL(), fm.fileExists(atPath: url.path) {
+            try? fm.removeItem(at: slotDst)
             try? fm.copyItem(at: url, to: slotDst)
         }
         if let url = userItemURL(), fm.fileExists(atPath: url.path) {
+            try? fm.removeItem(at: itemDst)
             try? fm.copyItem(at: url, to: itemDst)
         }
     }

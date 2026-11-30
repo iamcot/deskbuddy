@@ -2,15 +2,32 @@
   "beanie" : {
     "file" : "beanie.png",
     "layer" : "front",
-    "pivot" : [0.5, 0.88],
+    "pivot" : [
+      0.5,
+      0.88
+    ],
     "rotation" : -26,
     "scale" : 0.37,
     "slot" : "head"
   },
+  "cape" : {
+    "file" : "cape.png",
+    "layer" : "back",
+    "pivot" : [
+      0.5,
+      0.05
+    ],
+    "rotation" : 0,
+    "scale" : 0.7,
+    "slot" : "body"
+  },
   "coffee" : {
     "file" : "coffee.png",
     "layer" : "front",
-    "pivot" : [0.5, 0.92],
+    "pivot" : [
+      0.5,
+      0.92
+    ],
     "rotation" : 0,
     "scale" : 0.32,
     "slot" : "hand"
@@ -18,7 +35,10 @@
   "crown" : {
     "file" : "crown.png",
     "layer" : "front",
-    "pivot" : [0.5, 0.92],
+    "pivot" : [
+      0.5,
+      0.92
+    ],
     "rotation" : -15,
     "scale" : 0.26,
     "slot" : "head"
@@ -26,23 +46,43 @@
   "headphones" : {
     "file" : "headphones.png",
     "layer" : "front",
-    "pivot" : [0.5, 0.5],
-    "rotation" : 0,
-    "scale" : 0.55,
+    "pivot" : [
+      0.5,
+      0.6
+    ],
+    "rotation" : -26,
+    "scale" : 0.41,
     "slot" : "head"
   },
   "papers" : {
     "file" : "papers.png",
     "layer" : "front",
-    "pivot" : [0.5, 0.85],
+    "pivot" : [
+      0.5,
+      0.85
+    ],
     "rotation" : 0,
     "scale" : 0.26,
     "slot" : "hand"
   },
+  "scarf" : {
+    "file" : "scarf.png",
+    "layer" : "back",
+    "pivot" : [
+      0.5,
+      0.05
+    ],
+    "rotation" : 0,
+    "scale" : 0.55,
+    "slot" : "body"
+  },
   "scroll" : {
     "file" : "scroll.png",
     "layer" : "front",
-    "pivot" : [0.5, 0.6],
+    "pivot" : [
+      0.5,
+      0.6
+    ],
     "rotation" : -25,
     "scale" : 0.35,
     "slot" : "hand"
@@ -50,7 +90,10 @@
   "sleep_cap" : {
     "file" : "sleep_cap.png",
     "layer" : "front",
-    "pivot" : [0.55, 0.85],
+    "pivot" : [
+      0.55,
+      0.85
+    ],
     "rotation" : -40,
     "scale" : 0.36,
     "slot" : "head"
@@ -58,7 +101,10 @@
   "tie" : {
     "file" : "tie.png",
     "layer" : "front",
-    "pivot" : [0.5, 0.06],
+    "pivot" : [
+      0.5,
+      0.06
+    ],
     "rotation" : 0,
     "scale" : 0.26,
     "slot" : "body"
