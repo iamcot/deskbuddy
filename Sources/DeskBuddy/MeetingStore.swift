@@ -141,8 +141,8 @@ final class MeetingStore: @unchecked Sendable {
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
             defer { sqlite3_finalize(stmt) }
-            bind(stmt, 1, iso(startedAt))
-            bind(stmt, 2, title)
+            bind(stmt, 1, title)
+            bind(stmt, 2, iso(startedAt))
             bind(stmt, 3, calendarEventId)
             if sqlite3_step(stmt) == SQLITE_DONE {
                 result = sqlite3_last_insert_rowid(db)
@@ -168,7 +168,12 @@ final class MeetingStore: @unchecked Sendable {
 
     func endMeeting(_ id: Int64, at: Date) {
         queue.sync {
-            exec("UPDATE meetings SET status='ended', ended_at='\(iso(at))' WHERE id=\(id)")
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "UPDATE meetings SET status='ended', ended_at=? WHERE id=?", -1, &stmt, nil) == SQLITE_OK else { return }
+            defer { sqlite3_finalize(stmt) }
+            bind(stmt, 1, iso(at))
+            sqlite3_bind_int64(stmt, 2, id)
+            sqlite3_step(stmt)
         }
     }
 

@@ -352,6 +352,40 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let results = try searchInbox(query: query, filters: filters)
         return .array(results)
 
+    case "list_meetings":
+        return try listMeetings(since: args["since"]?.stringValue,
+                                limit: { if case .int(let i) = args["limit"] { return i }; return nil }())
+
+    case "get_transcript":
+        guard let mid = { if case .int(let i) = args["meeting_id"] { return i };
+                           if let s = args["meeting_id"]?.stringValue { return Int(s) }; return nil }() else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "meeting_id required"])
+        }
+        return try getTranscript(meetingId: Int64(mid),
+                                 from: args["from"]?.stringValue,
+                                 to: args["to"]?.stringValue)
+
+    case "search_meetings":
+        guard let query = args["query"]?.stringValue else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "query required"])
+        }
+        return try searchMeetings(query: query, since: args["since"]?.stringValue)
+
+    case "get_meeting_actions":
+        let mid: Int64? = { if case .int(let i) = args["meeting_id"] { return Int64(i) };
+                             if let s = args["meeting_id"]?.stringValue { return Int64(s) }; return nil }()
+        let mineOnly: Bool = { if case .bool(let b) = args["mine_only"] { return b }; return false }()
+        return try getMeetingActions(meetingId: mid, mineOnly: mineOnly)
+
+    case "save_meeting_summary":
+        guard let mid = { if case .int(let i) = args["meeting_id"] { return Int64(i) };
+                           if let s = args["meeting_id"]?.stringValue { return Int64(s) }; return nil }(),
+              let markdown = args["markdown"]?.stringValue else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "meeting_id and markdown required"])
+        }
+        let actions: [[String: JSONValue]] = { if case .array(let a) = args["actions"] { return a.compactMap { $0.objectValue } }; return [] }()
+        return try saveMeetingSummary(meetingId: mid, markdown: markdown, actions: actions)
+
     default:
         throw NSError(domain: "", code: -32601, userInfo: [NSLocalizedDescriptionKey: "Unknown tool \(name)"])
     }
@@ -395,6 +429,203 @@ func parseRule(_ obj: JSONObject?) -> ReminderRule? {
     return ReminderRule(offsets: offsets, template: template, needsBrain: needsBrain)
 }
 
+// MARK: - Meetings SQLite
+
+func openMeetingDB() throws -> OpaquePointer {
+    var db: OpaquePointer?
+    guard sqlite3_open(inboxDBPath, &db) == SQLITE_OK, let db else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Cannot open inbox.db"])
+    }
+    sqlite3_exec(db, "PRAGMA journal_mode=WAL", nil, nil, nil)
+    sqlite3_exec(db, "PRAGMA foreign_keys=ON", nil, nil, nil)
+    return db
+}
+
+func listMeetings(since: String?, limit: Int?) throws -> JSONValue {
+    let db = try openMeetingDB()
+    defer { sqlite3_close(db) }
+    var sql = "SELECT id, title, started_at, ended_at, status, source FROM meetings"
+    var conds: [String] = []
+    if let s = since { conds.append("started_at >= '\(s)'") }
+    if !conds.isEmpty { sql += " WHERE " + conds.joined(separator: " AND ") }
+    sql += " ORDER BY started_at DESC"
+    if let l = limit { sql += " LIMIT \(l)" }
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return .array([]) }
+    defer { sqlite3_finalize(stmt) }
+    var rows: [JSONValue] = []
+    while sqlite3_step(stmt) == SQLITE_ROW {
+        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        let startedAt = col(2)
+        let endedAt = col(3)
+        var dur = ""
+        if !endedAt.isEmpty, let s = parseISO(startedAt), let e = parseISO(endedAt) {
+            let mins = Int(e.timeIntervalSince(s) / 60)
+            dur = "\(mins) min"
+        }
+        rows.append(.object([
+            "id": .int(Int(sqlite3_column_int64(stmt, 0))),
+            "title": .string(col(1)),
+            "started_at": .string(startedAt),
+            "started_at_local": .string(localString(parseISO(startedAt) ?? Date())),
+            "ended_at": .string(endedAt),
+            "duration": .string(dur),
+            "status": .string(col(4)),
+            "source": .string(col(5)),
+        ]))
+    }
+    return .array(rows)
+}
+
+func getTranscript(meetingId: Int64, from: String?, to: String?) throws -> JSONValue {
+    let db = try openMeetingDB()
+    defer { sqlite3_close(db) }
+    var sql = "SELECT speaker, text, start_ts, end_ts FROM meeting_lines WHERE meeting_id=?"
+    if let f = from { sql += " AND start_ts >= '\(f)'" }
+    if let t = to   { sql += " AND start_ts <= '\(t)'" }
+    sql += " ORDER BY start_ts ASC"
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "prepare failed"])
+    }
+    defer { sqlite3_finalize(stmt) }
+    sqlite3_bind_int64(stmt, 1, meetingId)
+    // Group consecutive lines by same speaker into markdown
+    var lines: [(speaker: String, text: String, ts: String)] = []
+    while sqlite3_step(stmt) == SQLITE_ROW {
+        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        lines.append((speaker: col(0), text: col(1), ts: col(2)))
+    }
+    var md = ""
+    var prevSpeaker = ""
+    for line in lines {
+        let ts = formatTranscriptTS(line.ts)
+        if line.speaker != prevSpeaker {
+            md += "\n**\(line.speaker.isEmpty ? "Unknown" : line.speaker)** `[\(ts)]`\n"
+            prevSpeaker = line.speaker
+        }
+        md += "\(line.text) "
+    }
+    return .string(md.trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+func searchMeetings(query: String, since: String?) throws -> JSONValue {
+    let db = try openMeetingDB()
+    defer { sqlite3_close(db) }
+    var conds = ["meeting_lines_fts MATCH ?"]
+    if let s = since { conds.append("ml.start_ts >= '\(s)'") }
+    let sql = """
+    SELECT m.id, m.title, m.started_at, snippet(meeting_lines_fts, 0, '**', '**', '…', 20) as snippet,
+           ml.start_ts, ml.speaker
+    FROM meeting_lines_fts
+    JOIN meeting_lines ml ON ml.id = meeting_lines_fts.rowid
+    JOIN meetings m ON m.id = ml.meeting_id
+    WHERE \(conds.joined(separator: " AND "))
+    ORDER BY ml.start_ts DESC LIMIT 20
+    """
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return .array([]) }
+    defer { sqlite3_finalize(stmt) }
+    sqlite3_bind_text(stmt, 1, (query as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    var rows: [JSONValue] = []
+    while sqlite3_step(stmt) == SQLITE_ROW {
+        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        rows.append(.object([
+            "meeting_id": .int(Int(sqlite3_column_int64(stmt, 0))),
+            "meeting_title": .string(col(1)),
+            "meeting_started_at_local": .string(localString(parseISO(col(2)) ?? Date())),
+            "snippet": .string(col(3)),
+            "timestamp_local": .string(localString(parseISO(col(4)) ?? Date())),
+            "speaker": .string(col(5)),
+        ]))
+    }
+    return .array(rows)
+}
+
+func getMeetingActions(meetingId: Int64?, mineOnly: Bool) throws -> JSONValue {
+    let db = try openMeetingDB()
+    defer { sqlite3_close(db) }
+    var conds: [String] = []
+    if let mid = meetingId { conds.append("meeting_id = \(mid)") }
+    if mineOnly { conds.append("is_mine = 1") }
+    conds.append("status = 'open'")
+    let sql = "SELECT id, meeting_id, owner, task, due_text, is_mine FROM meeting_actions WHERE \(conds.joined(separator: " AND ")) ORDER BY id"
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return .array([]) }
+    defer { sqlite3_finalize(stmt) }
+    var rows: [JSONValue] = []
+    while sqlite3_step(stmt) == SQLITE_ROW {
+        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        rows.append(.object([
+            "id": .int(Int(sqlite3_column_int64(stmt, 0))),
+            "meeting_id": .int(Int(sqlite3_column_int64(stmt, 1))),
+            "owner": .string(col(2)),
+            "task": .string(col(3)),
+            "due_text": .string(col(4)),
+            "is_mine": .bool(sqlite3_column_int(stmt, 5) != 0),
+        ]))
+    }
+    return .array(rows)
+}
+
+func saveMeetingSummary(meetingId: Int64, markdown: String, actions: [[String: JSONValue]]) throws -> JSONValue {
+    let db = try openMeetingDB()
+    defer { sqlite3_close(db) }
+    // Update meeting status
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, "UPDATE meetings SET status='summarized' WHERE id=?", -1, &stmt, nil) == SQLITE_OK else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "prepare failed"])
+    }
+    sqlite3_bind_int64(stmt, 1, meetingId)
+    sqlite3_step(stmt)
+    sqlite3_finalize(stmt)
+    // Insert actions
+    var inserted = 0
+    for action in actions {
+        guard let task = action["task"]?.stringValue else { continue }
+        let owner = action["owner"]?.stringValue ?? ""
+        let dueText = action["due_text"]?.stringValue ?? ""
+        let isMine: Int32 = { if case .bool(let b) = action["is_mine"] { return b ? 1 : 0 }; return 0 }()
+        var s2: OpaquePointer?
+        guard sqlite3_prepare_v2(db,
+            "INSERT INTO meeting_actions (meeting_id, owner, task, due_text, is_mine) VALUES (?,?,?,?,?)",
+            -1, &s2, nil) == SQLITE_OK else { continue }
+        sqlite3_bind_int64(s2, 1, meetingId)
+        func bindStr(_ i: Int32, _ v: String) {
+            sqlite3_bind_text(s2, i, (v as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        }
+        bindStr(2, owner); bindStr(3, task); bindStr(4, dueText)
+        sqlite3_bind_int(s2, 5, isMine)
+        sqlite3_step(s2)
+        sqlite3_finalize(s2)
+        inserted += 1
+    }
+    // Write summary to ~/.deskbuddy/meetings/<id>_summary.md for now
+    // (Phase D full flow: write to notes table when it exists)
+    let summaryDir = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".deskbuddy/meetings")
+    try? FileManager.default.createDirectory(at: summaryDir, withIntermediateDirectories: true)
+    let summaryFile = summaryDir.appendingPathComponent("\(meetingId)_summary.md")
+    try? markdown.write(to: summaryFile, atomically: true, encoding: .utf8)
+    return .string("Saved summary for meeting \(meetingId), \(inserted) action(s) inserted. Summary at \(summaryFile.path)")
+}
+
+private func parseISO(_ s: String) -> Date? {
+    guard !s.isEmpty else { return nil }
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let d = f.date(from: s) { return d }
+    f.formatOptions = [.withInternetDateTime]
+    return f.date(from: s)
+}
+
+private func formatTranscriptTS(_ iso: String) -> String {
+    guard let d = parseISO(iso) else { return iso }
+    let f = DateFormatter()
+    f.dateFormat = "HH:mm"
+    return f.string(from: d)
+}
+
 // MARK: - Inbox SQLite
 
 let inboxDBPath = FileManager.default.homeDirectoryForCurrentUser
@@ -405,6 +636,8 @@ func openInboxDB() throws -> OpaquePointer {
     guard sqlite3_open(inboxDBPath, &db) == SQLITE_OK, let db else {
         throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Cannot open inbox.db"])
     }
+    sqlite3_exec(db, "PRAGMA journal_mode=WAL", nil, nil, nil)
+    sqlite3_exec(db, "PRAGMA foreign_keys=ON", nil, nil, nil)
     // Create FTS5 table if not exists
     let sql = """
     CREATE VIRTUAL TABLE IF NOT EXISTS inbox USING fts5(
@@ -554,6 +787,28 @@ func toolDefinitions() -> [JSONValue] {
         toolDef("search_inbox", "Search inbox by keyword and optional filters", [
             "query": ("string", "FTS5 keyword query (empty string returns all)", true),
             "filters": ("object", "Optional: {category?, topic? (substring match), date_from? (ISO8601), date_to? (ISO8601), people?}", false),
+        ]),
+        toolDef("list_meetings", "List recent meetings", [
+            "since": ("string", "ISO8601 date filter (e.g. 2026-11-01)", false),
+            "limit": ("integer", "Max results (default 20)", false),
+        ]),
+        toolDef("get_transcript", "Get transcript of a meeting as markdown. Use from/to to paginate long meetings (15-min chunks).", [
+            "meeting_id": ("integer", "Meeting ID from list_meetings", true),
+            "from": ("string", "ISO8601 start time filter", false),
+            "to": ("string", "ISO8601 end time filter", false),
+        ]),
+        toolDef("search_meetings", "Search meeting transcripts using full-text search", [
+            "query": ("string", "Search query", true),
+            "since": ("string", "ISO8601 date filter", false),
+        ]),
+        toolDef("get_meeting_actions", "Get action items from meetings", [
+            "meeting_id": ("integer", "Filter by specific meeting (omit for all)", false),
+            "mine_only": ("boolean", "Only return actions assigned to me", false),
+        ]),
+        toolDef("save_meeting_summary", "Save AI-generated summary and action items for a meeting", [
+            "meeting_id": ("integer", "Meeting ID", true),
+            "markdown": ("string", "Summary in markdown format", true),
+            "actions": ("array", "[{owner?, task, due_text?, is_mine?}]", false),
         ]),
     ]
 }

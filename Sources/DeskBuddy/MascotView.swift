@@ -65,8 +65,14 @@ enum MascotSprites {
     }
 
     static func meta(skin: MascotSkin = .current) -> SpriteSheetMeta? {
-        // Không cache để luôn đọc json mới nhất (đặc biệt khi chỉnh slots trong Gallery)
-        return SpriteSheetMeta.load(skin: skin)
+        if let cached = metaCache[skin.rawValue] { return cached }
+        let result = SpriteSheetMeta.load(skin: skin)
+        metaCache[skin.rawValue] = result
+        return result
+    }
+
+    static func invalidateMetaCache() {
+        metaCache.removeAll()
     }
 }
 

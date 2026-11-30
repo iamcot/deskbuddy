@@ -5,9 +5,9 @@ import ApplicationServices
 // Đọc live captions từ Teams qua Accessibility API.
 // AXObserver + 500ms poll → snapshot [(speaker, text)] → dedup/chốt (B.3) → ghi DB.
 
-final class CaptionReader {
-    var onLine: ((MeetingLine) -> Void)?   // called on background queue when a line is finalized
-    var onStopped: (() -> Void)?
+final class CaptionReader: @unchecked Sendable {
+    var onLine: ((MeetingLine) -> Void)?
+    var onStopped: (@Sendable () -> Void)?
 
     private let meetingId: Int64
     private let bundleId: String
@@ -52,9 +52,9 @@ final class CaptionReader {
         AXUIElementSetMessagingTimeout(el, 0.5)
         appElement = el
 
-        // Register AXObserver
+        // Register AXObserver — dùng passUnretained, lifetime được đảm bảo bởi pollTimer
         var obs: AXObserver?
-        let selfPtr = Unmanaged.passRetained(self).toOpaque()
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         AXObserverCreate(pid, { _, element, notif, ctx in
             guard let ctx = ctx else { return }
             let reader = Unmanaged<CaptionReader>.fromOpaque(ctx).takeUnretainedValue()
@@ -81,7 +81,7 @@ final class CaptionReader {
         }
         axObserver = nil
         flushAllOpen()
-        onStopped?()
+        DispatchQueue.main.async { [weak self] in self?.onStopped?() }
     }
 
     // MARK: - Snapshot

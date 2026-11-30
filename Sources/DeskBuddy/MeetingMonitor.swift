@@ -97,13 +97,13 @@ final class MeetingMonitor {
             MeetingStore.shared.insertLine(line)
         }
         reader.onStopped = { [weak self] in
-            guard let self = self, let mid = self.activeMeetingId else { return }
-            MeetingStore.shared.endMeeting(mid, at: Date())
-            DispatchQueue.main.async {
+            Task { @MainActor in
+                guard let self, let mid = self.activeMeetingId else { return }
+                MeetingStore.shared.endMeeting(mid, at: Date())
                 self.onRecordingEnded?(mid)
+                self.captionReader = nil
+                self.activeMeetingId = nil
             }
-            self.captionReader = nil
-            self.activeMeetingId = nil
         }
         reader.start()
         captionReader = reader

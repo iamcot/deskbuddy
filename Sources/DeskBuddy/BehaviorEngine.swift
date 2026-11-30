@@ -99,7 +99,7 @@ final class BehaviorEngine {
     private func scheduleNextWalk() {
         guard walkEnabled else { return }
         // 10–20 phút ngẫu nhiên (DEBUG: 5s)
-        let delay = Double.random(in: 5...8)
+        let delay = Double.random(in: 600...1200)
         walkScheduleTimer?.invalidate()
         walkScheduleTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             self?.attemptWalk()

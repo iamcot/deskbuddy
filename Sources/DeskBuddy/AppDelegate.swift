@@ -99,9 +99,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.model.isRecording = true
             self?.model.accessories.functionalOverrides["head"] = "headphones"
         }
-        meetingMonitor.onRecordingEnded = { [weak self] _ in
+        meetingMonitor.onRecordingEnded = { [weak self] meetingId in
             self?.model.isRecording = false
             self?.model.accessories.functionalOverrides.removeValue(forKey: "head")
+            // Phase D: gửi prompt tóm tắt cho brain
+            self?.brain.send(
+                "[meeting-summary] Cuộc họp #\(meetingId) vừa kết thúc. Dùng get_transcript(meeting_id:\(meetingId)) để đọc transcript rồi tóm tắt và lưu bằng save_meeting_summary(). Chỉ ghi những gì có trong transcript, đánh dấu (unclear) chỗ không rõ.",
+                imagePaths: []
+            )
+            self?.behaviorEngine.triggerFetch()
         }
         meetingMonitor.start()
 

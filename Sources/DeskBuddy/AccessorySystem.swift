@@ -74,15 +74,17 @@ func resolveSlotPoint(slot: String, state: MascotSprites.State, frame: Int,
 
 // MARK: - SpriteSheetMeta extension for slots
 
+nonisolated(unsafe) private var _slotsCache: [String: [String: NormPoint]]? = nil
+
 extension SpriteSheetMeta {
     var slots: [String: [String: NormPoint]]? {
+        if let cached = _slotsCache { return cached }
         guard let url = Bundle.module.url(forResource: "crab_sheet", withExtension: "json",
                                           subdirectory: "mascot"),
               let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rawSlots = json["slots"] as? [String: [String: [Double]]]
         else { return nil }
-
         var result: [String: [String: NormPoint]] = [:]
         for (slot, states) in rawSlots {
             var stateMap: [String: NormPoint] = [:]
@@ -91,8 +93,11 @@ extension SpriteSheetMeta {
             }
             result[slot] = stateMap
         }
+        _slotsCache = result
         return result
     }
+
+    static func invalidateSlotsCache() { _slotsCache = nil }
 }
 
 // MARK: - MascotBody

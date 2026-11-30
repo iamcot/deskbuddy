@@ -127,13 +127,14 @@ final class SpriteConfigStore: ObservableObject {
     // MARK: - Commit (ghi file)
 
     func commit() {
-        // Lưu history cho undo
         slotHistory.append(slots)
         itemHistory.append(items)
         if slotHistory.count > 50 { slotHistory.removeFirst() }
         if itemHistory.count > 50 { itemHistory.removeFirst() }
         writeSlots()
         writeItems()
+        MascotSprites.invalidateMetaCache()
+        SpriteSheetMeta.invalidateSlotsCache()
     }
 
     func undo() {
