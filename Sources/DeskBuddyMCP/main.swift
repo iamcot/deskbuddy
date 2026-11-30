@@ -359,6 +359,10 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
     case "list_teams_calendar":
         return try teamsListCalendar(date: args["date"]?.stringValue)
 
+    case "read_teams_chat":
+        return try teamsReadChat(date: args["date"]?.stringValue,
+                                 limit: { if case .int(let i) = args["limit"] { return i }; return nil }())
+
     case "list_meetings":
         return try listMeetings(since: args["since"]?.stringValue,
                                 limit: { if case .int(let i) = args["limit"] { return i }; return nil }())
@@ -675,6 +679,172 @@ extension Optional where Wrapped == AXUIElement {
         guard let self else { return nil }
         return fn(self)
     }
+}
+
+// read_teams_chat: đọc messages từ chat panel đang mở trong Teams.
+// Path: WebArea → [0,0,0,6,0,0,0,0,0,0,0,2] → AXGroup children (message groups)
+// Mỗi message: AXGroup [AXApplicationGroup] với desc = "Sender text Date Time."
+func teamsReadChat(date: String?, limit: Int?) throws -> JSONValue {
+    let win = try teamsWindow0()
+    guard let webArea = axNav(win, [0,1,0,0])
+            .flatMap({ axChildRole($0, "AXScrollArea") })
+            .flatMap({ axChildRole($0, "AXWebArea") })
+    else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
+    }
+
+    // Navigate to message container: [0,0,0,6,0,0,0,0,0,0,0,2]
+    guard let msgContainer = axNav(webArea, [0,0,0,6,0,0,0,0,0,0,0,2]) else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first"])
+    }
+
+    let children = axChildren(msgContainer)
+    guard !children.isEmpty else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "No messages visible in current chat"])
+    }
+
+    // Parse "today" filter — match against date header "Today" or the actual date
+    let filterToday = date?.lowercased() == "today" || date == nil
+    let filterDate = date  // e.g. "2026-11-30" or "30 November" or "today"
+
+    var messages: [JSONValue] = []
+    var currentDateHeader = ""
+    var inTargetSection = filterDate == nil  // nil = include all
+
+    for group in children {
+        let role = axStr(group, kAXRoleAttribute as String) ?? ""
+        let desc = axStr(group, kAXDescriptionAttribute as String) ?? ""
+        let subrole = axStr(group, kAXSubroleAttribute as String) ?? ""
+
+        // Date header: AXHeading with short desc like "Today", "23 November", "30 November 2026"
+        if role == "AXHeading" && subrole != "AXApplicationGroup" {
+            currentDateHeader = desc
+            if let fd = filterDate {
+                let fdLower = fd.lowercased()
+                inTargetSection = currentDateHeader.lowercased().contains(fdLower)
+                    || (fdLower == "today" && currentDateHeader.lowercased() == "today")
+            }
+            continue
+        }
+
+        guard inTargetSection else { continue }
+        guard subrole == "AXApplicationGroup", !desc.isEmpty else { continue }
+
+        // desc format: "Sender message text [reactions?] Date Time[. Edited?]"
+        // Parse by finding the timestamp pattern at the end
+        // Patterns: "23 November 2026 14:47." or "Today at 16:57." or "Today at 16:57. Edited"
+        var sender = ""
+        var text = ""
+        var timestamp = ""
+
+        // Try to extract timestamp from AXTimeGroup child
+        var timeFromAX = ""
+        let msgGroup = axChildren(group).first(where: {
+            axStr($0, kAXSubroleAttribute as String) == "AXApplicationGroup"
+        }) ?? group
+        // Walk children looking for AXTimeGroup
+        func findTime(_ el: AXUIElement) -> String {
+            for child in axChildren(el) {
+                if axStr(child, kAXSubroleAttribute as String) == "AXTimeGroup" {
+                    return axStr(child, kAXDescriptionAttribute as String) ?? ""
+                }
+                let found = findTime(child)
+                if !found.isEmpty { return found }
+            }
+            return ""
+        }
+        timeFromAX = findTime(group)
+
+        // Parse sender + text from desc
+        // desc starts with "Sender text [reactions] datetime."
+        // Find sender: first part before first space that could be a name (Lastname, Firstname pattern)
+        // Simpler: use AXStaticText children for sender name
+        func findSenderName(_ el: AXUIElement) -> String {
+            for child in axChildren(el) {
+                let r = axStr(child, kAXRoleAttribute as String) ?? ""
+                let v = axStr(child, kAXValueAttribute as String) ?? ""
+                if r == "AXStaticText" && !v.isEmpty && !v.contains(":") {
+                    // Sender name is typically "Lastname, Firstname" format
+                    return v
+                }
+                let found = findSenderName(child)
+                if !found.isEmpty { return found }
+            }
+            return ""
+        }
+        sender = findSenderName(group)
+
+        // Extract message text: AXGroup with desc=text title=text (last meaningful group)
+        func findMessageText(_ el: AXUIElement) -> String {
+            var result = ""
+            for child in axChildren(el) {
+                let r = axStr(child, kAXRoleAttribute as String) ?? ""
+                let d = axStr(child, kAXDescriptionAttribute as String) ?? ""
+                // Message content group: has desc that matches content (not empty, not a name, not a time)
+                if r == "AXGroup", !d.isEmpty, d != sender,
+                   !d.hasSuffix("."), d.count > 2 {
+                    result = d
+                }
+                let sub = findMessageText(child)
+                if !sub.isEmpty { result = sub }
+            }
+            return result
+        }
+        text = findMessageText(group)
+
+        // Fallback: parse from desc directly if AX traversal didn't find text
+        if text.isEmpty, !sender.isEmpty {
+            var stripped = desc
+            if stripped.hasPrefix(sender) {
+                stripped = String(stripped.dropFirst(sender.count)).trimmingCharacters(in: .whitespaces)
+            }
+            // Remove trailing timestamp and reactions
+            let tsPatterns = [" Today at ", " \\d{1,2} \\w+ \\d{4} \\d{2}:\\d{2}"]
+            for pattern in tsPatterns {
+                if let range = stripped.range(of: pattern, options: .regularExpression) {
+                    stripped = String(stripped[..<range.lowerBound])
+                    break
+                }
+            }
+            // Remove reaction counts at end: "X Like reactions." etc
+            stripped = stripped.replacingOccurrences(of: "\\d+ \\w+ reactions?\\.", with: "",
+                                                     options: .regularExpression)
+            text = stripped.trimmingCharacters(in: .whitespaces)
+        }
+
+        guard !sender.isEmpty, !text.isEmpty else { continue }
+        timestamp = timeFromAX.isEmpty ? currentDateHeader : timeFromAX
+
+        var obj: JSONObject = [
+            "sender": .string(sender),
+            "text": .string(text),
+            "timestamp": .string(timestamp),
+        ]
+        if !currentDateHeader.isEmpty { obj["date"] = .string(currentDateHeader) }
+        messages.append(.object(obj))
+
+        if let lim = limit, messages.count >= lim { break }
+    }
+
+    if messages.isEmpty {
+        return .string("No messages found for the specified date filter. Currently open chat may not have messages in that date range, or the date filter didn't match.")
+    }
+
+    // Also return chat title from heading
+    var chatTitle = ""
+    if let heading = axNav(webArea, [0,0,0,6,0,0,0,1,0,0,0]),
+       let h = axChildRole(heading, "AXHeading") {
+        chatTitle = axStr(h, kAXDescriptionAttribute as String) ?? ""
+    }
+
+    return .object([
+        "chat": .string(chatTitle),
+        "message_count": .int(messages.count),
+        "messages": .array(messages),
+    ])
 }
 
 // MARK: - Meetings SQLite
@@ -1042,6 +1212,10 @@ func toolDefinitions() -> [JSONValue] {
         ]),
         toolDef("list_teams_calendar", "List calendar events visible in Teams Calendar tab (read-only via Accessibility). Teams must be open on the Calendar tab.", [
             "date": ("string", "Filter by year e.g. '2026' (optional)", false),
+        ]),
+        toolDef("read_teams_chat", "Read messages from the chat currently open in Teams (read-only via Accessibility). Open the desired chat in Teams first.", [
+            "date": ("string", "Filter: 'today' for today's messages only, or omit for all visible messages", false),
+            "limit": ("integer", "Max messages to return (default: all visible)", false),
         ]),
         toolDef("list_meetings", "List recent meetings", [
             "since": ("string", "ISO8601 date filter (e.g. 2026-11-01)", false),
