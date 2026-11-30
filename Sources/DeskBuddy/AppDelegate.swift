@@ -761,8 +761,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func debugRestartBrain() {
-        brain.restartWithCurrentModel()
-        model.showBubble("Brain + MCP restarted")
+        model.showBubble("Restarting brain + MCP…")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            self.brain.restartWithCurrentModel()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                self.model.showBubble("Brain + MCP restarted ✓")
+            }
+        }
     }
 
     @objc private func debugSetAccessory(_ sender: NSMenuItem) {
