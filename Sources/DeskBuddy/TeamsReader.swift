@@ -219,20 +219,47 @@ private func teamsMainWindow() throws -> AXUIElement {
         throw NSError(domain: "vn.deskbuddy", code: 2,
                       userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
     }
-    // Find window that contains a WebArea
-    for win in wins {
-        if findWebArea(win, maxDepth: 10) != nil { return win }
-    }
-    return wins.max(by: { axChildCount($0) < axChildCount($1) }) ?? wins[0]
+    // Window[0] = AXGroup (main), Window[1,2,3] = buttons — pick the AXGroup
+    return wins.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXWindow" }) ?? wins[0]
 }
 
 private func teamsWebAreaEl() throws -> AXUIElement {
     let win = try teamsMainWindow()
-    guard let webArea = findWebArea(win, maxDepth: 10) else {
-        throw NSError(domain: "vn.deskbuddy", code: 3,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
+    // Fixed path from ax-dump: Window → [0] AXGroup → [0] AXGroup → [0] AXGroup → [0] AXGroup → [0] AXScrollArea → [0] AXWebArea
+    // Try several known paths
+    let paths: [[Int]] = [
+        [0,0,0,0,0,0],  // most likely based on ax-dump
+        [0,0,0,0,0],
+        [0,0,0,0],
+        [0,0,0],
+        [0,0],
+    ]
+    for path in paths {
+        if let node = axNavEl(win, path),
+           axStrEl(node, kAXRoleAttribute as String) == "AXWebArea" {
+            return node
+        }
     }
-    return webArea
+    // Last resort: check direct children roles to find ScrollArea → WebArea
+    var cur = win
+    for _ in 0..<8 {
+        let children = axChildrenEl(cur)
+        // Find ScrollArea or WebArea
+        if let wa = children.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXWebArea" }) {
+            return wa
+        }
+        if let sa = children.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXScrollArea" }) {
+            let saChildren = axChildrenEl(sa)
+            if let wa = saChildren.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXWebArea" }) {
+                return wa
+            }
+        }
+        // Go deeper via first AXGroup child
+        guard let next = children.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXGroup" }) else { break }
+        cur = next
+    }
+    throw NSError(domain: "vn.deskbuddy", code: 3,
+                  userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
 }
 
 // MARK: - list chats

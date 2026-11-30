@@ -692,21 +692,31 @@ func teamsWindow0() throws -> AXUIElement {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
     }
-    // Find window containing a WebArea
+    // Try each window with fixed paths first
     for win in wins {
-        if findWebAreaMCP(win, maxDepth: 10) != nil { return win }
+        if findWebAreaMCP(win) != nil { return win }
     }
     return wins[0]
 }
 
-func findWebAreaMCP(_ el: AXUIElement, maxDepth: Int) -> AXUIElement? {
-    guard maxDepth > 0 else { return nil }
-    if axStr(el, kAXRoleAttribute as String) == "AXWebArea" { return el }
-    var ref: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
-          let children = ref as? [AXUIElement] else { return nil }
-    for child in children {
-        if let found = findWebAreaMCP(child, maxDepth: maxDepth - 1) { return found }
+func findWebAreaMCP(_ win: AXUIElement) -> AXUIElement? {
+    // Try fixed paths from ax-dump (fast, no BFS)
+    let paths: [[Int]] = [[0,0,0,0,0,0],[0,0,0,0,0],[0,0,0,0],[0,0,0],[0,0]]
+    for path in paths {
+        if let node = axNav(win, path), axStr(node, kAXRoleAttribute as String) == "AXWebArea" {
+            return node
+        }
+    }
+    // Shallow search: follow AXGroup chain, check for ScrollArea→WebArea
+    var cur = win
+    for _ in 0..<8 {
+        let children = axChildren(cur)
+        if let wa = children.first(where: { axStr($0, kAXRoleAttribute as String) == "AXWebArea" }) { return wa }
+        if let sa = children.first(where: { axStr($0, kAXRoleAttribute as String) == "AXScrollArea" }) {
+            if let wa = axChildren(sa).first(where: { axStr($0, kAXRoleAttribute as String) == "AXWebArea" }) { return wa }
+        }
+        guard let next = children.first(where: { axStr($0, kAXRoleAttribute as String) == "AXGroup" }) else { break }
+        cur = next
     }
     return nil
 }
@@ -745,7 +755,7 @@ func axChildren(_ el: AXUIElement) -> [AXUIElement] {
 
 func teamsListChats(filter: String?, limit: Int?) throws -> JSONValue {
     let win = try teamsWindow0()
-    guard let webArea = findWebAreaMCP(win, maxDepth: 10) else {
+    guard let webArea = findWebAreaMCP(win) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
     }
@@ -839,7 +849,7 @@ func teamsListChats(filter: String?, limit: Int?) throws -> JSONValue {
 
 func teamsListCalendar(date: String?) throws -> JSONValue {
     let win = try teamsWindow0()
-    guard let outerWebArea = findWebAreaMCP(win, maxDepth: 10) else {
+    guard let outerWebArea = findWebAreaMCP(win) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
     }
@@ -946,7 +956,7 @@ extension Optional where Wrapped == AXUIElement {
 // Mỗi message: AXGroup [AXApplicationGroup] với desc = "Sender text Date Time."
 func teamsReadChat(date: String?, limit: Int?) throws -> JSONValue {
     let win = try teamsWindow0()
-    guard let webArea = findWebAreaMCP(win, maxDepth: 10) else {
+    guard let webArea = findWebAreaMCP(win) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
     }
