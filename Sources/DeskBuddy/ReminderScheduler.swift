@@ -47,7 +47,52 @@ final class ReminderScheduler {
     }
 
     private func runMorningBrief(markDate: String) {
-        // 1. Reset brain session (như Clear chat history)
+        let yesterday = dayString(Date(timeIntervalSinceNow: -86400))
+        let yesterdaySummaryURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".deskbuddy/daily/\(yesterday).md")
+        let hasYesterdaySummary = FileManager.default.fileExists(atPath: yesterdaySummaryURL.path)
+
+        if !hasYesterdaySummary && !(appModel?.chat.isEmpty ?? true) {
+            // Chưa có summary hôm qua + còn chat cũ → tổng kết trước, rồi clear + brief
+            let summaryPrompt = """
+            [daily-summary] Đầu ngày mới. Trước khi clear, hãy tổng kết ngày \(yesterday) thành vài đoạn ngắn:
+            - Hôm qua đã làm gì (dùng read_ledger để bổ sung)
+            - Quyết định / thay đổi quan trọng
+            - Việc còn dở
+            Ghi vào file ~/.deskbuddy/daily/\(yesterday).md rồi kết thúc bằng [SUMMARY_DONE].
+            """
+            brainSession?.send(summaryPrompt, imagePaths: [])
+            // Đợi summary xong rồi tiếp tục
+            waitForSummaryThenBrief(markDate: markDate)
+        } else {
+            // Đã có summary hoặc chat rỗng → clear + brief ngay
+            doClearAndBrief(markDate: markDate)
+        }
+    }
+
+    private func waitForSummaryThenBrief(markDate: String) {
+        var attempts = 0
+        func check() {
+            attempts += 1
+            let lastMsg = appModel?.chat.last
+            if let text = lastMsg?.text, text.contains("[SUMMARY_DONE]"), lastMsg?.streaming == false {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    self.doClearAndBrief(markDate: markDate)
+                }
+                return
+            }
+            if attempts < 120 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { check() }
+            } else {
+                // Timeout — clear + brief anyway
+                self.doClearAndBrief(markDate: markDate)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { check() }
+    }
+
+    private func doClearAndBrief(markDate: String) {
+        // 1. Reset brain session
         appModel?.chat.removeAll()
         brainSession?.clearSession()
 

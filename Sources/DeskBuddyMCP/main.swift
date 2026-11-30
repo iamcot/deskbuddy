@@ -353,20 +353,43 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         return .array(results)
 
     case "debug_teams":
-        let apps = NSWorkspace.shared.runningApplications
-        let list = apps.map { app -> JSONValue in
-            .object([
-                "name": .string(app.localizedName ?? "?"),
-                "bundle": .string(app.bundleIdentifier ?? "?"),
-                "pid": .int(Int(app.processIdentifier)),
-            ])
-        }
-        // Also check AX permission
         let trusted = AXIsProcessTrustedWithOptions(nil)
+        let apps = NSWorkspace.shared.runningApplications
+        guard let teamsApp = apps.first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
+                          ?? apps.first(where: { $0.localizedName?.lowercased().contains("teams") == true })
+        else {
+            return .object(["ax_trusted": .bool(trusted), "error": .string("Teams not found in running apps")])
+        }
+        let pid = teamsApp.processIdentifier
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
+        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+        AXUIElementSetMessagingTimeout(appEl, 1.0)
+
+        var windowsRef: CFTypeRef?
+        let winResult = AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &windowsRef)
+        let winCount = (windowsRef as? [AXUIElement])?.count ?? 0
+
+        // Also try children
+        var childrenRef: CFTypeRef?
+        let childResult = AXUIElementCopyAttributeValue(appEl, kAXChildrenAttribute as CFString, &childrenRef)
+        let childCount = (childrenRef as? [AXUIElement])?.count ?? 0
+
+        // Try focused window
+        var focusedRef: CFTypeRef?
+        let focusResult = AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedRef)
+
         return .object([
             "ax_trusted": .bool(trusted),
-            "app_count": .int(apps.count),
-            "apps": .array(list),
+            "teams_pid": .int(Int(pid)),
+            "teams_name": .string(teamsApp.localizedName ?? "?"),
+            "teams_bundle": .string(teamsApp.bundleIdentifier ?? "?"),
+            "kAXWindowsAttribute_result": .int(Int(winResult.rawValue)),
+            "window_count": .int(winCount),
+            "kAXChildrenAttribute_result": .int(Int(childResult.rawValue)),
+            "children_count": .int(childCount),
+            "kAXFocusedWindowAttribute_result": .int(Int(focusResult.rawValue)),
+            "focused_window_found": .bool(focusedRef != nil),
         ])
 
     case "list_teams_chats":
