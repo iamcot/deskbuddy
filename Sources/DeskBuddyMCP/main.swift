@@ -352,6 +352,13 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let results = try searchInbox(query: query, filters: filters)
         return .array(results)
 
+    case "list_teams_chats":
+        return try teamsListChats(filter: args["filter"]?.stringValue,
+                                  limit: { if case .int(let i) = args["limit"] { return i }; return nil }())
+
+    case "list_teams_calendar":
+        return try teamsListCalendar(date: args["date"]?.stringValue)
+
     case "list_meetings":
         return try listMeetings(since: args["since"]?.stringValue,
                                 limit: { if case .int(let i) = args["limit"] { return i }; return nil }())
@@ -427,6 +434,247 @@ func parseRule(_ obj: JSONObject?) -> ReminderRule? {
     let template = obj["template"]?.stringValue
     let needsBrain = { if case .bool(let b) = obj["needs_brain"] { return b }; return false }()
     return ReminderRule(offsets: offsets, template: template, needsBrain: needsBrain)
+}
+
+// MARK: - Teams AX Reader
+
+func teamsAppElement() throws -> AXUIElement {
+    guard let app = NSWorkspace.shared.runningApplications
+            .first(where: { $0.bundleIdentifier == "com.microsoft.teams2" }) else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Microsoft Teams is not running"])
+    }
+    let el = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(el, 0.5)
+    return el
+}
+
+func teamsWindow0() throws -> AXUIElement {
+    let app = try teamsAppElement()
+    var ref: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref) == .success,
+          let wins = ref as? [AXUIElement], !wins.isEmpty else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
+    }
+    return wins[0]
+}
+
+func axNav(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
+    var cur = el
+    for idx in path {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
+              let children = ref as? [AXUIElement], idx < children.count else { return nil }
+        cur = children[idx]
+    }
+    return cur
+}
+
+func axStr(_ el: AXUIElement, _ attr: String) -> String? {
+    var ref: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, attr as CFString, &ref) == .success,
+          let v = ref, CFGetTypeID(v) == CFStringGetTypeID() else { return nil }
+    return v as? String
+}
+
+func axChildren(_ el: AXUIElement) -> [AXUIElement] {
+    var ref: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
+          let ch = ref as? [AXUIElement] else { return [] }
+    return ch
+}
+
+// Chat list: AXWindow[0] → [0,1,0,0] → ScrollArea → WebArea → [0,0,0,3,0,0,3] → AXOutline[2]
+func teamsListChats(filter: String?, limit: Int?) throws -> JSONValue {
+    let win = try teamsWindow0()
+    // navigate to WebArea
+    guard let webArea = axNav(win, [0,1,0,0]).flatMap({ axChildRole($0, "AXScrollArea") })
+                            .flatMap({ axChildRole($0, "AXWebArea") }),
+          let outline = axNav(webArea, [0,0,0,3,0,0,3]).flatMap({ axChildRole($0, "AXOutline") })
+    else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams chat list not found — is Teams open?"])
+    }
+
+    let rows = axChildren(outline).filter {
+        axStr($0, kAXSubroleAttribute as String) == "AXOutlineRow"
+    }
+
+    let knownFlags = ["Muted", "Has pinned messages", "Unread message", "Everyone at mention",
+                      "In a meeting", "Meeting in progress"]
+    let presenceWords = ["Away", "Available", "Offline", "In a meeting", "Busy", "Do not disturb"]
+    let typePrefix = ["Meeting chat", "Group chat", "Chat"]
+
+    var results: [JSONValue] = []
+    for row in rows {
+        guard let desc = axStr(row, kAXDescriptionAttribute as String), !desc.isEmpty,
+              desc != "See more" else { continue }
+
+        // Detect type
+        var chatType = "unknown"
+        var rest = desc
+        for t in typePrefix {
+            if rest.hasPrefix(t + " ") {
+                chatType = t
+                rest = String(rest.dropFirst(t.count + 1))
+                break
+            }
+        }
+        if chatType == "unknown" { continue }
+
+        // Apply filter
+        if let f = filter, chatType != f { continue }
+
+        // Strip time from end (HH:mm or dd/mm)
+        var time = ""
+        let timeRegex = try? NSRegularExpression(pattern: " (\\d{1,2}[:/]\\d{2})$")
+        if let m = timeRegex?.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)),
+           let r = Range(m.range(at: 1), in: rest) {
+            time = String(rest[r])
+            rest = String(rest[..<rest.index(rest.startIndex, offsetBy: m.range.location)])
+        }
+
+        // Extract flags and presence
+        var flags: [String] = []
+        var presence: String? = nil
+        for flag in knownFlags {
+            if rest.contains(" " + flag) {
+                flags.append(flag)
+                rest = rest.replacingOccurrences(of: " " + flag, with: "")
+            }
+        }
+        for p in presenceWords {
+            if rest.hasSuffix(" " + p) {
+                presence = p
+                rest = String(rest.dropLast(p.count + 1))
+                break
+            }
+        }
+
+        let title = rest.trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty else { continue }
+
+        var obj: JSONObject = [
+            "type": .string(chatType),
+            "title": .string(title),
+            "last_message_time": .string(time),
+        ]
+        if !flags.isEmpty { obj["flags"] = .array(flags.map { .string($0) }) }
+        if let p = presence { obj["presence"] = .string(p) }
+        results.append(.object(obj))
+
+        if let lim = limit, results.count >= lim { break }
+    }
+    return .array(results)
+}
+
+// Calendar: AXWindow[0] → [0,1,0,0] → ScrollArea → WebArea → [0,0,0,5,0,1,0] → WebArea → deep path → AXButton
+func teamsListCalendar(date: String?) throws -> JSONValue {
+    let win = try teamsWindow0()
+    guard let outerWebArea = axNav(win, [0,1,0,0])
+                .flatMap({ axChildRole($0, "AXScrollArea") })
+                .flatMap({ axChildRole($0, "AXWebArea") })
+    else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
+    }
+
+    // Navigate to inner WebArea of calendar panel
+    // path: [0,0,0,5,0,1,0] → AXWebArea
+    guard let calGroup = axNav(outerWebArea, [0,0,0,5,0,1,0]),
+          let innerWeb = axChildRole(calGroup, "AXWebArea") else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Calendar panel not found — open the Calendar tab in Teams first"])
+    }
+
+    // Collect all AXButton descendants with calendar event desc format
+    var buttons: [AXUIElement] = []
+    func collectButtons(_ el: AXUIElement, depth: Int) {
+        guard depth > 0 else { return }
+        if axStr(el, kAXRoleAttribute as String) == "AXButton",
+           let d = axStr(el, kAXDescriptionAttribute as String),
+           d.contains(" to "), d.contains(", ") {
+            buttons.append(el)
+        }
+        for child in axChildren(el) { collectButtons(child, depth: depth - 1) }
+    }
+    collectButtons(innerWeb, depth: 20)
+
+    // Parse each button desc: "Title, HH:mm to HH:mm, DayOfWeek, Month Day, Year, By Name, Status?, Flags?"
+    var results: [JSONValue] = []
+    for btn in buttons {
+        guard let desc = axStr(btn, kAXDescriptionAttribute as String) else { continue }
+        let parts = desc.components(separatedBy: ", ")
+        guard parts.count >= 5 else { continue }
+
+        // Find time part (contains " to ")
+        guard let timePart = parts.first(where: { $0.contains(" to ") }) else { continue }
+        let timeParts = timePart.components(separatedBy: " to ")
+        let startTime = timeParts[0]
+        let endTime = timeParts.count > 1 ? timeParts[1] : ""
+
+        // Title = everything before the time part
+        let timeIdx = parts.firstIndex(where: { $0.contains(" to ") }) ?? 1
+        let title = parts[..<timeIdx].joined(separator: ", ")
+
+        // Date fields after time
+        let afterTime = Array(parts[(timeIdx+1)...])
+        // afterTime[0] = DayOfWeek, [1] = "Month Day", [2] = Year, [3...] = By/status/flags
+        var dateStr = ""
+        if afterTime.count >= 3 {
+            let monthDay = afterTime.count > 1 ? afterTime[1] : ""
+            let year = afterTime.count > 2 ? afterTime[2] : ""
+            dateStr = "\(monthDay) \(year)".trimmingCharacters(in: .whitespaces)
+        }
+
+        var organizer = ""
+        var status = ""
+        var flags: [String] = []
+        for part in afterTime.dropFirst(3) {
+            if part.hasPrefix("By ") { organizer = String(part.dropFirst(3)) }
+            else if ["Tentative", "Accepted", "Declined", "None"].contains(part) { status = part }
+            else if !part.isEmpty { flags.append(part) }
+        }
+
+        // Filter by date if requested
+        if let filterDate = date, !dateStr.isEmpty {
+            // Simple: check if year matches and rough date match
+            if !dateStr.contains(filterDate.suffix(4)) { continue }
+        }
+
+        var obj: JSONObject = [
+            "title": .string(title),
+            "start": .string(startTime),
+            "end": .string(endTime),
+            "date": .string(dateStr),
+        ]
+        if !organizer.isEmpty { obj["organizer"] = .string(organizer) }
+        if !status.isEmpty { obj["status"] = .string(status) }
+        if !flags.isEmpty { obj["flags"] = .array(flags.map { .string($0) }) }
+        results.append(.object(obj))
+    }
+
+    if results.isEmpty {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "No calendar events found — make sure the Calendar tab is open in Teams"])
+    }
+    return .array(results)
+}
+
+// Helper: first child with given role
+func axChildRole(_ el: AXUIElement, _ role: String) -> AXUIElement? {
+    var ref: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
+          let ch = ref as? [AXUIElement] else { return nil }
+    return ch.first { axStr($0, kAXRoleAttribute as String) == role }
+}
+
+extension Optional where Wrapped == AXUIElement {
+    func flatMap(_ fn: (AXUIElement) -> AXUIElement?) -> AXUIElement? {
+        guard let self else { return nil }
+        return fn(self)
+    }
 }
 
 // MARK: - Meetings SQLite
@@ -787,6 +1035,13 @@ func toolDefinitions() -> [JSONValue] {
         toolDef("search_inbox", "Search inbox by keyword and optional filters", [
             "query": ("string", "FTS5 keyword query (empty string returns all)", true),
             "filters": ("object", "Optional: {category?, topic? (substring match), date_from? (ISO8601), date_to? (ISO8601), people?}", false),
+        ]),
+        toolDef("list_teams_chats", "List Teams chat conversations from the sidebar (read-only via Accessibility). Returns type, title, last message time, flags, presence.", [
+            "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),
+            "limit": ("integer", "Max results", false),
+        ]),
+        toolDef("list_teams_calendar", "List calendar events visible in Teams Calendar tab (read-only via Accessibility). Teams must be open on the Calendar tab.", [
+            "date": ("string", "Filter by year e.g. '2026' (optional)", false),
         ]),
         toolDef("list_meetings", "List recent meetings", [
             "since": ("string", "ISO8601 date filter (e.g. 2026-11-01)", false),
