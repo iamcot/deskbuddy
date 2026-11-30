@@ -152,7 +152,7 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
 
 // MARK: - AX helpers (DeskBuddy app)
 
-private func axNavEl(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
+func axNavEl(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
     var cur = el
     for idx in path {
         var ref: CFTypeRef?
@@ -163,21 +163,21 @@ private func axNavEl(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
     return cur
 }
 
-private func axChildrenEl(_ el: AXUIElement) -> [AXUIElement] {
+func axChildrenEl(_ el: AXUIElement) -> [AXUIElement] {
     var ref: CFTypeRef?
     guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
           let ch = ref as? [AXUIElement] else { return [] }
     return ch
 }
 
-private func axStrEl(_ el: AXUIElement, _ attr: String) -> String? {
+func axStrEl(_ el: AXUIElement, _ attr: String) -> String? {
     var ref: CFTypeRef?
     guard AXUIElementCopyAttributeValue(el, attr as CFString, &ref) == .success,
           let v = ref, CFGetTypeID(v) == CFStringGetTypeID() else { return nil }
     return v as? String
 }
 
-private func axChildCount(_ el: AXUIElement) -> Int {
+func axChildCount(_ el: AXUIElement) -> Int {
     var ref: CFTypeRef?
     guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
           let ch = ref as? [AXUIElement] else { return 0 }
