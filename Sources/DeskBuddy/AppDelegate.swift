@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ApplicationServices
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -25,6 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var catchupHotkey: GlobalHotkey!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Request Accessibility permission (cần để đọc Teams captions + chat)
+        let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+
         // Permission watcher → cung cấp tập "chờ duyệt" cho monitor
         permissions.onChange = { [weak self] in self?.monitor.refreshNow() }
         monitor.permissionWaitingProvider = { [weak self] in
