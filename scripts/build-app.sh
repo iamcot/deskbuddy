@@ -79,6 +79,12 @@ fi
 
 rm -rf "$DEST"
 cp -R "$APP" "$DEST"
+
+# Sign với Apple Development identity để TCC permission hoạt động
+codesign --force --deep --sign "Apple Development: Truong Cong Thang (7779NKBUFD)" \
+  --entitlements "$ROOT/DeskBuddy.entitlements" \
+  "$DEST" 2>&1 && echo "▸ Signed (Apple Development)" || echo "▸ codesign failed, continuing unsigned"
+
 echo "▸ Đã cài: $DEST"
 
 # Mở lại bản mới (bỏ qua bằng NO_LAUNCH=1 ./scripts/build-app.sh)
