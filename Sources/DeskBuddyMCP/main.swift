@@ -677,7 +677,6 @@ func teamsAppElement() throws -> AXUIElement {
 
 func teamsWindow0() throws -> AXUIElement {
     let app = try teamsAppElement()
-    // Set AX enhancements trước khi lấy windows
     AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, true as CFTypeRef)
     AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
     AXUIElementSetMessagingTimeout(app, 1.0)
@@ -688,11 +687,23 @@ func teamsWindow0() throws -> AXUIElement {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
     }
-    // Trả về window đầu tiên có thể navigate [0,1,0,0,0,0]
+    // Find window containing a WebArea
     for win in wins {
-        if axNav(win, [0,1,0,0,0,0]) != nil { return win }
+        if findWebAreaMCP(win, maxDepth: 10) != nil { return win }
     }
     return wins[0]
+}
+
+func findWebAreaMCP(_ el: AXUIElement, maxDepth: Int) -> AXUIElement? {
+    guard maxDepth > 0 else { return nil }
+    if axStr(el, kAXRoleAttribute as String) == "AXWebArea" { return el }
+    var ref: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
+          let children = ref as? [AXUIElement] else { return nil }
+    for child in children {
+        if let found = findWebAreaMCP(child, maxDepth: maxDepth - 1) { return found }
+    }
+    return nil
 }
 
 func axNav(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
@@ -727,14 +738,24 @@ func axChildren(_ el: AXUIElement) -> [AXUIElement] {
     return ch
 }
 
-// Chat list: AXWindow[0] → [0,1,0,0] → ScrollArea → WebArea → [0,0,0,3,0,0,3] → AXOutline[2]
 func teamsListChats(filter: String?, limit: Int?) throws -> JSONValue {
     let win = try teamsWindow0()
-    guard let webArea = axNav(win, [0,1,0,0,0,0]) else {
+    guard let webArea = findWebAreaMCP(win, maxDepth: 10) else {
         throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
+                      userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
     }
-    guard let outline = axNav(webArea, [0,0,0,3,0,0,3]).flatMap({ axChildRole($0, "AXOutline") }) else {
+    // Find AXOutline with AXOutlineRow children
+    func findOutline(_ el: AXUIElement, depth: Int) -> AXUIElement? {
+        guard depth > 0 else { return nil }
+        if axStr(el, kAXRoleAttribute as String) == "AXOutline",
+           axChildren(el).contains(where: { axStr($0, kAXSubroleAttribute as String) == "AXOutlineRow" }) { return el }
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
+              let ch = ref as? [AXUIElement] else { return nil }
+        for child in ch { if let f = findOutline(child, depth: depth - 1) { return f } }
+        return nil
+    }
+    guard let outline = findOutline(webArea, depth: 15) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams chat list not found — is Teams open?"])
     }
@@ -811,10 +832,9 @@ func teamsListChats(filter: String?, limit: Int?) throws -> JSONValue {
     return .array(results)
 }
 
-// Calendar: AXWindow[0] → [0,1,0,0] → ScrollArea → WebArea → [0,0,0,5,0,1,0] → WebArea → deep path → AXButton
 func teamsListCalendar(date: String?) throws -> JSONValue {
     let win = try teamsWindow0()
-    guard let outerWebArea = axNav(win, [0,1,0,0,0,0]) else {
+    guard let outerWebArea = findWebAreaMCP(win, maxDepth: 10) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
     }
@@ -921,8 +941,7 @@ extension Optional where Wrapped == AXUIElement {
 // Mỗi message: AXGroup [AXApplicationGroup] với desc = "Sender text Date Time."
 func teamsReadChat(date: String?, limit: Int?) throws -> JSONValue {
     let win = try teamsWindow0()
-    // Path from dump: AXWindow[0] → [0,1,0,0] → AXScrollArea[0] → AXWebArea[0]
-    guard let webArea = axNav(win, [0,1,0,0,0,0]) else {
+    guard let webArea = findWebAreaMCP(win, maxDepth: 10) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
     }

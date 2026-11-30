@@ -184,6 +184,15 @@ private func axChildCount(_ el: AXUIElement) -> Int {
     return ch.count
 }
 
+private func findWebArea(_ el: AXUIElement, maxDepth: Int) -> AXUIElement? {
+    guard maxDepth > 0 else { return nil }
+    if axStrEl(el, kAXRoleAttribute as String) == "AXWebArea" { return el }
+    for child in axChildrenEl(el) {
+        if let found = findWebArea(child, maxDepth: maxDepth - 1) { return found }
+    }
+    return nil
+}
+
 // MARK: - Shared Teams app element
 
 private func teamsAppEl() throws -> AXUIElement {
@@ -210,17 +219,16 @@ private func teamsMainWindow() throws -> AXUIElement {
         throw NSError(domain: "vn.deskbuddy", code: 2,
                       userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
     }
-    // Find window that can navigate [0,1,0,0,0,0]
+    // Find window that contains a WebArea
     for win in wins {
-        if axNavEl(win, [0,1,0,0,0,0]) != nil { return win }
+        if findWebArea(win, maxDepth: 10) != nil { return win }
     }
-    // Fallback: window with most children
     return wins.max(by: { axChildCount($0) < axChildCount($1) }) ?? wins[0]
 }
 
 private func teamsWebAreaEl() throws -> AXUIElement {
     let win = try teamsMainWindow()
-    guard let webArea = axNavEl(win, [0,1,0,0,0,0]) else {
+    guard let webArea = findWebArea(win, maxDepth: 10) else {
         throw NSError(domain: "vn.deskbuddy", code: 3,
                       userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
     }
@@ -232,15 +240,20 @@ private func teamsWebAreaEl() throws -> AXUIElement {
 func teamsListChatsAX(filter: String?, limit: Int?) throws -> [[String: Any]] {
     let webArea = try teamsWebAreaEl()
 
-    // AXOutline[2] in chat sidebar: [0,0,0,3,0,0,3]
-    guard let outlineParent = axNavEl(webArea, [0,0,0,3,0,0,3]) else {
-        throw NSError(domain: "vn.deskbuddy", code: 4,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams chat list not found"])
+    // Find AXOutline containing chat rows via BFS
+    func findOutline(_ el: AXUIElement, depth: Int) -> AXUIElement? {
+        guard depth > 0 else { return nil }
+        if axStrEl(el, kAXRoleAttribute as String) == "AXOutline" {
+            // Verify it has AXOutlineRow children
+            let rows = axChildrenEl(el).filter { axStrEl($0, kAXSubroleAttribute as String) == "AXOutlineRow" }
+            if !rows.isEmpty { return el }
+        }
+        for child in axChildrenEl(el) {
+            if let found = findOutline(child, depth: depth - 1) { return found }
+        }
+        return nil
     }
-    let outlineChildren = axChildrenEl(outlineParent)
-    guard let outline = outlineChildren.first(where: {
-        axStrEl($0, kAXRoleAttribute as String) == "AXOutline"
-    }) else {
+    guard let outline = findOutline(webArea, depth: 15) else {
         throw NSError(domain: "vn.deskbuddy", code: 4,
                       userInfo: [NSLocalizedDescriptionKey: "Teams chat outline not found"])
     }
