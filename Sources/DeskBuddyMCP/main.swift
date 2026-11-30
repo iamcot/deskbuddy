@@ -352,6 +352,39 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let results = try searchInbox(query: query, filters: filters)
         return .array(results)
 
+    case "debug_teams_nav":
+        // Navigate từng bước và report child counts
+        let app = try teamsAppElement()
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, true as CFTypeRef)
+        AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+        AXUIElementSetMessagingTimeout(app, 1.0)
+        Thread.sleep(forTimeInterval: 0.5)
+
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref) == .success,
+              let wins = ref as? [AXUIElement], !wins.isEmpty else {
+            return .string("No windows")
+        }
+        let win = wins[0]
+        var steps: [JSONValue] = []
+        var cur = win
+        for idx in [0, 1, 0, 0, 0, 0] {
+            var cRef: CFTypeRef?
+            let res = AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &cRef)
+            let children = cRef as? [AXUIElement] ?? []
+            let role = { var r: CFTypeRef?; AXUIElementCopyAttributeValue(cur, kAXRoleAttribute as CFString, &r); return r as? String ?? "?" }()
+            steps.append(.object([
+                "role": .string(role),
+                "children_count": .int(children.count),
+                "ax_result": .int(Int(res.rawValue)),
+                "navigating_to_idx": .int(idx),
+                "can_navigate": .bool(idx < children.count),
+            ]))
+            guard idx < children.count else { break }
+            cur = children[idx]
+        }
+        return .array(steps)
+
     case "debug_teams":
         let trusted = AXIsProcessTrustedWithOptions(nil)
         let apps = NSWorkspace.shared.runningApplications
@@ -1296,6 +1329,7 @@ func toolDefinitions() -> [JSONValue] {
             "query": ("string", "FTS5 keyword query (empty string returns all)", true),
             "filters": ("object", "Optional: {category?, topic? (substring match), date_from? (ISO8601), date_to? (ISO8601), people?}", false),
         ]),
+        toolDef("debug_teams_nav", "Debug: navigate Teams window step by step and report child counts", [:]),
         toolDef("debug_teams", "Debug: list running apps and AX permission status", [:]),
         toolDef("list_teams_chats", "List Teams chat conversations from the sidebar (read-only via Accessibility). Returns type, title, last message time, flags, presence.", [
             "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),

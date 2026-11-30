@@ -484,6 +484,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recMI.target = self
         debugMenu.addItem(recMI)
 
+        let restartMcpMI = NSMenuItem(title: "Restart brain + MCP", action: #selector(debugRestartBrain), keyEquivalent: "")
+        restartMcpMI.target = self
+        debugMenu.addItem(restartMcpMI)
+
         let galleryMI = NSMenuItem(title: "Sprite Gallery", action: #selector(debugOpenGallery), keyEquivalent: "")
         galleryMI.target = self
         debugMenu.addItem(galleryMI)
@@ -754,6 +758,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func debugTestRecording() {
         if model.isRecording { meetingMonitor.forceStop() }
         else { meetingMonitor.forceStartDebug() }
+    }
+
+    @objc private func debugRestartBrain() {
+        brain.restartWithCurrentModel()
+        model.showBubble("Brain + MCP restarted")
     }
 
     @objc private func debugSetAccessory(_ sender: NSMenuItem) {
