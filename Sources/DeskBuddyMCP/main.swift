@@ -427,9 +427,9 @@ func isoString(_ d: Date) -> String {
 
 func localString(_ d: Date) -> String {
     let f = DateFormatter()
-    f.dateFormat = "yyyy-MM-dd HH:mm"
+    f.dateFormat = "yyyy-MM-dd HH:mm (Z)"
     f.timeZone = TimeZone.current
-    return f.string(from: d) + " \(TimeZone.current.abbreviation() ?? "local")"
+    return f.string(from: d)
 }
 
 func parseRule(_ obj: JSONObject?) -> ReminderRule? {

@@ -24,7 +24,8 @@ struct ChatInputView: NSViewRepresentable {
     var isFocused: Bool = false
     var maxLines: Int = 6
     var onSend: () -> Void = {}
-    var onLongPaste: ((String) -> Void)?  // text ≥ 500 chars → chip
+    var onLongPaste: ((String) -> Void)?
+    var onSlashQuery: ((String?) -> Void)?  // nil = ẩn menu, String = query sau "/"
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -135,6 +136,13 @@ struct ChatInputView: NSViewRepresentable {
             parent.text = tv.string
             updatePlaceholder(tv)
             updateHeight(tv)
+            // Slash command detection
+            let str = tv.string
+            if str.hasPrefix("/") {
+                parent.onSlashQuery?(String(str.dropFirst()))
+            } else {
+                parent.onSlashQuery?(nil)
+            }
         }
 
         // Enter → send; Shift+Enter → newline; Cmd+Enter → send.
@@ -152,6 +160,7 @@ struct ChatInputView: NSViewRepresentable {
                 parent.onSend()
                 return true
             }
+            // ↑↓ while slash menu is open → let ChatView handle via onSlashQuery
             return false
         }
 

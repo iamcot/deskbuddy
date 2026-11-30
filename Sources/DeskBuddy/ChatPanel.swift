@@ -17,6 +17,8 @@ final class ChatPanel: NSPanel {
     private let onSend: (String, [String]) -> Void
     private let onClose: () -> Void
     private let onSelectModel: (String) -> Void
+    private let onStartRecording: (() -> Void)?
+    private let onStopRecording: (() -> Void)?
 
     private var hosting: NSHostingView<AnyView>!
     private var isExpanded = false
@@ -26,11 +28,15 @@ final class ChatPanel: NSPanel {
     init(model: AppModel,
          onSend: @escaping (String, [String]) -> Void,
          onClose: @escaping () -> Void,
-         onSelectModel: @escaping (String) -> Void = { _ in }) {
+         onSelectModel: @escaping (String) -> Void = { _ in },
+         onStartRecording: (() -> Void)? = nil,
+         onStopRecording: (() -> Void)? = nil) {
         self.model = model
         self.onSend = onSend
         self.onClose = onClose
         self.onSelectModel = onSelectModel
+        self.onStartRecording = onStartRecording
+        self.onStopRecording = onStopRecording
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: baseWidth, height: height),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -74,7 +80,9 @@ final class ChatPanel: NSPanel {
                 onClose: onClose,
                 onToggleExpand: { [weak self] in self?.toggleExpand() },
                 onSelectModel: onSelectModel,
-                isExpanded: isExpanded
+                isExpanded: isExpanded,
+                onStartRecording: onStartRecording,
+                onStopRecording: onStopRecording
             )
             .background(
                 RoundedRectangle(cornerRadius: 14)

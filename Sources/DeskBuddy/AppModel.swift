@@ -39,6 +39,8 @@ final class AppModel: ObservableObject {
     let accessories: AccessoryManager
     /// true khi đang ghi phụ đề cuộc họp.
     @Published var isRecording: Bool = false
+    /// State meeting bar: nil = ẩn
+    @Published var meetingBar: MeetingBarState? = nil
 
     init() {
         accessories = AccessoryManager()

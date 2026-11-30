@@ -39,6 +39,11 @@ final class MeetingMonitor {
         activeMeetingId = nil
     }
 
+    func forceStartDebug() {
+        guard activeMeetingId == nil else { forceStop(); return }
+        startRecording(title: "Debug Test Meeting")
+    }
+
     // MARK: - Poll
 
     private func poll() {

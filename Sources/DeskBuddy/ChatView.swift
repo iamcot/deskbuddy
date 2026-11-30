@@ -13,11 +13,15 @@ struct ChatView: View {
     var onToggleExpand: () -> Void = {}
     var onSelectModel: (String) -> Void = { _ in }
     var isExpanded: Bool = false
+    var onStartRecording: (() -> Void)? = nil
+    var onStopRecording: (() -> Void)? = nil
 
     @State private var input = ""
     @State private var showSessions = false
     @State private var inputFocused = false
     @State private var isNearBottom = true
+    @State private var slashQuery: String? = nil
+    @State private var slashSelectedIndex: Int = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,7 +49,17 @@ struct ChatView: View {
             }
 
             Rectangle().fill(ChatTheme.divider).frame(height: 1)
-            inputBar
+            ZStack(alignment: .bottom) {
+                inputBar
+                if let query = slashQuery {
+                    SlashMenuView(query: query, selectedIndex: $slashSelectedIndex) { cmd in
+                        executeSlashCommand(cmd)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
             statusBar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -331,6 +345,11 @@ struct ChatView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let barState = model.meetingBar {
+                MeetingBarView(state: barState, model: model,
+                               onStart: onStartRecording, onStop: onStopRecording,
+                               onSendPrompt: { onSend($0, []) })
+            }
             HStack(spacing: 8) {
                 Button(action: pickFiles) {
                     Image(systemName: "plus.circle")
@@ -347,6 +366,11 @@ struct ChatView: View {
                     onSend: sendNow,
                     onLongPaste: { text in
                         model.pendingTexts.append(text)
+                    },
+                    onSlashQuery: { query in
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            slashQuery = query
+                        }
                     }
                 )
                 .fixedSize(horizontal: false, vertical: true)
@@ -494,10 +518,20 @@ struct ChatView: View {
     }
 
     private func sendNow() {
+        // Nếu đang có slash menu và user nhấn Enter → execute command thay vì send
+        if slashQuery != nil {
+            let visible = allSlashCommands.filter {
+                let q = slashQuery ?? ""
+                return q.isEmpty || $0.id.hasPrefix(q.lowercased())
+            }
+            if slashSelectedIndex < visible.count {
+                executeSlashCommand(visible[slashSelectedIndex])
+                return
+            }
+        }
         let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty || !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty || !model.pendingFiles.isEmpty else { return }
         var parts = model.pendingTexts
-        // File paths — brain tự Read
         if !model.pendingFiles.isEmpty {
             let fileLine = model.pendingFiles.map { "File: \($0)" }.joined(separator: "\n")
             parts.append(fileLine)
@@ -509,6 +543,41 @@ struct ChatView: View {
         model.pendingImages = []
         model.pendingTexts = []
         model.pendingFiles = []
+    }
+
+    private func executeSlashCommand(_ cmd: SlashCommand) {
+        slashQuery = nil
+        input = ""
+        switch cmd.id {
+        case "rec":
+            onStartRecording?()
+        case "stop":
+            onStopRecording?()
+        case "catchup":
+            if let bar = model.meetingBar, case .recording(_, let mid, _) = bar {
+                onSend("[catchup] Tóm tắt nhanh 10 phút gần nhất cuộc họp #\(mid).", [])
+            } else {
+                onSend("[catchup] Tóm tắt nhanh 10 phút gần nhất cuộc họp đang ghi.", [])
+            }
+        case "summary":
+            if let bar = model.meetingBar {
+                let mid: Int64
+                switch bar {
+                case .recording(_, let m, _): mid = m
+                case .ended(_, let m, _): mid = m
+                default: onSend("[summary] Không có cuộc họp nào đang ghi hoặc vừa xong.", []); return
+                }
+                onSend("[meeting-summary] Tóm tắt cuộc họp #\(mid). Dùng get_transcript rồi save_meeting_summary.", [])
+            } else {
+                onSend("[summary] Dùng list_meetings để tìm cuộc họp gần nhất và tóm tắt.", [])
+            }
+        case "meetings":
+            onSend("[meetings] Dùng list_meetings để liệt kê các cuộc họp gần đây.", [])
+        case "actions":
+            onSend("[actions] Dùng get_meeting_actions(mine_only: true) để lấy action items của tôi.", [])
+        default:
+            break
+        }
     }
 
     // MARK: - Status bar (đáy) — khớp mockup: ● state · N repos · $cost

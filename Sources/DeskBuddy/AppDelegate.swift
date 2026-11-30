@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// ⌥Space — toggle chat panel from any app.
     private var toggleHotkey: GlobalHotkey!
+    private var recordHotkey: GlobalHotkey!
+    private var catchupHotkey: GlobalHotkey!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Permission watcher → cung cấp tập "chờ duyệt" cho monitor
@@ -54,7 +56,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.excludedSessionId = brain.brainSessionId
 
         // Cửa sổ nhân vật
-        panel = MascotPanel(model: model) { [weak self] in self?.toggleDetail() }
+        panel = MascotPanel(model: model) { [weak self] in
+            guard let self else { return }
+            // Tap pet khi đang ghi → dừng recording thay vì mở chat
+            if self.model.isRecording {
+                self.meetingMonitor.forceStop()
+            } else {
+                self.toggleDetail()
+            }
+        }
         panel.show()
 
         // Menu bar
@@ -80,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         meetingMonitor.showPrompt = { [weak self] title, start, skip in
             guard let self else { return }
+            self.model.meetingBar = .prompting(title: title)
             self.model.showBubble(
                 "Ghi phụ đề \"\(title)\" không?",
                 actions: [
@@ -89,25 +100,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }),
                     BubbleAction(label: "Bỏ qua", action: .custom {
                         self.model.dismissBubble()
+                        self.model.meetingBar = nil
                         skip()
                     }),
                 ],
                 sticky: true
             )
         }
-        meetingMonitor.onRecordingStarted = { [weak self] _, _ in
+        meetingMonitor.onRecordingStarted = { [weak self] meetingId, title in
             self?.model.isRecording = true
+            self?.model.meetingBar = .recording(title: title, meetingId: meetingId, startedAt: Date())
             self?.model.accessories.functionalOverrides["head"] = "headphones"
         }
         meetingMonitor.onRecordingEnded = { [weak self] meetingId in
-            self?.model.isRecording = false
-            self?.model.accessories.functionalOverrides.removeValue(forKey: "head")
-            // Phase D: gửi prompt tóm tắt cho brain
-            self?.brain.send(
+            guard let self else { return }
+            self.model.isRecording = false
+            self.model.accessories.functionalOverrides.removeValue(forKey: "head")
+            // Update bar to ended state
+            if case .recording(let title, _, let startedAt) = self.model.meetingBar {
+                let duration = Int(Date().timeIntervalSince(startedAt) / 60)
+                self.model.meetingBar = .ended(title: title, meetingId: meetingId, duration: duration)
+                // Auto-clear bar after 2h
+                DispatchQueue.main.asyncAfter(deadline: .now() + 7200) {
+                    if case .ended(_, let mid, _) = self.model.meetingBar, mid == meetingId {
+                        self.model.meetingBar = nil
+                    }
+                }
+            }
+            // Phase D
+            self.brain.send(
                 "[meeting-summary] Cuộc họp #\(meetingId) vừa kết thúc. Dùng get_transcript(meeting_id:\(meetingId)) để đọc transcript rồi tóm tắt và lưu bằng save_meeting_summary(). Chỉ ghi những gì có trong transcript, đánh dấu (unclear) chỗ không rõ.",
                 imagePaths: []
             )
-            self?.behaviorEngine.triggerFetch()
+            self.behaviorEngine.triggerFetch()
         }
         meetingMonitor.start()
 
@@ -117,6 +142,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.toggleDetail()
         }
         toggleHotkey.register()
+
+        // ⌘⇧R: toggle recording
+        recordHotkey = GlobalHotkey(keyCode: 15, modifiers: [.command, .shift], id: 2) { [weak self] in
+            guard let self else { return }
+            if self.model.isRecording { self.meetingMonitor.forceStop() }
+            else { self.meetingMonitor.forceStartDebug() }
+        }
+        recordHotkey.register()
+
+        // ⌘⇧K: catch me up
+        catchupHotkey = GlobalHotkey(keyCode: 40, modifiers: [.command, .shift], id: 3) { [weak self] in
+            guard let self else { return }
+            let mid: Int64?
+            if case .recording(_, let m, _) = self.model.meetingBar { mid = m } else { mid = nil }
+            let prompt = "[catchup] Tóm tắt nhanh 10 phút gần nhất\(mid.map { " cuộc họp #\($0)" } ?? "")."
+            self.brain.send(prompt, imagePaths: [])
+        }
+        catchupHotkey.register()
 
         // Prime token cache
         tokenReporter.onUpdate = { [weak self] in self?.rebuildMenu() }
@@ -135,6 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.accessories.stop()
         meetingMonitor.stop()
         toggleHotkey.unregister()
+        recordHotkey.unregister()
+        catchupHotkey.unregister()
     }
 
     // MARK: - Cập nhật trạng thái
@@ -205,7 +250,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model: model,
             onSend: { [weak self] text, images in self?.brain.send(text, imagePaths: images) },
             onClose: { [weak self] in self?.chatPanel?.orderOut(nil) },
-            onSelectModel: { [weak self] alias in self?.applyModel(alias) }
+            onSelectModel: { [weak self] alias in self?.applyModel(alias) },
+            onStartRecording: { [weak self] in self?.meetingMonitor.forceStartDebug() },
+            onStopRecording: { [weak self] in self?.meetingMonitor.forceStop() }
         )
         chatPanel = cp
         cp.show(near: panel.frame)
@@ -387,6 +434,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let morningBriefMI = NSMenuItem(title: "Test morning brief", action: #selector(debugTestMorningBrief), keyEquivalent: "")
         morningBriefMI.target = self
         debugMenu.addItem(morningBriefMI)
+
+        let recMI = NSMenuItem(title: "Test recording (toggle)", action: #selector(debugTestRecording), keyEquivalent: "")
+        recMI.target = self
+        debugMenu.addItem(recMI)
 
         let galleryMI = NSMenuItem(title: "Sprite Gallery", action: #selector(debugOpenGallery), keyEquivalent: "")
         galleryMI.target = self
@@ -653,6 +704,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func debugTestMorningBrief() {
         reminderScheduler.forceMorningBrief()
+    }
+
+    @objc private func debugTestRecording() {
+        if model.isRecording { meetingMonitor.forceStop() }
+        else { meetingMonitor.forceStartDebug() }
     }
 
     @objc private func debugSetAccessory(_ sender: NSMenuItem) {
