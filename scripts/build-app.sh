@@ -46,6 +46,16 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key>  <string>14.0</string>
   <key>LSUIElement</key>            <true/>
   <key>NSHighResolutionCapable</key> <true/>
+  <key>NSAccessibilityUsageDescription</key> <string>Cotlet dùng Accessibility để đọc phụ đề Teams và trạng thái các phiên Claude.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLSchemes</key>
+      <array><string>deskbuddy</string></array>
+      <key>CFBundleURLName</key>
+      <string>vn.deskbuddy</string>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST

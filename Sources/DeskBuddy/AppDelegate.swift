@@ -166,6 +166,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tokenReporter.fetchIfNeeded(days: 1)
         tokenReporter.fetchIfNeeded(days: 7)
         tokenReporter.fetchIfNeeded(days: 30)
+
+        // Distributed notification: MCP yêu cầu đọc Teams chat (cần AX permission từ app)
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("vn.deskbuddy.readTeamsChat"),
+            object: nil, queue: .main
+        ) { [weak self] notif in
+            let date = notif.userInfo?["date"] as? String ?? "today"
+            let outputPath = (notif.userInfo?["output"] as? String)
+                ?? FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".deskbuddy/teams-chat-cache.json").path
+            self?.handleReadTeamsChatRequest(date: date, outputPath: outputPath)
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard url.scheme == "deskbuddy", url.host == "read-teams-chat" else { continue }
+            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let date = comps?.queryItems?.first(where: { $0.name == "date" })?.value ?? "today"
+            let output = comps?.queryItems?.first(where: { $0.name == "output" })?.value
+                ?? FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".deskbuddy/teams-chat-cache.json").path
+            handleReadTeamsChatRequest(date: date, outputPath: output)
+        }
+    }
+
+    private func handleReadTeamsChatRequest(date: String, outputPath: String) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let result = try teamsReadChatAX(date: date)
+                let data = try JSONSerialization.data(withJSONObject: result,
+                                                     options: .prettyPrinted)
+                try? data.write(to: URL(fileURLWithPath: outputPath))
+            } catch {
+                let err = ["error": error.localizedDescription]
+                if let data = try? JSONSerialization.data(withJSONObject: err) {
+                    try? data.write(to: URL(fileURLWithPath: outputPath))
+                }
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

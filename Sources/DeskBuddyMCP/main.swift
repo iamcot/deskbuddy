@@ -360,8 +360,7 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         return try teamsListCalendar(date: args["date"]?.stringValue)
 
     case "read_teams_chat":
-        return try teamsReadChat(date: args["date"]?.stringValue,
-                                 limit: { if case .int(let i) = args["limit"] { return i }; return nil }())
+        return try teamsReadChatViaApp(date: args["date"]?.stringValue)
 
     case "list_meetings":
         return try listMeetings(since: args["since"]?.stringValue,
@@ -440,11 +439,51 @@ func parseRule(_ obj: JSONObject?) -> ReminderRule? {
     return ReminderRule(offsets: offsets, template: template, needsBrain: needsBrain)
 }
 
-// MARK: - Teams AX Reader
+// read_teams_chat: gửi URL scheme cho DeskBuddy app (có AX permission) xử lý
+func teamsReadChatViaApp(date: String?) throws -> JSONValue {
+    let d = (date ?? "today").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "today"
+    let cacheURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".deskbuddy/teams-chat-cache.json")
+    let outputEncoded = cacheURL.path.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+
+    try? FileManager.default.removeItem(at: cacheURL)
+
+    let urlStr = "deskbuddy://read-teams-chat?date=\(d)&output=\(outputEncoded)"
+    guard let url = URL(string: urlStr) else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])
+    }
+    NSWorkspace.shared.open(url)
+
+    for _ in 0..<80 {
+        Thread.sleep(forTimeInterval: 0.1)
+        guard FileManager.default.fileExists(atPath: cacheURL.path),
+              let data = try? Data(contentsOf: cacheURL), !data.isEmpty,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { continue }
+
+        if let err = json["error"] as? String {
+            throw NSError(domain: "", code: -32603,
+                          userInfo: [NSLocalizedDescriptionKey: err])
+        }
+        var result: JSONObject = [:]
+        if let chat = json["chat"] as? String { result["chat"] = .string(chat) }
+        if let count = json["message_count"] as? Int { result["message_count"] = .int(count) }
+        if let msgs = json["messages"] as? [[String: String]] {
+            result["messages"] = .array(msgs.map { .object($0.mapValues { .string($0) }) })
+        }
+        return .object(result)
+    }
+    throw NSError(domain: "", code: -32603,
+                  userInfo: [NSLocalizedDescriptionKey: "Timeout — DeskBuddy app không phản hồi"])
+}
+
+// MARK: - Teams AX Reader (legacy CLI mode)
 
 func teamsAppElement() throws -> AXUIElement {
-    guard let app = NSWorkspace.shared.runningApplications
-            .first(where: { $0.bundleIdentifier == "com.microsoft.teams2" }) else {
+    let apps = NSWorkspace.shared.runningApplications
+    guard let app = apps.first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
+                 ?? apps.first(where: { $0.localizedName?.lowercased().contains("teams") == true })
+    else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Microsoft Teams is not running"])
     }
@@ -461,15 +500,36 @@ func teamsWindow0() throws -> AXUIElement {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
     }
+    // Debug: print all window titles
+    for (i, w) in wins.enumerated() {
+        var t: CFTypeRef?
+        let title = AXUIElementCopyAttributeValue(w, kAXTitleAttribute as CFString, &t) == .success ? (t as? String ?? "?") : "?"
+        fputs("[teamsWindow0] [\(i)] title=\(title)\n", stderr)
+    }
+    // Find main window (has AXGroup children, not just buttons)
+    for win in wins {
+        var cRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(win, kAXChildrenAttribute as CFString, &cRef) == .success,
+           let children = cRef as? [AXUIElement], children.count > 1 {
+            return win
+        }
+    }
     return wins[0]
 }
 
 func axNav(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
     var cur = el
-    for idx in path {
+    for (step, idx) in path.enumerated() {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
-              let children = ref as? [AXUIElement], idx < children.count else { return nil }
+              let children = ref as? [AXUIElement] else {
+            fputs("[axNav] step \(step) idx=\(idx): cannot get children\n", stderr)
+            return nil
+        }
+        guard idx < children.count else {
+            fputs("[axNav] step \(step) idx=\(idx): out of bounds (count=\(children.count))\n", stderr)
+            return nil
+        }
         cur = children[idx]
     }
     return cur
@@ -492,11 +552,11 @@ func axChildren(_ el: AXUIElement) -> [AXUIElement] {
 // Chat list: AXWindow[0] → [0,1,0,0] → ScrollArea → WebArea → [0,0,0,3,0,0,3] → AXOutline[2]
 func teamsListChats(filter: String?, limit: Int?) throws -> JSONValue {
     let win = try teamsWindow0()
-    // navigate to WebArea
-    guard let webArea = axNav(win, [0,1,0,0]).flatMap({ axChildRole($0, "AXScrollArea") })
-                            .flatMap({ axChildRole($0, "AXWebArea") }),
-          let outline = axNav(webArea, [0,0,0,3,0,0,3]).flatMap({ axChildRole($0, "AXOutline") })
-    else {
+    guard let webArea = axNav(win, [0,1,0,0,0,0]) else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
+    }
+    guard let outline = axNav(webArea, [0,0,0,3,0,0,3]).flatMap({ axChildRole($0, "AXOutline") }) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams chat list not found — is Teams open?"])
     }
@@ -576,10 +636,7 @@ func teamsListChats(filter: String?, limit: Int?) throws -> JSONValue {
 // Calendar: AXWindow[0] → [0,1,0,0] → ScrollArea → WebArea → [0,0,0,5,0,1,0] → WebArea → deep path → AXButton
 func teamsListCalendar(date: String?) throws -> JSONValue {
     let win = try teamsWindow0()
-    guard let outerWebArea = axNav(win, [0,1,0,0])
-                .flatMap({ axChildRole($0, "AXScrollArea") })
-                .flatMap({ axChildRole($0, "AXWebArea") })
-    else {
+    guard let outerWebArea = axNav(win, [0,1,0,0,0,0]) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
     }
@@ -686,10 +743,8 @@ extension Optional where Wrapped == AXUIElement {
 // Mỗi message: AXGroup [AXApplicationGroup] với desc = "Sender text Date Time."
 func teamsReadChat(date: String?, limit: Int?) throws -> JSONValue {
     let win = try teamsWindow0()
-    guard let webArea = axNav(win, [0,1,0,0])
-            .flatMap({ axChildRole($0, "AXScrollArea") })
-            .flatMap({ axChildRole($0, "AXWebArea") })
-    else {
+    // Path from dump: AXWindow[0] → [0,1,0,0] → AXScrollArea[0] → AXWebArea[0]
+    guard let webArea = axNav(win, [0,1,0,0,0,0]) else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
     }
@@ -1394,28 +1449,53 @@ func axDump(_ opts: AXDumpOptions) {
 }
 
 func runCLI(_ args: [String]) {
-    // Parse: ax-dump --bundle <id> [--depth N] [--out path] [--find text]
-    guard args.count >= 2, args[1] == "ax-dump" else {
-        fputs("Usage: deskbuddy-mcp ax-dump --bundle <bundleId> [--depth 60] [--out ~/Desktop/out.txt] [--find \"text\"]\n", stderr)
+    guard args.count >= 2 else {
+        fputs("Usage: deskbuddy-mcp <command> [options]\n  ax-dump --bundle <id> [--depth N] [--out path] [--find text]\n  read-chat [--date today]\n", stderr)
         exit(1)
     }
-    var bundleId = "com.microsoft.teams2"
-    var depth = 60
-    var outPath: String? = nil
-    var findText: String? = nil
-    var i = 2
-    while i < args.count {
-        switch args[i] {
-        case "--bundle": i += 1; if i < args.count { bundleId = args[i] }
-        case "--depth":  i += 1; if i < args.count { depth = Int(args[i]) ?? 60 }
-        case "--out":    i += 1; if i < args.count { outPath = (args[i] as NSString).expandingTildeInPath }
-        case "--find":   i += 1; if i < args.count { findText = args[i] }
-        default: break
+    switch args[1] {
+    case "ax-dump":
+        var bundleId = "com.microsoft.teams2"
+        var depth = 60
+        var outPath: String? = nil
+        var findText: String? = nil
+        var i = 2
+        while i < args.count {
+            switch args[i] {
+            case "--bundle": i += 1; if i < args.count { bundleId = args[i] }
+            case "--depth":  i += 1; if i < args.count { depth = Int(args[i]) ?? 60 }
+            case "--out":    i += 1; if i < args.count { outPath = (args[i] as NSString).expandingTildeInPath }
+            case "--find":   i += 1; if i < args.count { findText = args[i] }
+            default: break
+            }
+            i += 1
         }
-        i += 1
+        axDump(AXDumpOptions(bundleId: bundleId, depth: depth, outPath: outPath, findText: findText))
+        exit(0)
+
+    case "read-chat":
+        var date: String? = "today"
+        var i = 2
+        while i < args.count {
+            if args[i] == "--date", i + 1 < args.count { i += 1; date = args[i] }
+            i += 1
+        }
+        do {
+            let result = try teamsReadChat(date: date, limit: nil)
+            let enc = JSONEncoder(); enc.outputFormatting = .prettyPrinted
+            if let data = try? enc.encode(result), let str = String(data: data, encoding: .utf8) {
+                print(str)
+            }
+        } catch {
+            fputs("Error: \(error.localizedDescription)\n", stderr)
+            exit(1)
+        }
+        exit(0)
+
+    default:
+        fputs("Unknown command: \(args[1])\n", stderr)
+        exit(1)
     }
-    axDump(AXDumpOptions(bundleId: bundleId, depth: depth, outPath: outPath, findText: findText))
-    exit(0)
 }
 
 // MARK: - Main: CLI or MCP server
