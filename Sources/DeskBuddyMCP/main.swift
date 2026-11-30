@@ -615,25 +615,30 @@ func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue 
     }
 
     // Set timeout 15s
-    var tv = timeval(tv_sec: 15, tv_usec: 0)
+    var tv = timeval(tv_sec: 30, tv_usec: 0)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
     // Send request
     reqStr.withCString { _ = write(fd, $0, strlen($0)) }
 
-    // Read response
+    // Read response — loop until newline or EOF
     var buf = Data()
-    var tmp = [UInt8](repeating: 0, count: 4096)
-    while !buf.contains(UInt8(ascii: "\n")) {
+    var tmp = [UInt8](repeating: 0, count: 8192)
+    while true {
         let n = read(fd, &tmp, tmp.count)
-        guard n > 0 else { break }
+        if n <= 0 { break }
         buf.append(contentsOf: tmp[..<n])
+        if buf.contains(UInt8(ascii: "\n")) { break }
     }
 
-    guard let line = buf.split(separator: UInt8(ascii: "\n"), maxSplits: 1).first,
-          let json = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any]
-    else {
-        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Invalid response from app"])
+    // Debug: include raw bytes in error if parse fails
+    guard !buf.isEmpty else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Empty response from app (timeout or app didn't respond)"])
+    }
+    let lineData = buf.split(separator: UInt8(ascii: "\n"), maxSplits: 1).first.map { Data($0) } ?? buf
+    guard let json = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] else {
+        let preview = String(data: lineData.prefix(200), encoding: .utf8) ?? "<binary>"
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Invalid JSON from app: \(preview)"])
     }
 
     if let err = json["error"] as? String {
