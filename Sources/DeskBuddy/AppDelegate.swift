@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let monitor = StatusMonitor()
     private let permissions = PermissionWatcher()
     private let brain = BrainSession()
+    private let tokenReporter = TokenReporter.shared
 
     private var panel: MascotPanel!
     private var statusItem: NSStatusItem!
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var lastMood: MascotMood = .noSession
     private var previousSessionStates: [String: SessionState] = [:]
+    private var meetingMonitor: MeetingMonitor!
 
     /// ⌥Space — toggle chat panel from any app.
     private var toggleHotkey: GlobalHotkey!
@@ -68,12 +70,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         behaviorEngine.mascotPanel = panel
         behaviorEngine.start()
 
+        // Accessory manager
+        model.accessories.start()
+
+        // Meeting monitor — phát hiện Teams + ghi phụ đề
+        meetingMonitor = MeetingMonitor()
+        meetingMonitor.showBubble = { [weak self] text in
+            self?.model.showBubble(text)
+        }
+        meetingMonitor.showPrompt = { [weak self] title, start, skip in
+            guard let self else { return }
+            self.model.showBubble(
+                "Ghi phụ đề \"\(title)\" không?",
+                actions: [
+                    BubbleAction(label: "Ghi", action: .custom {
+                        self.model.dismissBubble()
+                        start()
+                    }),
+                    BubbleAction(label: "Bỏ qua", action: .custom {
+                        self.model.dismissBubble()
+                        skip()
+                    }),
+                ],
+                sticky: true
+            )
+        }
+        meetingMonitor.onRecordingStarted = { [weak self] _, _ in
+            self?.model.isRecording = true
+            self?.model.accessories.functionalOverrides["head"] = "headphones"
+        }
+        meetingMonitor.onRecordingEnded = { [weak self] _ in
+            self?.model.isRecording = false
+            self?.model.accessories.functionalOverrides.removeValue(forKey: "head")
+        }
+        meetingMonitor.start()
+
         // Global hotkeys (work from any app).
         // ⌥Space: toggle chat panel.
         toggleHotkey = GlobalHotkey(keyCode: 49, modifiers: .option, id: 1) { [weak self] in
             self?.toggleDetail()
         }
         toggleHotkey.register()
+
+        // Prime token cache
+        tokenReporter.onUpdate = { [weak self] in self?.rebuildMenu() }
+        tokenReporter.fetchIfNeeded(days: 1)
+        tokenReporter.fetchIfNeeded(days: 7)
+        tokenReporter.fetchIfNeeded(days: 30)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -83,6 +126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         brain.stop()
         reminderScheduler.stop()
         behaviorEngine.stop()
+        model.accessories.stop()
+        meetingMonitor.stop()
         toggleHotkey.unregister()
     }
 
@@ -135,12 +180,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if waitingCount > 1 {
                 model.showBubble("\(waitingCount) sessions waiting for you")
             } else if let s = newlyWaiting.first {
-                // Khác chữ theo lý do chờ (cùng mood attention).
                 let reason = s.waitingMessage ?? "is waiting for you"
                 model.showBubble("\(s.name) \(reason)")
             }
         } else if !newlyDone.isEmpty, let s = newlyDone.first {
             model.showBubble("\(s.name) is done 🎉")
+            behaviorEngine.triggerFetch()
         }
     }
 
@@ -159,6 +204,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         chatPanel = cp
         cp.show(near: panel.frame)
         model.dismissBubble()
+        // User mở chat → đã thấy kết quả task, bỏ papers
+        behaviorEngine.clearPapers()
         // Lần mở chat đầu tiên trong ngày → morning brief
         reminderScheduler.triggerFirstInteractionIfNeeded()
     }
@@ -180,20 +227,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .attention: color = .systemYellow
         case .error:     color = .systemRed
         }
-        button.image = Self.dot(color)
+        button.image = Self.menuBarIcon(mood: mood, dotColor: color, skin: model.skin)
         button.image?.isTemplate = false
         rebuildMenu()
     }
 
-    private static func dot(_ color: NSColor) -> NSImage {
-        let size = CGSize(width: 12, height: 12)
+    private static func menuBarIcon(mood: MascotMood, dotColor: NSColor, skin: MascotSkin) -> NSImage {
+        let size = CGSize(width: 22, height: 18)
         let img = NSImage(size: size)
         img.lockFocus()
-        color.setFill()
-        NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: 10, height: 10)).fill()
+
+        // Con cua frame idle, grayscale
+        if let sprite = MascotSprites.frame(.idle, 0, skin: skin) {
+            let spriteRect = NSRect(x: 0, y: 1, width: 16, height: 16)
+            sprite.draw(in: spriteRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            // Overlay grayscale bằng cách vẽ lại với blend
+            NSColor.black.withAlphaComponent(0.0).setFill()
+        }
+
+        // Dot màu status ở góc phải dưới
+        dotColor.setFill()
+        NSBezierPath(ovalIn: NSRect(x: 15, y: 0, width: 7, height: 7)).fill()
+
         img.unlockFocus()
         return img
     }
+
 
     private func rebuildMenu() {
         let menu = NSMenu()
@@ -202,6 +261,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let header = NSMenuItem(title: "\(Branding.displayName) — \(count) session(s)", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
+
+        // ── Sessions inline ──────────────────────────────��───────────
+        let sessions = model.sessions
+        // Dùng oldest từ cả sessions + brain start time để cover brain
+        let brainStart = brain.brainSessionId != nil
+            ? (UserDefaults.standard.double(forKey: "deskbuddy.brain.startedAt") > 0
+                ? UserDefaults.standard.double(forKey: "deskbuddy.brain.startedAt")
+                : Date().timeIntervalSince1970 - 86400)  // fallback: hôm nay
+            : nil
+        let allStarts = sessions.map({ $0.startedAt }) + [brainStart].compactMap { $0 }
+        if let oldest = allStarts.min() {
+            tokenReporter.fetchSessionBreakdownIfNeeded(since: Date(timeIntervalSince1970: oldest))
+        }
+        let breakdown = tokenReporter.sessionBreakdown()
+
+        // Brain session item (nếu có)
+        if let brainId = brain.brainSessionId {
+            let brainCost = breakdown[String(brainId.prefix(8))]
+            menu.addItem(makeBrainSessionItem(cost: brainCost))
+        }
+
+        for session in sessions {
+            menu.addItem(makeSessionItem(session, cost: breakdown[session.sessionKey]))
+        }
+
+        // ── Token usage inline: Today / Week / Month ─────────────────
+        for (label, days) in [("Today", 1), ("Week", 7), ("Month", 30)] {
+            tokenReporter.fetchIfNeeded(days: days)
+            let rows = tokenReporter.usage(for: days)
+            guard !rows.isEmpty else { continue }
+
+            let hdr = NSMenuItem(title: label, action: nil, keyEquivalent: "")
+            hdr.isEnabled = false
+            hdr.attributedTitle = NSAttributedString(string: label, attributes: [
+                .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ])
+            menu.addItem(hdr)
+            for row in rows { menu.addItem(makeTokenItem(row)) }
+        }
+
         menu.addItem(.separator())
 
         let showHide = NSMenuItem(
@@ -230,10 +330,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         skinItem.submenu = skinMenu
         menu.addItem(skinItem)
 
+        // Rename pet
+        let renameItem = NSMenuItem(title: "Đổi tên (\(Branding.displayName))", action: #selector(renamePet), keyEquivalent: "")
+        renameItem.target = self
+        menu.addItem(renameItem)
+
         // Brain model submenu
         let modelItem = NSMenuItem(title: "Brain model", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for (label, alias) in [("Sonnet (cheaper)", "sonnet"), ("Opus (smartest)", "opus"), ("Fable (fastest)", "fable")] {
+        for (label, alias) in [("Haiku (fastest)", "haiku"), ("Sonnet (balanced)", "sonnet"), ("Opus (smartest)", "opus"), ("Fable (creative)", "fable")] {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
@@ -253,6 +358,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let clearChat = NSMenuItem(title: "Clear chat history", action: #selector(clearChat), keyEquivalent: "")
         clearChat.target = self
         menu.addItem(clearChat)
+
+        let debugItem = NSMenuItem(title: "DEBUG", action: nil, keyEquivalent: "")
+        let debugMenu = NSMenu()
+
+        let walkMI = NSMenuItem(title: "Test walk", action: #selector(debugTestWalk), keyEquivalent: "")
+        walkMI.target = self
+        debugMenu.addItem(walkMI)
+
+        let bubbleMI = NSMenuItem(title: "Test bubble", action: #selector(debugTestBubble), keyEquivalent: "")
+        bubbleMI.target = self
+        debugMenu.addItem(bubbleMI)
+
+        let reminderMI = NSMenuItem(title: "Test reminder (Done/Skip)", action: #selector(debugTestReminder), keyEquivalent: "")
+        reminderMI.target = self
+        debugMenu.addItem(reminderMI)
+
+        let fetchMI = NSMenuItem(title: "Test fetch + papers", action: #selector(debugTestFetch), keyEquivalent: "")
+        fetchMI.target = self
+        debugMenu.addItem(fetchMI)
+
+        let morningBriefMI = NSMenuItem(title: "Test morning brief", action: #selector(debugTestMorningBrief), keyEquivalent: "")
+        morningBriefMI.target = self
+        debugMenu.addItem(morningBriefMI)
+
+        let galleryMI = NSMenuItem(title: "Sprite Gallery", action: #selector(debugOpenGallery), keyEquivalent: "")
+        galleryMI.target = self
+        debugMenu.addItem(galleryMI)
+
+        debugMenu.addItem(.separator())
+        let clearAcc = NSMenuItem(title: "Clear accessories", action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
+        clearAcc.target = self; clearAcc.representedObject = "none"
+        debugMenu.addItem(clearAcc)
+
+        let registry = ItemRegistry.shared
+        for (name, def) in registry.defs.sorted(by: { $0.key < $1.key }) {
+            let mi = NSMenuItem(title: "  \(name) (\(def.slot))",
+                                action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = name
+            mi.state = (model.accessories.functionalOverrides[def.slot] == name) ? .on : .off
+            debugMenu.addItem(mi)
+        }
+        debugItem.submenu = debugMenu
+        menu.addItem(debugItem)
 
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q")
@@ -285,6 +434,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let skin = MascotSkin(rawValue: raw) else { return }
         MascotSkin.current = skin
         model.skin = skin
+        rebuildMenu()
+    }
+
+    @objc private func renamePet() {
+        let alert = NSAlert()
+        alert.messageText = "Đặt tên cho pet"
+        alert.informativeText = "Nhập tên mới (để trống để về mặc định \"\(Branding.defaultDisplayName)\"):"
+        alert.addButton(withTitle: "Lưu")
+        alert.addButton(withTitle: "Huỷ")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = Branding.displayName
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Branding.setDisplayName(field.stringValue)
         rebuildMenu()
     }
 
@@ -361,5 +525,142 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func quit() {
         NSApplication.shared.terminate(nil)
+    }
+
+    private func makeSessionItem(_ session: SessionInfo, cost: TokenTotal?) -> NSMenuItem {
+        let item = NSMenuItem()
+
+        let dotColor: NSColor
+        switch session.state {
+        case .working:          dotColor = .systemOrange
+        case .waitingForUser:   dotColor = .systemYellow
+        case .stale:            dotColor = .systemRed
+        case .idle:             dotColor = .systemGreen
+        }
+
+        let dot = NSTextField(labelWithString: "●")
+        dot.font = NSFont.menuFont(ofSize: 0); dot.textColor = dotColor; dot.sizeToFit()
+
+        let nameLabel = NSTextField(labelWithString: session.name)
+        nameLabel.font = NSFont.menuFont(ofSize: 0); nameLabel.textColor = .labelColor; nameLabel.sizeToFit()
+
+        let costStr = cost.map { String(format: "  $%.2f", $0.cost) } ?? ""
+        let costLabel = NSTextField(labelWithString: costStr)
+        costLabel.font = NSFont.menuFont(ofSize: NSFont.smallSystemFontSize)
+        costLabel.textColor = .secondaryLabelColor; costLabel.sizeToFit()
+
+        let cwdLabel = NSTextField(labelWithString: session.displayCwd)
+        cwdLabel.font = NSFont.menuFont(ofSize: NSFont.smallSystemFontSize)
+        cwdLabel.textColor = .secondaryLabelColor; cwdLabel.sizeToFit()
+
+        let hPad: CGFloat = 14, dotGap: CGFloat = 6, lineGap: CGFloat = 1
+        let dotX  = hPad
+        let nameX = dotX + dot.frame.width + dotGap
+        let costX = nameX + nameLabel.frame.width
+        let row1Y = cwdLabel.frame.height + lineGap + 2
+        let totalH = row1Y + nameLabel.frame.height + 4
+        let totalW = costX + costLabel.frame.width + hPad
+
+        dot.frame       = NSRect(x: dotX,  y: row1Y, width: dot.frame.width,      height: dot.frame.height)
+        nameLabel.frame = NSRect(x: nameX, y: row1Y, width: nameLabel.frame.width, height: nameLabel.frame.height)
+        costLabel.frame = NSRect(x: costX, y: row1Y, width: costLabel.frame.width, height: costLabel.frame.height)
+        cwdLabel.frame  = NSRect(x: nameX, y: 2,     width: cwdLabel.frame.width,  height: cwdLabel.frame.height)
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: totalW, height: totalH))
+        container.addSubview(dot); container.addSubview(nameLabel)
+        if !costStr.isEmpty { container.addSubview(costLabel) }
+        if !session.displayCwd.isEmpty { container.addSubview(cwdLabel) }
+        item.view = container
+        return item
+    }
+
+    private func makeTokenItem(_ row: TokenModelUsage) -> NSMenuItem {
+        let item = NSMenuItem()
+        let name  = row.displayModel.padding(toLength: 22, withPad: " ", startingAt: 0)
+        let hit   = String(format: "hit %.0f%%", row.hitPercent).padding(toLength: 8, withPad: " ", startingAt: 0)
+        let cost  = String(format: "$%.2f", row.cost).padding(toLength: 8, withPad: " ", startingAt: 0)
+        let saved = String(format: "saved $%.2f", row.saved)
+        let text  = "\(name)  \(hit)  \(cost)  \(saved)"
+
+        let label = NSTextField(labelWithString: text)
+        label.font      = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        label.textColor = .labelColor
+        label.sizeToFit()
+
+        let hPad: CGFloat = 14, vPad: CGFloat = 2
+        let container = NSView(frame: NSRect(x: 0, y: 0,
+            width: label.frame.width + hPad * 2, height: label.frame.height + vPad * 2))
+        label.frame = NSRect(x: hPad, y: vPad, width: label.frame.width, height: label.frame.height)
+        container.addSubview(label)
+        item.view = container
+        return item
+    }
+
+    private func makeBrainSessionItem(cost: TokenTotal?) -> NSMenuItem {
+        let item = NSMenuItem()
+
+        let dot = NSTextField(labelWithString: "🧠")
+        dot.font = NSFont.menuFont(ofSize: 0); dot.sizeToFit()
+
+        let nameLabel = NSTextField(labelWithString: "cotlet-brain")
+        nameLabel.font = NSFont.menuFont(ofSize: 0); nameLabel.textColor = .labelColor; nameLabel.sizeToFit()
+
+        let costStr = cost.map { String(format: "  $%.2f", $0.cost) } ?? ""
+        let costLabel = NSTextField(labelWithString: costStr)
+        costLabel.font = NSFont.menuFont(ofSize: NSFont.smallSystemFontSize)
+        costLabel.textColor = .secondaryLabelColor; costLabel.sizeToFit()
+
+        let hPad: CGFloat = 14, dotGap: CGFloat = 6
+        let dotX  = hPad
+        let nameX = dotX + dot.frame.width + dotGap
+        let costX = nameX + nameLabel.frame.width
+        let totalH = nameLabel.frame.height + 6
+        let totalW = costX + costLabel.frame.width + hPad
+
+        dot.frame       = NSRect(x: dotX,  y: 3, width: dot.frame.width,      height: dot.frame.height)
+        nameLabel.frame = NSRect(x: nameX, y: 3, width: nameLabel.frame.width, height: nameLabel.frame.height)
+        costLabel.frame = NSRect(x: costX, y: 3, width: costLabel.frame.width, height: costLabel.frame.height)
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: totalW, height: totalH))
+        container.addSubview(dot); container.addSubview(nameLabel)
+        if !costStr.isEmpty { container.addSubview(costLabel) }
+        item.view = container
+        return item
+    }
+
+    @objc private func debugTestWalk() { behaviorEngine.debugTriggerWalk() }
+    @objc private func debugOpenGallery() { GalleryWindowController.show(accessories: model.accessories) }
+
+    @objc private func debugTestBubble() {
+        model.showBubble("⏰ 2 tiếng rồi đó, đứng dậy vươn vai chút đi!")
+    }
+
+    @objc private func debugTestReminder() {
+        let fakeId = "debug-task-\(Int.random(in: 1000...9999))"
+        model.showBubble("🔔 Đi tè — now", actions: [
+            BubbleAction(label: "Done", taskId: fakeId, action: .done),
+            BubbleAction(label: "Skip", taskId: fakeId, action: .skip),
+        ], sticky: true)
+    }
+
+    @objc private func debugTestFetch() { behaviorEngine.triggerFetch() }
+
+    @objc private func debugTestMorningBrief() {
+        reminderScheduler.forceMorningBrief()
+    }
+
+    @objc private func debugSetAccessory(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        if name == "none" {
+            model.accessories.functionalOverrides = [:]
+        } else if let def = ItemRegistry.shared.defs[name] {
+            let slot = def.slot
+            if model.accessories.functionalOverrides[slot] == name {
+                model.accessories.functionalOverrides[slot] = nil
+            } else {
+                model.accessories.functionalOverrides[slot] = name
+            }
+        }
+        rebuildMenu()
     }
 }

@@ -1,4 +1,7 @@
 import Foundation
+import SQLite3
+import AppKit
+import ApplicationServices
 
 // MARK: - MCP stdio server for DeskBuddy task tools
 
@@ -249,11 +252,11 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
                 "priority": .string(t.priority.rawValue),
                 "kind": .string(t.kind.rawValue),
             ]
-            if let d = t.deadline { obj["deadline"] = .string(isoString(d)) }
+            if let d = t.deadline { obj["deadline"] = .string(isoString(d)); obj["deadline_local"] = .string(localString(d)) }
             if let n = t.note { obj["note"] = .string(n) }
             if let l = t.lastNudgedAt { obj["lastNudgedAt"] = .string(isoString(l)) }
             if let r = t.recurrence { obj["recurrence"] = .string("\(r.freq) at \(r.at)") }
-            if let f = t.nextFireAt { obj["nextFireAt"] = .string(isoString(f)) }
+            if let f = t.nextFireAt { obj["nextFireAt"] = .string(isoString(f)); obj["nextFireAt_local"] = .string(localString(f)) }
             return .object(obj)
         }
         return .array(summaries)
@@ -333,6 +336,22 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let recent = lines.suffix(limit).joined(separator: "\n")
         return .string(recent)
 
+    case "add_inbox":
+        guard let content = args["content"]?.stringValue else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "content required"])
+        }
+        let extracted = args["extracted"]?.objectValue ?? [:]
+        let id = try addInbox(content: content, extracted: extracted)
+        let topic = extracted["topic"]?.stringValue ?? "(no topic)"
+        let category = extracted["category"]?.stringValue ?? "(uncategorized)"
+        return .string("Saved to inbox: id=\(id), topic=\(topic), category=\(category)")
+
+    case "search_inbox":
+        let query = args["query"]?.stringValue ?? ""
+        let filters = args["filters"]?.objectValue
+        let results = try searchInbox(query: query, filters: filters)
+        return .array(results)
+
     default:
         throw NSError(domain: "", code: -32601, userInfo: [NSLocalizedDescriptionKey: "Unknown tool \(name)"])
     }
@@ -361,12 +380,139 @@ func isoString(_ d: Date) -> String {
     ISO8601DateFormatter().string(from: d)
 }
 
+func localString(_ d: Date) -> String {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd HH:mm"
+    f.timeZone = TimeZone.current
+    return f.string(from: d) + " \(TimeZone.current.abbreviation() ?? "local")"
+}
+
 func parseRule(_ obj: JSONObject?) -> ReminderRule? {
     guard let obj else { return nil }
     let offsets = obj["offsets"].flatMap { if case .array(let a) = $0 { return a.compactMap { $0.stringValue } }; return nil }
     let template = obj["template"]?.stringValue
     let needsBrain = { if case .bool(let b) = obj["needs_brain"] { return b }; return false }()
     return ReminderRule(offsets: offsets, template: template, needsBrain: needsBrain)
+}
+
+// MARK: - Inbox SQLite
+
+let inboxDBPath = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent(".deskbuddy/inbox.db").path
+
+func openInboxDB() throws -> OpaquePointer {
+    var db: OpaquePointer?
+    guard sqlite3_open(inboxDBPath, &db) == SQLITE_OK, let db else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Cannot open inbox.db"])
+    }
+    // Create FTS5 table if not exists
+    let sql = """
+    CREATE VIRTUAL TABLE IF NOT EXISTS inbox USING fts5(
+        id UNINDEXED,
+        date UNINDEXED,
+        category,
+        topic,
+        people,
+        tags,
+        action_items,
+        links,
+        content
+    );
+    """
+    sqlite3_exec(db, sql, nil, nil, nil)
+    return db
+}
+
+func addInbox(content: String, extracted: JSONObject) throws -> String {
+    let db = try openInboxDB()
+    defer { sqlite3_close(db) }
+
+    let id = UUID().uuidString
+    let date = extracted["date"]?.stringValue ?? isoString(Date())
+    let category = extracted["category"]?.stringValue ?? ""
+    let topic = extracted["topic"]?.stringValue ?? ""
+    let people = extracted["people"].flatMap { if case .array(let a) = $0 { return a.compactMap { $0.stringValue }.joined(separator: ", ") }; return nil } ?? ""
+    let tags = extracted["tags"].flatMap { if case .array(let a) = $0 { return a.compactMap { $0.stringValue }.joined(separator: ", ") }; return nil } ?? ""
+    let actionItems = extracted["action_items"].flatMap { if case .array(let a) = $0 { return a.compactMap { $0.stringValue }.joined(separator: "\n") }; return nil } ?? ""
+    let links = extracted["links"].flatMap { if case .array(let a) = $0 { return a.compactMap { $0.stringValue }.joined(separator: " ") }; return nil } ?? ""
+
+    let sql = "INSERT INTO inbox(id, date, category, topic, people, tags, action_items, links, content) VALUES (?,?,?,?,?,?,?,?,?)"
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "prepare failed"])
+    }
+    defer { sqlite3_finalize(stmt) }
+
+    func bind(_ idx: Int32, _ val: String) {
+        sqlite3_bind_text(stmt, idx, (val as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    }
+    bind(1, id); bind(2, date); bind(3, category); bind(4, topic)
+    bind(5, people); bind(6, tags); bind(7, actionItems); bind(8, links); bind(9, content)
+
+    guard sqlite3_step(stmt) == SQLITE_DONE else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "insert failed"])
+    }
+    return id
+}
+
+func searchInbox(query: String, filters: JSONObject?) throws -> [JSONValue] {
+    let db = try openInboxDB()
+    defer { sqlite3_close(db) }
+
+    var conditions: [String] = []
+    var bindings: [String] = []
+
+    if !query.isEmpty {
+        conditions.append("inbox MATCH ?")
+        bindings.append(query)
+    }
+
+    // Filters via rowid subquery workaround (FTS5 doesn't support WHERE on unindexed cols directly in MATCH)
+    // Use auxiliary function approach: filter post-fetch
+    let sql: String
+    if conditions.isEmpty {
+        sql = "SELECT id, date, category, topic, people, tags, action_items, links, content FROM inbox ORDER BY date DESC LIMIT 50"
+    } else {
+        sql = "SELECT id, date, category, topic, people, tags, action_items, links, content FROM inbox WHERE \(conditions.joined(separator: " AND ")) ORDER BY date DESC LIMIT 50"
+    }
+
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "prepare search failed"])
+    }
+    defer { sqlite3_finalize(stmt) }
+
+    for (i, val) in bindings.enumerated() {
+        sqlite3_bind_text(stmt, Int32(i + 1), (val as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    }
+
+    var results: [JSONValue] = []
+    while sqlite3_step(stmt) == SQLITE_ROW {
+        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        let entry: JSONObject = [
+            "id": .string(col(0)),
+            "date": .string(col(1)),
+            "category": .string(col(2)),
+            "topic": .string(col(3)),
+            "people": .string(col(4)),
+            "tags": .string(col(5)),
+            "action_items": .string(col(6)),
+            "links": .string(col(7)),
+            "content": .string(col(8)),
+        ]
+
+        // Apply post-fetch filters (unindexed cols)
+        if let f = filters {
+            if let cat = f["category"]?.stringValue, !cat.isEmpty, col(2) != cat { continue }
+            if let topic = f["topic"]?.stringValue, !topic.isEmpty, !col(3).lowercased().contains(topic.lowercased()) { continue }
+            if let people = f["people"]?.stringValue, !people.isEmpty, !col(4).contains(people) { continue }
+            if let from = f["date_from"]?.stringValue, !from.isEmpty, col(1) < from { continue }
+            if let to = f["date_to"]?.stringValue, !to.isEmpty, col(1) > to { continue }
+        }
+
+        results.append(.object(entry))
+    }
+    return results
 }
 
 func toolDefinitions() -> [JSONValue] {
@@ -401,6 +547,14 @@ func toolDefinitions() -> [JSONValue] {
             "id": ("string", "Task ID", true),
         ]),
         toolDef("read_ledger", "Read recent ledger entries (last 50 lines)", [:]),
+        toolDef("add_inbox", "Save an item to the inbox (notes, links, tasks, images, etc.) with extracted metadata", [
+            "content": ("string", "Raw text or description of the item", true),
+            "extracted": ("object", "Extracted fields: {topic, people:[], tags:[], action_items:[], links:[], date (ISO8601), category}", true),
+        ]),
+        toolDef("search_inbox", "Search inbox by keyword and optional filters", [
+            "query": ("string", "FTS5 keyword query (empty string returns all)", true),
+            "filters": ("object", "Optional: {category?, topic? (substring match), date_from? (ISO8601), date_to? (ISO8601), people?}", false),
+        ]),
     ]
 }
 
@@ -420,6 +574,170 @@ func toolDef(_ name: String, _ desc: String, _ props: [String: (String, String, 
             "required": .array(required),
         ])
     ])
+}
+
+// MARK: - AX Dump (CLI mode)
+
+struct AXDumpOptions {
+    var bundleId: String
+    var depth: Int
+    var outPath: String?
+    var findText: String?
+}
+
+func axDump(_ opts: AXDumpOptions) {
+    // Resolve running PID for the given bundle ID
+    let runningApps = NSWorkspace.shared.runningApplications
+    guard let app = runningApps.first(where: { $0.bundleIdentifier == opts.bundleId }) else {
+        fputs("Error: app '\(opts.bundleId)' is not running.\n", stderr)
+        exit(1)
+    }
+    let pid = app.processIdentifier
+    let appElement = AXUIElementCreateApplication(pid)
+
+    // Enable accessibility enhancements (best-effort)
+    AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, true as CFTypeRef)
+    AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+    AXUIElementSetMessagingTimeout(appElement, 0.5)
+    Thread.sleep(forTimeInterval: 1.0)
+
+    var lines: [String] = []
+    // For --find: store (path, matchElement, parentElement) so we can expand siblings
+    struct FoundMatch {
+        var path: [String]
+        var el: AXUIElement
+        var parent: AXUIElement?
+    }
+    var foundMatches: [FoundMatch] = []
+
+    func strAttr(_ el: AXUIElement, _ attr: String) -> String? {
+        var val: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, attr as CFString, &val) == .success,
+              let v = val else { return nil }
+        if CFGetTypeID(v) == CFStringGetTypeID() { return (v as? String) }
+        return nil
+    }
+
+    func describeEl(_ el: AXUIElement, indent: String) -> String {
+        let role   = strAttr(el, kAXRoleAttribute as String) ?? "?"
+        let sub    = strAttr(el, kAXSubroleAttribute as String).map { " [\($0)]" } ?? ""
+        let ident  = strAttr(el, "AXIdentifier").map { " id=\($0)" } ?? ""
+        let desc   = strAttr(el, kAXDescriptionAttribute as String).map { " desc=\($0)" } ?? ""
+        let title  = strAttr(el, kAXTitleAttribute as String).map { " title=\($0)" } ?? ""
+        var value  = strAttr(el, kAXValueAttribute as String) ?? ""
+        if value.count > 200 { value = String(value.prefix(200)) + "…" }
+        let valStr = value.isEmpty ? "" : " val=\(value)"
+        var frame = ""
+        var frameRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(el, "AXFrame" as CFString, &frameRef) == .success,
+           let fr = frameRef {
+            var rect = CGRect.zero
+            AXValueGetValue(fr as! AXValue, .cgRect, &rect)
+            frame = " frame=(\(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.size.width))x\(Int(rect.size.height)))"
+        }
+        return "\(indent)\(role)\(sub)\(ident)\(desc)\(title)\(valStr)\(frame)"
+    }
+
+    func dump(_ el: AXUIElement, depth: Int, pathSoFar: [String], parent: AXUIElement?) {
+        guard depth >= 0 else { return }
+        let indent = String(repeating: "  ", count: pathSoFar.count)
+        let line = describeEl(el, indent: indent)
+        lines.append(line)
+
+        // --find: check value/title/desc against search text
+        if let find = opts.findText?.lowercased() {
+            let role  = strAttr(el, kAXRoleAttribute as String) ?? "?"
+            let value = strAttr(el, kAXValueAttribute as String) ?? ""
+            let title = strAttr(el, kAXTitleAttribute as String) ?? ""
+            let desc  = strAttr(el, kAXDescriptionAttribute as String) ?? ""
+            let haystack = "\(value)\(title)\(desc)".lowercased()
+            if !find.isEmpty, haystack.contains(find) {
+                foundMatches.append(FoundMatch(path: pathSoFar + ["\(role)"], el: el, parent: parent))
+            }
+        }
+
+        // Recurse into children
+        var childrenRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as String as CFString, &childrenRef) == .success,
+              let children = childrenRef as? [AXUIElement] else { return }
+        for (i, child) in children.enumerated() {
+            let role = strAttr(el, kAXRoleAttribute as String) ?? "?"
+            dump(child, depth: depth - 1, pathSoFar: pathSoFar + ["\(role)[\(i)]"], parent: el)
+        }
+    }
+
+    dump(appElement, depth: opts.depth, pathSoFar: [], parent: nil)
+
+    if let find = opts.findText, !find.isEmpty {
+        if foundMatches.isEmpty {
+            print("No elements found matching '\(find)'")
+        } else {
+            for match in foundMatches {
+                print("--- Match ---")
+                print("  Path: \(match.path.joined(separator: " → "))")
+                // Print parent's children (siblings + match node) with 2-level expansion
+                if let parent = match.parent {
+                    print("  Parent children:")
+                    var sibRef: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(parent, kAXChildrenAttribute as String as CFString, &sibRef) == .success,
+                       let sibs = sibRef as? [AXUIElement] {
+                        for (i, sib) in sibs.enumerated() {
+                            print("    [\(i)] \(describeEl(sib, indent: "").trimmingCharacters(in: .whitespaces))")
+                            // Expand children of each sibling (1 level)
+                            var cRef: CFTypeRef?
+                            if AXUIElementCopyAttributeValue(sib, kAXChildrenAttribute as String as CFString, &cRef) == .success,
+                               let cs = cRef as? [AXUIElement] {
+                                for (j, c) in cs.enumerated() {
+                                    print("      [\(i)][\(j)] \(describeEl(c, indent: "").trimmingCharacters(in: .whitespaces))")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    print("  (no parent)")
+                }
+            }
+        }
+    } else {
+        let output = lines.joined(separator: "\n")
+        if let out = opts.outPath {
+            try? output.write(toFile: out, atomically: true, encoding: .utf8)
+            print("Wrote \(lines.count) lines to \(out)")
+        } else {
+            print(output)
+        }
+    }
+}
+
+func runCLI(_ args: [String]) {
+    // Parse: ax-dump --bundle <id> [--depth N] [--out path] [--find text]
+    guard args.count >= 2, args[1] == "ax-dump" else {
+        fputs("Usage: deskbuddy-mcp ax-dump --bundle <bundleId> [--depth 60] [--out ~/Desktop/out.txt] [--find \"text\"]\n", stderr)
+        exit(1)
+    }
+    var bundleId = "com.microsoft.teams2"
+    var depth = 60
+    var outPath: String? = nil
+    var findText: String? = nil
+    var i = 2
+    while i < args.count {
+        switch args[i] {
+        case "--bundle": i += 1; if i < args.count { bundleId = args[i] }
+        case "--depth":  i += 1; if i < args.count { depth = Int(args[i]) ?? 60 }
+        case "--out":    i += 1; if i < args.count { outPath = (args[i] as NSString).expandingTildeInPath }
+        case "--find":   i += 1; if i < args.count { findText = args[i] }
+        default: break
+        }
+        i += 1
+    }
+    axDump(AXDumpOptions(bundleId: bundleId, depth: depth, outPath: outPath, findText: findText))
+    exit(0)
+}
+
+// MARK: - Main: CLI or MCP server
+
+if CommandLine.arguments.count > 1 {
+    runCLI(CommandLine.arguments)
 }
 
 // MARK: - Main loop

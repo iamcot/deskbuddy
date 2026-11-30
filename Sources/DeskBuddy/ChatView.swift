@@ -28,6 +28,11 @@ struct ChatView: View {
                 waitingBar(banner)
             }
 
+            if !showSessions, model.bubbleSticky, !model.bubbleActions.isEmpty,
+               let bubbleText = model.bubble {
+                reminderBar(text: bubbleText, actions: model.bubbleActions)
+            }
+
             ZStack(alignment: .top) {
                 messagesList
                 if showSessions {
@@ -174,6 +179,63 @@ struct ChatView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func reminderBar(text: String, actions: [BubbleAction]) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(text)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.primary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button {
+                    model.dismissBubble()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, actions.isEmpty ? 8 : 4)
+
+            if !actions.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(actions, id: \.label) { action in
+                        Button(action.label) {
+                            switch action.action {
+                            case .done:
+                                TaskStore.shared.completeOccurrence(id: action.taskId)
+                                Ledger.shared.taskDone(id: action.taskId, title: action.label)
+                                model.dismissBubble()
+                            case .skip:
+                                TaskStore.shared.skip(id: action.taskId)
+                                Ledger.shared.taskSkipped(id: action.taskId, title: action.label)
+                                model.dismissBubble()
+                            case .custom(let fn):
+                                fn()
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(action.isDone ? .green : .secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
+
+            Rectangle().fill(ChatTheme.divider).frame(height: 1)
+        }
+        .background(Color.accentColor.opacity(0.07))
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .animation(.easeInOut(duration: 0.2), value: model.bubbleSticky)
     }
 
     private var moodColor: Color {

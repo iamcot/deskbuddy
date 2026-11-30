@@ -6,7 +6,14 @@ import Foundation
 final class BehaviorEngine {
     private weak var appModel: AppModel?
     private weak var brainSession: BrainSession?
-    weak var mascotPanel: NSPanel?
+    weak var mascotPanel: NSPanel? {
+        didSet {
+            // Lưu home position ngay khi panel được gán
+            if let p = mascotPanel, homePosition == nil {
+                homePosition = p.frame.origin
+            }
+        }
+    }
 
     // MARK: - Settings
     var workThresholdMinutes: Int = 120
@@ -27,6 +34,10 @@ final class BehaviorEngine {
     private var isWalking = false
     private var homePosition: NSPoint?
 
+    // MARK: - Papers state
+    private var papersTimer: Timer?
+    private let papersTimeout: TimeInterval = 30 * 60  // tự clear sau 30 phút
+
     init(appModel: AppModel, brainSession: BrainSession) {
         self.appModel = appModel
         self.brainSession = brainSession
@@ -45,6 +56,7 @@ final class BehaviorEngine {
     func stop() {
         timer?.cancel(); timer = nil
         walkScheduleTimer?.invalidate(); walkScheduleTimer = nil
+        papersTimer?.invalidate(); papersTimer = nil
         stopWalk()
     }
 
@@ -86,8 +98,8 @@ final class BehaviorEngine {
 
     private func scheduleNextWalk() {
         guard walkEnabled else { return }
-        // 10–20 phút ngẫu nhiên
-        let delay = Double.random(in: 600...1200)
+        // 10–20 phút ngẫu nhiên (DEBUG: 5s)
+        let delay = Double.random(in: 5...8)
         walkScheduleTimer?.invalidate()
         walkScheduleTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             self?.attemptWalk()
@@ -100,6 +112,11 @@ final class BehaviorEngine {
         guard model.mood == .idle || model.mood == .noSession else { scheduleNextWalk(); return }
         guard !model.isDND else { scheduleNextWalk(); return }
         guard !isWalking else { scheduleNextWalk(); return }
+
+        // Chỉ đi khi user đang không thao tác (idle > 5 phút)
+        let idleSecs = CGEventSource.secondsSinceLastEventType(
+            .combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        guard idleSecs >= 5 * 60 else { scheduleNextWalk(); return }
 
         guard let panel = mascotPanel else { scheduleNextWalk(); return }
 
@@ -114,22 +131,13 @@ final class BehaviorEngine {
     private func randomDestination(panel: NSPanel) -> NSPoint {
         guard let screen = NSScreen.main else { return panel.frame.origin }
         let visible = screen.visibleFrame
+        let home = homePosition ?? panel.frame.origin
         let panelW = panel.frame.width
-        let panelH = panel.frame.height
 
-        // 50% về cạnh Dock, 30% về nhà, 20% random
-        let roll = Double.random(in: 0...1)
-        if roll < 0.5 {
-            // Mép trên Dock (đáy visible frame)
-            let x = CGFloat.random(in: visible.minX...(visible.maxX - panelW))
-            return NSPoint(x: x, y: visible.minY + 4)
-        } else if roll < 0.8, let home = homePosition {
-            return home
-        } else {
-            let x = CGFloat.random(in: visible.minX...(visible.maxX - panelW))
-            let y = CGFloat.random(in: visible.minY...(visible.maxY - panelH))
-            return NSPoint(x: x, y: y)
-        }
+        // Chỉ đi ngang, giữ nguyên y, trong bán kính 150pt
+        let offset = CGFloat.random(in: 40...150) * (Bool.random() ? 1 : -1)
+        let x = min(max(home.x + offset, visible.minX), visible.maxX - panelW)
+        return NSPoint(x: x, y: panel.frame.origin.y)
     }
 
     private func startWalk(to target: NSPoint, panel: NSPanel) {
@@ -144,8 +152,10 @@ final class BehaviorEngine {
         var walkTimer: Timer?
         walkTimer = Timer.scheduledTimer(withTimeInterval: 1/30.0, repeats: true) { [weak self, weak panel] t in
             guard let self, let panel, let model = self.appModel else { t.invalidate(); return }
-            // Abort nếu có việc quan trọng
-            if model.mood == .attention || model.mood == .error || model.isDND {
+            // Abort nếu có việc quan trọng hoặc user đang thao tác
+            let idleSecs = CGEventSource.secondsSinceLastEventType(
+                .combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+            if model.mood == .attention || model.mood == .error || model.isDND || idleSecs < 30 {
                 self.stopWalk()
                 self.goHome(panel: panel)
                 t.invalidate(); return
@@ -196,10 +206,46 @@ final class BehaviorEngine {
         RunLoop.main.add(t!, forMode: .common)
     }
 
-    /// Gọi khi có attention/error để về nhà ngay.
+    /// Gọi từ AppKit để về nhà ngay.
     func returnHome() {
-        guard let panel = mascotPanel else { return }
+        guard let panel = mascotPanel, let home = homePosition else { return }
+        // Nếu đã ở gần nhà rồi thì bỏ qua
+        let cur = panel.frame.origin
+        guard hypot(cur.x - home.x, cur.y - home.y) > 10 else { return }
+        stopWalk()
         goHome(panel: panel)
         scheduleNextWalk()
+    }
+
+    func triggerFetch() {
+        guard let model = appModel, !model.isDND else { return }
+        stopWalk()
+        model.behaviorState = .fetch
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self, let model = self.appModel else { return }
+            model.behaviorState = nil
+            model.accessories.functionalOverrides["hand"] = "papers"
+            self.schedulePapersClear()
+        }
+    }
+
+    private func schedulePapersClear() {
+        papersTimer?.invalidate()
+        papersTimer = Timer.scheduledTimer(withTimeInterval: papersTimeout, repeats: false) { [weak self] _ in
+            self?.clearPapers()
+        }
+    }
+
+    func clearPapers() {
+        papersTimer?.invalidate(); papersTimer = nil
+        appModel?.accessories.functionalOverrides["hand"] = nil
+    }
+
+    func debugTriggerWalk() {
+        guard let panel = mascotPanel else { print("[BehaviorEngine] mascotPanel is nil"); return }
+        print("[BehaviorEngine] debugTriggerWalk — panel at \(panel.frame.origin)")
+        let target = randomDestination(panel: panel)
+        print("[BehaviorEngine] walking to \(target)")
+        startWalk(to: target, panel: panel)
     }
 }

@@ -24,13 +24,13 @@ struct TokenModelUsage {
     }
 }
 
-final class TokenReporter: @unchecked Sendable {
+class TokenReporter: @unchecked Sendable {
 
     static let shared = TokenReporter()
 
     var onUpdate: (() -> Void)?
 
-    private let queue      = DispatchQueue(label: "deskbuddy.token.reporter", qos: .utility)
+    private let queue      = DispatchQueue(label: "claude.token.reporter", qos: .utility)
     private let scriptDir:  String
     private let scriptPath: String
     private let cacheTTL: TimeInterval = 60

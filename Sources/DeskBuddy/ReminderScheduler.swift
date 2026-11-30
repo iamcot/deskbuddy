@@ -38,14 +38,40 @@ final class ReminderScheduler {
         guard lastBriefDate != today else { return }
         let tasks = TaskStore.shared.activeTasks()
         guard !tasks.isEmpty else { return }
-        // Clear chat cũ trước khi brief
+        runMorningBrief(markDate: today)
+    }
+
+    /// Force trigger bất kể tasks hay date — dùng cho debug.
+    func forceMorningBrief() {
+        runMorningBrief(markDate: dayString(Date()))
+    }
+
+    private func runMorningBrief(markDate: String) {
+        // 1. Reset brain session (như Clear chat history)
         appModel?.chat.removeAll()
-        // Gửi brief prompt vào brain
+        brainSession?.clearSession()
+
+        // 2. Inject yesterday's daily summary nếu có
+        if let summary = loadYesterdaySummary() {
+            let yesterday = dayString(Date(timeIntervalSinceNow: -86400))
+            let contextMsg = "[context] Daily summary từ \(yesterday):\n\(summary)"
+            brainSession?.send(contextMsg, imagePaths: [])
+        }
+
+        // 3. Gửi morning-brief prompt
         let prompt = "[morning-brief] Đầu ngày mới. Dùng list_tasks và read_ledger để xem việc hôm nay rồi tóm tắt ngắn gọn cho user (chỉ nếu có việc, không brief nếu rỗng)."
         brainSession?.send(prompt, imagePaths: [])
-        lastBriefDate = today
-        UserDefaults.standard.set(today, forKey: "deskbuddy.lastBriefDate")
+
+        lastBriefDate = markDate
+        UserDefaults.standard.set(markDate, forKey: "deskbuddy.lastBriefDate")
         Ledger.shared.briefSent(scenario: "morning-brief")
+    }
+
+    private func loadYesterdaySummary() -> String? {
+        let yesterday = dayString(Date(timeIntervalSinceNow: -86400))
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".deskbuddy/daily/\(yesterday).md")
+        return try? String(contentsOf: url, encoding: .utf8)
     }
 
     // MARK: - Lifecycle
@@ -264,10 +290,18 @@ struct NudgeItem {
     var isRecurring: Bool = false
 }
 
-enum BubbleActionKind { case done, skip }
+enum BubbleActionKind { case done, skip, custom(() -> Void) }
 
 struct BubbleAction {
     var label: String
     var taskId: String
     var action: BubbleActionKind
+
+    init(label: String, taskId: String = "", action: BubbleActionKind) {
+        self.label = label
+        self.taskId = taskId
+        self.action = action
+    }
+
+    var isDone: Bool { if case .done = action { return true }; return false }
 }

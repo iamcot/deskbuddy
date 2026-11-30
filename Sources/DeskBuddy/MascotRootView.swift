@@ -7,9 +7,7 @@ struct MascotRootView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Color.clear
-
+        VStack(spacing: 0) {
             if let text = model.bubble {
                 SpeechBubble(text: text, actions: model.bubbleActions) {
                     model.dismissBubble()
@@ -18,16 +16,19 @@ struct MascotRootView: View {
                     case .done:
                         TaskStore.shared.completeOccurrence(id: action.taskId)
                         Ledger.shared.taskDone(id: action.taskId, title: action.label)
+                        model.dismissBubble()
                     case .skip:
                         TaskStore.shared.skip(id: action.taskId)
                         Ledger.shared.taskSkipped(id: action.taskId, title: action.label)
+                        model.dismissBubble()
+                    case .custom(let fn):
+                        fn()
                     }
-                    model.dismissBubble()
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-                .offset(y: -6)
+                .padding(.horizontal, 4)
+                .padding(.bottom, 4)
+                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
                 .zIndex(1)
-                // Transient (non-sticky) → tự ẩn sau 6s.
                 .onAppear {
                     guard !model.bubbleSticky else { return }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
@@ -37,12 +38,18 @@ struct MascotRootView: View {
             }
 
             MascotView(mood: model.mood, isDND: model.isDND, badgeCount: model.badgeCount,
-                       skin: model.skin, behaviorState: model.behaviorState, spriteFlipped: model.spriteFlipped)
-                .offset(y: 34)
+                       skin: model.skin, behaviorState: model.behaviorState, spriteFlipped: model.spriteFlipped,
+                       accessories: model.accessories)
                 .help(tooltip)
+                .overlay(alignment: .topTrailing) {
+                    if model.isRecording {
+                        RecordingDot()
+                            .padding(4)
+                    }
+                }
         }
-        .frame(width: 180, height: 180)
-        .animation(.easeInOut(duration: 0.2), value: model.bubble)
+        .frame(width: 180)
+        .animation(.easeInOut(duration: 0.2), value: model.bubble != nil)
     }
 
     private var tooltip: String {
@@ -56,7 +63,7 @@ struct MascotRootView: View {
     }
 }
 
-/// Bong bóng thoại pixel-ish đơn giản, có nút X và tuỳ chọn nút Done/Skip.
+/// Bong bóng thoại pixel-ish, nền trắng viền đen, bo tròn đều.
 struct SpeechBubble: View {
     var text: String
     var actions: [BubbleAction] = []
@@ -68,14 +75,14 @@ struct SpeechBubble: View {
             HStack(alignment: .top, spacing: 6) {
                 Text(text)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundColor(.primary)
-                    .lineLimit(3)
+                    .foregroundColor(.black)
+                    .lineLimit(4)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(action: onDismiss) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 13))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.black.opacity(0.4))
                 }
                 .buttonStyle(.plain)
             }
@@ -91,15 +98,36 @@ struct SpeechBubble: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(maxWidth: 180)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(nsColor: .windowBackgroundColor))
-                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-        )
+        .frame(maxWidth: 190)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.black, lineWidth: 2)
         )
+        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+    }
+}
+
+/// Chấm đỏ ● CC hiện trên pet khi đang ghi phụ đề.
+struct RecordingDot: View {
+    @State private var pulsing = false
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Circle()
+                .fill(Color.red)
+                .frame(width: 7, height: 7)
+                .opacity(pulsing ? 0.4 : 1.0)
+                .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulsing)
+                .onAppear { pulsing = true }
+            Text("CC")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundColor(.red)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(Color.white.opacity(0.85))
+        .clipShape(Capsule())
     }
 }

@@ -14,12 +14,19 @@ let package = Package(
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
             ],
             path: "Sources/DeskBuddy",
-            resources: [.copy("Resources/mascot")],
-            linkerSettings: [.linkedFramework("Carbon")]
+            resources: [.copy("Resources/mascot"), .copy("Resources/accessories"), .copy("Resources/Meetings")],
+            linkerSettings: [
+                .linkedFramework("Carbon"),
+                .linkedLibrary("sqlite3"),
+            ]
         ),
         .executableTarget(
             name: "DeskBuddyMCP",
-            path: "Sources/DeskBuddyMCP"
+            path: "Sources/DeskBuddyMCP",
+            linkerSettings: [
+                .linkedLibrary("sqlite3"),
+                .linkedFramework("ApplicationServices"),
+            ]
         ),
         .testTarget(
             name: "DeskBuddyTests",

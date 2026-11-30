@@ -36,7 +36,23 @@ final class MascotPanel: NSPanel {
         let root = MascotRootView(model: model)
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(x: 0, y: 0, width: 180, height: 180)
+        // Tự resize panel khi SwiftUI content thay đổi (bubble hiện/ẩn)
+        hosting.sizingOptions = [.intrinsicContentSize]
         contentView = hosting
+
+        // Observe hosting size để resize panel, giữ nguyên bottom-left corner
+        NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
+                                               object: hosting, queue: .main) { [weak self] _ in
+            guard let self, let hosting = self.contentView else { return }
+            let newH = hosting.frame.height
+            let oldH = self.frame.height
+            if abs(newH - oldH) > 1 {
+                var f = self.frame
+                f.origin.y += (oldH - newH)  // giữ cạnh dưới cố định
+                f.size.height = newH
+                self.setFrame(f, display: true, animate: false)
+            }
+        }
 
         restorePosition()
     }

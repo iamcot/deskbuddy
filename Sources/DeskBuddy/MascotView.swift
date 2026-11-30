@@ -65,10 +65,8 @@ enum MascotSprites {
     }
 
     static func meta(skin: MascotSkin = .current) -> SpriteSheetMeta? {
-        if let m = metaCache[skin.rawValue] { return m }
-        let m = SpriteSheetMeta.load(skin: skin)
-        if let m { metaCache[skin.rawValue] = m }
-        return m
+        // Không cache để luôn đọc json mới nhất (đặc biệt khi chỉnh slots trong Gallery)
+        return SpriteSheetMeta.load(skin: skin)
     }
 }
 
@@ -83,6 +81,7 @@ struct MascotView: View {
     var skin: MascotSkin = .current
     var behaviorState: MascotSprites.State? = nil
     var spriteFlipped: Bool = false
+    @ObservedObject var accessories: AccessoryManager
 
     private let spriteSize: CGFloat = 104
 
@@ -113,21 +112,40 @@ struct MascotView: View {
     }
 
     var body: some View {
-        ZStack {
+        let meta = MascotSprites.meta(skin: skin)
+        let items = accessories.placedItems(state: artState, frame: frame, meta: meta, size: spriteSize)
+
+        ZStack(alignment: .topLeading) {
             if let img = MascotSprites.frame(artState, frame, skin: skin) {
-                Image(nsImage: img)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: spriteSize, height: spriteSize)
-                    .scaleEffect(x: spriteFlipped ? -1 : 1, y: 1)
-                    .overlay(alignment: .topLeading) { badgeOverlay }
+                MascotBody(spriteImage: img, items: items, size: spriteSize)
+                    .scaleEffect(x: spriteFlipped ? -1 : 1, y: 1, anchor: .center)
             } else {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(badgeColor ?? .gray)
                     .frame(width: 90, height: 90)
             }
+
+            // Badge — không nằm trong MascotBody để không bị lật số
+            if badgeCount >= 1, let color = badgeColor {
+                let rawAnchor = meta?.badgeAnchor(state: artState.rawValue, frame: frame) ?? (0.574, 0.18)
+                let ax = spriteFlipped ? (1 - CGFloat(rawAnchor.0)) : CGFloat(rawAnchor.0)
+                let ay = CGFloat(rawAnchor.1)
+                let badgeSize: CGFloat = spriteSize * 0.26
+                let ox = ax * spriteSize - badgeSize / 2
+                let oy = ay * spriteSize - badgeSize * 0.75
+                Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
+                    .font(.system(size: badgeSize * 0.52, weight: .heavy, design: .rounded))
+                    .foregroundColor(.white)
+                    .frame(width: badgeSize, height: badgeSize)
+                    .background(Circle().fill(color))
+                    .overlay(Circle().stroke(Color(red: 0.122, green: 0.118, blue: 0.114), lineWidth: 1.5))
+                    .scaleEffect(badgeBounce)
+                    .offset(x: ox, y: oy)
+                    .zIndex(10)
+            }
         }
-        .frame(width: 140, height: 140)
+        .frame(width: spriteSize, height: spriteSize)
+        .id(tickerInterval)
         .onReceive(ticker) { _ in
             frame = (frame + 1) % mascotFrameCount
         }
@@ -144,36 +162,16 @@ struct MascotView: View {
         }
     }
 
-    @ViewBuilder
-    private var badgeOverlay: some View {
-        if badgeCount >= 1, let color = badgeColor {
-            let anchor = MascotSprites.meta(skin: skin)?.badgeAnchor(state: artState.rawValue, frame: frame) ?? (0.574, 0.18)
-            let badgeSize: CGFloat = spriteSize * 0.26  // ~27pt at 104pt sprite
-            // Vị trí tâm badge trong hệ toạ độ sprite (0,0 = top-left)
-            let cx = CGFloat(anchor.0) * spriteSize
-            let cy = CGFloat(anchor.1) * spriteSize
-            // Offset từ topLeading để tâm badge nằm tại (cx, cy)
-            let ox = cx - badgeSize / 2
-            let oy = cy - badgeSize * 0.75  // lộ chân anten phía dưới badge
-
-            Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
-                .font(.system(size: badgeSize * 0.52, weight: .heavy, design: .rounded))
-                .foregroundColor(.white)
-                .frame(width: badgeSize, height: badgeSize)
-                .background(Circle().fill(color))
-                .overlay(Circle().stroke(Color(red: 0.122, green: 0.118, blue: 0.114), lineWidth: 1.5))
-                .scaleEffect(badgeBounce)
-                .offset(x: ox, y: oy)
+    private var tickerInterval: TimeInterval {
+        if behaviorState == .walk || behaviorState == .celebrate { return 0.15 }
+        switch mood {
+        case .working:   return 0.22
+        case .attention: return 0.3
+        default:         return 0.5
         }
     }
 
     private var ticker: Publishers.Autoconnect<Timer.TimerPublisher> {
-        let interval: TimeInterval
-        switch mood {
-        case .working:   interval = 0.22
-        case .attention: interval = 0.3
-        default:         interval = 0.5
-        }
-        return Timer.publish(every: interval, on: .main, in: .common).autoconnect()
+        return Timer.publish(every: tickerInterval, on: .main, in: .common).autoconnect()
     }
 }

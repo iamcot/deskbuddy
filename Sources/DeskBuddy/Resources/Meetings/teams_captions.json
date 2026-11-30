@@ -1,0 +1,49 @@
+{
+  "bundleId": "com.microsoft.teams2",
+
+  "_note_caption_path": "AXWebArea > AXGroup[0] > AXGroup[0] > AXGroup[0] > AXGroup[4] > AXGroup[0] > AXGroup[0] > AXGroup[0] > AXGroup[2] > AXGroup[0] > AXGroup[0] > AXGroup[0] — then children are caption rows (index varies)",
+
+  "captionContainer": {
+    "fromWebArea": [
+      { "role": "AXGroup", "childIndex": 0 },
+      { "role": "AXGroup", "childIndex": 0 },
+      { "role": "AXGroup", "childIndex": 0 },
+      { "role": "AXGroup", "childIndex": 4 },
+      { "role": "AXGroup", "childIndex": 0 },
+      { "role": "AXGroup", "childIndex": 0 },
+      { "role": "AXGroup", "childIndex": 0 },
+      { "role": "AXGroup", "childIndex": 2 },
+      { "role": "AXGroup", "childIndex": 0 },
+      { "role": "AXGroup", "childIndex": 0 },
+      { "role": "AXGroup", "childIndex": 0 }
+    ]
+  },
+
+  "captionRow": {
+    "role": "AXGroup",
+    "speaker": { "childIndex": 0, "attr": "AXValue" },
+    "text":    { "childIndex": 1, "attr": "AXValue" }
+  },
+
+  "meetingWindow": {
+    "role": "AXWindow",
+    "appIndex": 0
+  },
+
+  "calendarEvents": {
+    "_note": "AXButton siblings inside AXOutline[2] rows, desc contains title + time + date",
+    "outline": {
+      "fromWebArea": [
+        { "role": "AXGroup", "childIndex": 0 },
+        { "role": "AXGroup", "childIndex": 0 },
+        { "role": "AXGroup", "childIndex": 0 },
+        { "role": "AXGroup", "childIndex": 5 },
+        { "role": "AXGroup", "childIndex": 0 },
+        { "role": "AXGroup", "childIndex": 1 },
+        { "role": "AXGroup", "childIndex": 0 }
+      ],
+      "buttonRole": "AXButton",
+      "descPattern": "{title}, {startTime} to {endTime}, {dayOfWeek}, {month} {day}, {year}"
+    }
+  }
+}

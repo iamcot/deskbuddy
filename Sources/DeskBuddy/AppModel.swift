@@ -2,6 +2,7 @@ import SwiftUI
 import Combine
 
 /// Trạng thái chia sẻ giữa AppKit (monitor) và SwiftUI (nhân vật).
+@MainActor
 final class AppModel: ObservableObject {
     @Published var mood: MascotMood = .noSession
     @Published var sessions: [SessionInfo] = []
@@ -34,6 +35,14 @@ final class AppModel: ObservableObject {
     @Published var behaviorState: MascotSprites.State? = nil
     /// Flip sprite ngang (walk sang trái).
     @Published var spriteFlipped: Bool = false
+    /// Phụ kiện đang đeo theo slot.
+    let accessories: AccessoryManager
+    /// true khi đang ghi phụ đề cuộc họp.
+    @Published var isRecording: Bool = false
+
+    init() {
+        accessories = AccessoryManager()
+    }
 
     /// Hiện bubble. sticky=true → không tự ắt (lời nhắc cần action).
     func showBubble(_ text: String, actions: [BubbleAction] = [], sticky: Bool = false) {
