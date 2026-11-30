@@ -183,3 +183,160 @@ private func axChildCount(_ el: AXUIElement) -> Int {
           let ch = ref as? [AXUIElement] else { return 0 }
     return ch.count
 }
+
+// MARK: - Shared Teams app element
+
+private func teamsAppEl() throws -> AXUIElement {
+    let apps = NSWorkspace.shared.runningApplications
+    guard let app = apps.first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
+                 ?? apps.first(where: { $0.localizedName?.lowercased().contains("teams") == true })
+    else {
+        throw NSError(domain: "vn.deskbuddy", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams is not running"])
+    }
+    let el = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
+    AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+    AXUIElementSetMessagingTimeout(el, 2.0)
+    return el
+}
+
+private func teamsMainWindow() throws -> AXUIElement {
+    let app = try teamsAppEl()
+    Thread.sleep(forTimeInterval: 0.3)
+    var ref: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref) == .success,
+          let wins = ref as? [AXUIElement], !wins.isEmpty else {
+        throw NSError(domain: "vn.deskbuddy", code: 2,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
+    }
+    // Find window that can navigate [0,1,0,0,0,0]
+    for win in wins {
+        if axNavEl(win, [0,1,0,0,0,0]) != nil { return win }
+    }
+    // Fallback: window with most children
+    return wins.max(by: { axChildCount($0) < axChildCount($1) }) ?? wins[0]
+}
+
+private func teamsWebAreaEl() throws -> AXUIElement {
+    let win = try teamsMainWindow()
+    guard let webArea = axNavEl(win, [0,1,0,0,0,0]) else {
+        throw NSError(domain: "vn.deskbuddy", code: 3,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
+    }
+    return webArea
+}
+
+// MARK: - list chats
+
+func teamsListChatsAX(filter: String?, limit: Int?) throws -> [[String: Any]] {
+    let webArea = try teamsWebAreaEl()
+
+    // AXOutline[2] in chat sidebar: [0,0,0,3,0,0,3]
+    guard let outlineParent = axNavEl(webArea, [0,0,0,3,0,0,3]) else {
+        throw NSError(domain: "vn.deskbuddy", code: 4,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams chat list not found"])
+    }
+    let outlineChildren = axChildrenEl(outlineParent)
+    guard let outline = outlineChildren.first(where: {
+        axStrEl($0, kAXRoleAttribute as String) == "AXOutline"
+    }) else {
+        throw NSError(domain: "vn.deskbuddy", code: 4,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams chat outline not found"])
+    }
+
+    let rows = axChildrenEl(outline).filter {
+        axStrEl($0, kAXSubroleAttribute as String) == "AXOutlineRow"
+    }
+
+    let knownFlags = ["Muted", "Has pinned messages", "Unread message", "Everyone at mention",
+                      "In a meeting", "Meeting in progress"]
+    let presenceWords = ["Away", "Available", "Offline", "In a meeting", "Busy", "Do not disturb"]
+    let typePrefix = ["Meeting chat", "Group chat", "Chat"]
+    let timeRegex = try? NSRegularExpression(pattern: " (\\d{1,2}[:/]\\d{2})$")
+
+    var results: [[String: Any]] = []
+    for row in rows {
+        guard let desc = axStrEl(row, kAXDescriptionAttribute as String), !desc.isEmpty,
+              desc != "See more" else { continue }
+        var chatType = "unknown"
+        var rest = desc
+        for t in typePrefix {
+            if rest.hasPrefix(t + " ") { chatType = t; rest = String(rest.dropFirst(t.count + 1)); break }
+        }
+        if chatType == "unknown" { continue }
+        if let f = filter, chatType != f { continue }
+
+        var time = ""
+        if let m = timeRegex?.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)),
+           let r = Range(m.range(at: 1), in: rest) {
+            time = String(rest[r])
+            rest = String(rest[..<rest.index(rest.startIndex, offsetBy: m.range.location)])
+        }
+        var flags: [String] = []
+        var presence: String? = nil
+        for flag in knownFlags { if rest.contains(" " + flag) { flags.append(flag); rest = rest.replacingOccurrences(of: " " + flag, with: "") } }
+        for p in presenceWords { if rest.hasSuffix(" " + p) { presence = p; rest = String(rest.dropLast(p.count + 1)); break } }
+        let title = rest.trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty else { continue }
+
+        var obj: [String: Any] = ["type": chatType, "title": title, "last_message_time": time]
+        if !flags.isEmpty { obj["flags"] = flags }
+        if let p = presence { obj["presence"] = p }
+        results.append(obj)
+        if let lim = limit, results.count >= lim { break }
+    }
+    return results
+}
+
+// MARK: - list calendar
+
+func teamsListCalendarAX(date: String?) throws -> [[String: Any]] {
+    let webArea = try teamsWebAreaEl()
+
+    guard let calGroup = axNavEl(webArea, [0,0,0,5,0,1,0]),
+          let innerWeb = axChildrenEl(calGroup).first(where: {
+              axStrEl($0, kAXRoleAttribute as String) == "AXWebArea"
+          })
+    else {
+        throw NSError(domain: "vn.deskbuddy", code: 5,
+                      userInfo: [NSLocalizedDescriptionKey: "Calendar panel not found — open Calendar tab in Teams"])
+    }
+
+    var buttons: [AXUIElement] = []
+    func collectButtons(_ el: AXUIElement, depth: Int) {
+        guard depth > 0 else { return }
+        if axStrEl(el, kAXRoleAttribute as String) == "AXButton",
+           let d = axStrEl(el, kAXDescriptionAttribute as String),
+           d.contains(" to "), d.contains(", ") { buttons.append(el) }
+        for child in axChildrenEl(el) { collectButtons(child, depth: depth - 1) }
+    }
+    collectButtons(innerWeb, depth: 20)
+
+    var results: [[String: Any]] = []
+    for btn in buttons {
+        guard let desc = axStrEl(btn, kAXDescriptionAttribute as String) else { continue }
+        let parts = desc.components(separatedBy: ", ")
+        guard parts.count >= 5, let timePart = parts.first(where: { $0.contains(" to ") }) else { continue }
+        let timeParts = timePart.components(separatedBy: " to ")
+        let startTime = timeParts[0]
+        let endTime = timeParts.count > 1 ? timeParts[1] : ""
+        let timeIdx = parts.firstIndex(where: { $0.contains(" to ") }) ?? 1
+        let title = parts[..<timeIdx].joined(separator: ", ")
+        let afterTime = Array(parts[(timeIdx+1)...])
+        var dateStr = afterTime.count > 2 ? "\(afterTime[1]) \(afterTime[2])" : ""
+        if let fd = date, !dateStr.isEmpty, !dateStr.contains(fd.suffix(4)) { continue }
+        var organizer = ""; var status = ""; var flags: [String] = []
+        for part in afterTime.dropFirst(3) {
+            if part.hasPrefix("By ") { organizer = String(part.dropFirst(3)) }
+            else if ["Tentative","Accepted","Declined","None"].contains(part) { status = part }
+            else if !part.isEmpty { flags.append(part) }
+        }
+        var obj: [String: Any] = ["title": title, "start": startTime, "end": endTime, "date": dateStr]
+        if !organizer.isEmpty { obj["organizer"] = organizer }
+        if !status.isEmpty { obj["status"] = status }
+        if !flags.isEmpty { obj["flags"] = flags }
+        results.append(obj)
+    }
+    return results
+}

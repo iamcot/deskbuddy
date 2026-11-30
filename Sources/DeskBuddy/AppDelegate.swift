@@ -30,6 +30,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
 
+        // Unix socket server — AX proxy cho MCP
+        AppSocketServer.shared.register("teams.readChat") { params in
+            try teamsReadChatAX(date: params["date"] as? String ?? "today")
+        }
+        AppSocketServer.shared.register("teams.listChats") { params in
+            try teamsListChatsAX(filter: params["filter"] as? String,
+                                 limit: params["limit"] as? Int)
+        }
+        AppSocketServer.shared.register("teams.listCalendar") { params in
+            try teamsListCalendarAX(date: params["date"] as? String)
+        }
+        AppSocketServer.shared.register("teams.debug") { _ in
+            let trusted = AXIsProcessTrustedWithOptions(nil)
+            return ["ax_trusted": trusted, "pid": ProcessInfo.processInfo.processIdentifier]
+        }
+        AppSocketServer.shared.start()
+
         // Permission watcher → cung cấp tập "chờ duyệt" cho monitor
         permissions.onChange = { [weak self] in self?.monitor.refreshNow() }
         monitor.permissionWaitingProvider = { [weak self] in
@@ -187,13 +204,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            guard url.scheme == "deskbuddy", url.host == "read-teams-chat" else { continue }
+            guard url.scheme == "deskbuddy" else { continue }
             let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            let date = comps?.queryItems?.first(where: { $0.name == "date" })?.value ?? "today"
-            let output = comps?.queryItems?.first(where: { $0.name == "output" })?.value
-                ?? FileManager.default.homeDirectoryForCurrentUser
-                    .appendingPathComponent(".deskbuddy/teams-chat-cache.json").path
-            handleReadTeamsChatRequest(date: date, outputPath: output)
+            func q(_ k: String) -> String? { comps?.queryItems?.first(where: { $0.name == k })?.value }
+            let output = q("output") ?? FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".deskbuddy/teams-ax-cache.json").path
+
+            switch url.host {
+            case "read-teams-chat":
+                handleReadTeamsChatRequest(date: q("date") ?? "today", outputPath: output)
+            case "list-teams-chats":
+                handleTeamsAXRequest(outputPath: output) { try teamsListChatsAX(filter: q("filter"), limit: q("limit").flatMap { Int($0) }) }
+            case "list-teams-calendar":
+                handleTeamsAXRequest(outputPath: output) { try teamsListCalendarAX(date: q("date")) }
+            default: break
+            }
+        }
+    }
+
+    private func handleTeamsAXRequest(outputPath: String, fn: @escaping () throws -> Any) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let result = try fn()
+                let data = try JSONSerialization.data(withJSONObject: result, options: .prettyPrinted)
+                try? data.write(to: URL(fileURLWithPath: outputPath))
+            } catch {
+                let err = ["error": error.localizedDescription]
+                if let data = try? JSONSerialization.data(withJSONObject: err) {
+                    try? data.write(to: URL(fileURLWithPath: outputPath))
+                }
+            }
         }
     }
 
@@ -222,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         behaviorEngine.stop()
         model.accessories.stop()
         meetingMonitor.stop()
+        AppSocketServer.shared.stop()
         toggleHotkey.unregister()
         recordHotkey.unregister()
         catchupHotkey.unregister()

@@ -353,7 +353,6 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         return .array(results)
 
     case "debug_teams_nav":
-        // Navigate từng bước và report child counts
         let app = try teamsAppElement()
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, true as CFTypeRef)
         AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
@@ -366,24 +365,29 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
             return .string("No windows")
         }
         let win = wins[0]
-        var steps: [JSONValue] = []
-        var cur = win
-        for idx in [0, 1, 0, 0, 0, 0] {
-            var cRef: CFTypeRef?
-            let res = AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &cRef)
-            let children = cRef as? [AXUIElement] ?? []
-            let role = { var r: CFTypeRef?; AXUIElementCopyAttributeValue(cur, kAXRoleAttribute as CFString, &r); return r as? String ?? "?" }()
-            steps.append(.object([
-                "role": .string(role),
-                "children_count": .int(children.count),
-                "ax_result": .int(Int(res.rawValue)),
-                "navigating_to_idx": .int(idx),
-                "can_navigate": .bool(idx < children.count),
-            ]))
-            guard idx < children.count else { break }
-            cur = children[idx]
+
+        // Print all direct children of window with their roles and child counts
+        var winChildRef: CFTypeRef?
+        AXUIElementCopyAttributeValue(win, kAXChildrenAttribute as CFString, &winChildRef)
+        let winChildren = winChildRef as? [AXUIElement] ?? []
+        var result: [JSONValue] = []
+        for (i, child) in winChildren.enumerated() {
+            let role = { var r: CFTypeRef?; AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &r); return r as? String ?? "?" }()
+            var cRef: CFTypeRef?; AXUIElementCopyAttributeValue(child, kAXChildrenAttribute as CFString, &cRef)
+            let count = (cRef as? [AXUIElement])?.count ?? 0
+            // For AXGroup children, also show their children counts
+            var grandchildren: [JSONValue] = []
+            if let gc = cRef as? [AXUIElement] {
+                for (j, g) in gc.prefix(5).enumerated() {
+                    let gr = { var r: CFTypeRef?; AXUIElementCopyAttributeValue(g, kAXRoleAttribute as CFString, &r); return r as? String ?? "?" }()
+                    var gcRef: CFTypeRef?; AXUIElementCopyAttributeValue(g, kAXChildrenAttribute as CFString, &gcRef)
+                    let gc2 = (gcRef as? [AXUIElement])?.count ?? 0
+                    grandchildren.append(.object(["idx": .int(j), "role": .string(gr), "children": .int(gc2)]))
+                }
+            }
+            result.append(.object(["idx": .int(i), "role": .string(role), "children_count": .int(count), "grandchildren": .array(grandchildren)]))
         }
-        return .array(steps)
+        return .array(result)
 
     case "debug_teams":
         let trusted = AXIsProcessTrustedWithOptions(nil)
@@ -426,14 +430,20 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         ])
 
     case "list_teams_chats":
-        return try teamsListChats(filter: args["filter"]?.stringValue,
-                                  limit: { if case .int(let i) = args["limit"] { return i }; return nil }())
+        let params: [String: Any?] = ["filter": args["filter"]?.stringValue,
+                                      "limit": { if case .int(let i) = args["limit"] { return i }; return nil }()]
+        return try appSocketCall("teams.listChats", params: params.compactMapValues { $0 })
 
     case "list_teams_calendar":
-        return try teamsListCalendar(date: args["date"]?.stringValue)
+        let params2: [String: Any?] = ["date": args["date"]?.stringValue]
+        return try appSocketCall("teams.listCalendar", params: params2.compactMapValues { $0 })
 
     case "read_teams_chat":
-        return try teamsReadChatViaApp(date: args["date"]?.stringValue)
+        let params3: [String: Any?] = ["date": args["date"]?.stringValue]
+        return try appSocketCall("teams.readChat", params: params3.compactMapValues { $0 })
+
+    case "debug_teams":
+        return try appSocketCall("teams.debug", params: [:])
 
     case "list_meetings":
         return try listMeetings(since: args["since"]?.stringValue,
@@ -550,7 +560,107 @@ func teamsReadChatViaApp(date: String?) throws -> JSONValue {
                   userInfo: [NSLocalizedDescriptionKey: "Timeout — DeskBuddy app không phản hồi"])
 }
 
-// MARK: - Teams AX Reader (legacy CLI mode)
+// MARK: - App Socket Client
+
+func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue {
+    let runDir = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".deskbuddy/run")
+    let sockPath = runDir.appendingPathComponent("app.sock").path
+    let tokenPath = runDir.appendingPathComponent("token").path
+
+    guard FileManager.default.fileExists(atPath: sockPath) else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "DeskBuddy app is not running (socket not found)"])
+    }
+    guard let token = try? String(contentsOfFile: tokenPath, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "DeskBuddy token not found"])
+    }
+
+    let reqId = UUID().uuidString
+    var req: [String: Any] = ["id": reqId, "token": token, "method": method]
+    if !params.isEmpty { req["params"] = params }
+    guard let reqData = try? JSONSerialization.data(withJSONObject: req),
+          var reqStr = String(data: reqData, encoding: .utf8)
+    else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Failed to encode request"])
+    }
+    reqStr += "\n"
+
+    // Connect BSD unix socket
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Failed to create socket"])
+    }
+    defer { close(fd) }
+
+    var addr = sockaddr_un()
+    addr.sun_family = sa_family_t(AF_UNIX)
+    let pathBytes = sockPath.utf8CString
+    let maxLen = MemoryLayout.size(ofValue: addr.sun_path)
+    _ = withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+        pathBytes.withUnsafeBytes { src in
+            buf.copyMemory(from: UnsafeRawBufferPointer(start: src.baseAddress,
+                                                        count: min(src.count, maxLen - 1)))
+        }
+    }
+    let connectResult = withUnsafePointer(to: &addr) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        }
+    }
+    guard connectResult == 0 else {
+        throw NSError(domain: "", code: -32603,
+                      userInfo: [NSLocalizedDescriptionKey: "Cannot connect to DeskBuddy app socket"])
+    }
+
+    // Set timeout 15s
+    var tv = timeval(tv_sec: 15, tv_usec: 0)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
+    // Send request
+    reqStr.withCString { _ = write(fd, $0, strlen($0)) }
+
+    // Read response
+    var buf = Data()
+    var tmp = [UInt8](repeating: 0, count: 4096)
+    while !buf.contains(UInt8(ascii: "\n")) {
+        let n = read(fd, &tmp, tmp.count)
+        guard n > 0 else { break }
+        buf.append(contentsOf: tmp[..<n])
+    }
+
+    guard let line = buf.split(separator: UInt8(ascii: "\n"), maxSplits: 1).first,
+          let json = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any]
+    else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Invalid response from app"])
+    }
+
+    if let err = json["error"] as? String {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: err])
+    }
+
+    guard let result = json["result"] else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "No result in response"])
+    }
+
+    // Convert Any → JSONValue
+    return anyToJSONValue(result)
+}
+
+func anyToJSONValue(_ val: Any) -> JSONValue {
+    switch val {
+    case let s as String:  return .string(s)
+    case let i as Int:     return .int(i)
+    case let d as Double:  return .double(d)
+    case let b as Bool:    return .bool(b)
+    case let a as [Any]:   return .array(a.map { anyToJSONValue($0) })
+    case let o as [String: Any]: return .object(o.mapValues { anyToJSONValue($0) })
+    default: return .null
+    }
+}
+
+// MARK: - Teams AX Reader (legacy CLI mode — kept for ax-dump)
 
 func teamsAppElement() throws -> AXUIElement {
     let apps = NSWorkspace.shared.runningApplications
