@@ -352,6 +352,23 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let results = try searchInbox(query: query, filters: filters)
         return .array(results)
 
+    case "debug_teams":
+        let apps = NSWorkspace.shared.runningApplications
+        let list = apps.map { app -> JSONValue in
+            .object([
+                "name": .string(app.localizedName ?? "?"),
+                "bundle": .string(app.bundleIdentifier ?? "?"),
+                "pid": .int(Int(app.processIdentifier)),
+            ])
+        }
+        // Also check AX permission
+        let trusted = AXIsProcessTrustedWithOptions(nil)
+        return .object([
+            "ax_trusted": .bool(trusted),
+            "app_count": .int(apps.count),
+            "apps": .array(list),
+        ])
+
     case "list_teams_chats":
         return try teamsListChats(filter: args["filter"]?.stringValue,
                                   limit: { if case .int(let i) = args["limit"] { return i }; return nil }())
@@ -1261,6 +1278,7 @@ func toolDefinitions() -> [JSONValue] {
             "query": ("string", "FTS5 keyword query (empty string returns all)", true),
             "filters": ("object", "Optional: {category?, topic? (substring match), date_from? (ISO8601), date_to? (ISO8601), people?}", false),
         ]),
+        toolDef("debug_teams", "Debug: list running apps and AX permission status", [:]),
         toolDef("list_teams_chats", "List Teams chat conversations from the sidebar (read-only via Accessibility). Returns type, title, last message time, flags, presence.", [
             "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),
             "limit": ("integer", "Max results", false),
