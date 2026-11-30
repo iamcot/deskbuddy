@@ -534,25 +534,20 @@ func teamsAppElement() throws -> AXUIElement {
 
 func teamsWindow0() throws -> AXUIElement {
     let app = try teamsAppElement()
+    // Set AX enhancements trước khi lấy windows
+    AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, true as CFTypeRef)
+    AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+    AXUIElementSetMessagingTimeout(app, 1.0)
+
     var ref: CFTypeRef?
     guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref) == .success,
           let wins = ref as? [AXUIElement], !wins.isEmpty else {
         throw NSError(domain: "", code: -32603,
                       userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
     }
-    // Debug: print all window titles
-    for (i, w) in wins.enumerated() {
-        var t: CFTypeRef?
-        let title = AXUIElementCopyAttributeValue(w, kAXTitleAttribute as CFString, &t) == .success ? (t as? String ?? "?") : "?"
-        fputs("[teamsWindow0] [\(i)] title=\(title)\n", stderr)
-    }
-    // Find main window (has AXGroup children, not just buttons)
+    // Trả về window đầu tiên có thể navigate [0,1,0,0,0,0]
     for win in wins {
-        var cRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(win, kAXChildrenAttribute as CFString, &cRef) == .success,
-           let children = cRef as? [AXUIElement], children.count > 1 {
-            return win
-        }
+        if axNav(win, [0,1,0,0,0,0]) != nil { return win }
     }
     return wins[0]
 }
