@@ -264,13 +264,18 @@ final class MeetingMonitor {
     }
 
     private func detectMeetingTitle(_ app: AXUIElement) -> String? {
-        // Try to read window title of meeting window (second window)
         var windowsRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-              let windows = windowsRef as? [AXUIElement], windows.count > 1 else { return nil }
-        var titleRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(windows[1], kAXTitleAttribute as CFString, &titleRef) == .success,
-           let title = titleRef as? String, !title.isEmpty { return title }
+              let windows = windowsRef as? [AXUIElement] else { return nil }
+        // Find meeting window: has caption container (already detected) or title is not Chat|
+        for win in windows {
+            var titleRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRef) == .success,
+                  let title = titleRef as? String, !title.isEmpty else { continue }
+            // Skip chat window
+            if title.hasPrefix("Chat |") || title.hasPrefix("Calendar") { continue }
+            return title
+        }
         return nil
     }
 
