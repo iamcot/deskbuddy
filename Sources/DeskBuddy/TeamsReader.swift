@@ -375,7 +375,32 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
             continue
         }
 
-        guard subrole == "AXApplicationGroup", !desc.isEmpty else { continue }
+        guard subrole == "AXApplicationGroup" else { continue }
+
+        // Channel AXApplicationGroup: title = "Sender, Name text", desc is empty
+        // Chat AXApplicationGroup: desc/title = "text by Sender, Name"
+        let effectiveDesc = desc.isEmpty
+            ? (axStrEl(group, "AXTitle") ?? axStrEl(group, kAXTitleAttribute as String) ?? "")
+            : desc
+        guard !effectiveDesc.isEmpty else { continue }
+
+        // Remap for channel format "Sender, Name text" (no " by ")
+        if !effectiveDesc.contains(" by ") && effectiveDesc.contains(", ") {
+            if let commaRange = effectiveDesc.range(of: ", ") {
+                let afterComma = String(effectiveDesc[commaRange.upperBound...])
+                let words = afterComma.components(separatedBy: " ")
+                if words.count >= 2, words[0].first?.isUppercase == true {
+                    let lastName = String(effectiveDesc[..<commaRange.lowerBound])
+                    let firstName = words[0]
+                    let sender = "\(lastName), \(firstName)"
+                    let text = words.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                    if !text.isEmpty {
+                        messages.append(["sender": sender, "text": text, "timestamp": "", "date": currentDateHeader])
+                    }
+                }
+            }
+            continue
+        }
 
         var sender = ""
         func findSender(_ el: AXUIElement) {
@@ -402,7 +427,7 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         }
         findTime(group)
 
-        var text = desc
+        var text = effectiveDesc
         if !sender.isEmpty, text.hasPrefix(sender) {
             text = String(text.dropFirst(sender.count)).trimmingCharacters(in: .whitespaces)
         }
