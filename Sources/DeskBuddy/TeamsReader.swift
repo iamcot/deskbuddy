@@ -454,7 +454,7 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
 
     // Post-filter by date if requested
     let filteredMessages: [[String: String]]
-    if let d = date, !d.isEmpty, d != "debug" {
+    if let d = date, !d.isEmpty, d != "debug", d != "debug_channel" {
         let dLower = d.lowercased()
         filteredMessages = messages.filter { msg in
             let msgDate = (msg["date"] ?? "").lowercased()
