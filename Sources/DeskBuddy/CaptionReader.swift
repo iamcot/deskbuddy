@@ -141,13 +141,27 @@ final class CaptionReader: @unchecked Sendable {
 
         var snapshot: [(speaker: String?, text: String)] = []
         var lastSpeaker: String? = nil
+        var loggedOnce = false
 
         for row in rows {
             var rowChildrenRef: CFTypeRef?
             guard AXUIElementCopyAttributeValue(row, kAXChildrenAttribute as CFString, &rowChildrenRef) == .success,
                   let children = rowChildrenRef as? [AXUIElement], children.count >= 2 else { continue }
-            let speaker = strAttr(children[0], kAXValueAttribute as String)?.nilIfEmpty ?? lastSpeaker
-            let text    = strAttr(children[1], kAXValueAttribute as String) ?? ""
+            let speaker = strAttr(children[0], kAXValueAttribute as String)?.nilIfEmpty
+                ?? strAttr(children[0], "AXTitle")?.nilIfEmpty
+                ?? lastSpeaker
+            let text = strAttr(children[1], kAXValueAttribute as String)
+                ?? strAttr(children[1], "AXTitle")
+                ?? ""
+            if !loggedOnce {
+                let s0v = strAttr(children[0], kAXValueAttribute as String) ?? "nil"
+                let s0t = strAttr(children[0], "AXTitle") ?? "nil"
+                let s1v = strAttr(children[1], kAXValueAttribute as String) ?? "nil"
+                let s1t = strAttr(children[1], "AXTitle") ?? "nil"
+                logToFile("row[0] val='\(s0v)' title='\(s0t)'")
+                logToFile("row[1] val='\(s1v)' title='\(s1t)'")
+                loggedOnce = true
+            }
             guard !text.isEmpty else { continue }
             lastSpeaker = speaker
             snapshot.append((speaker: speaker, text: text))
@@ -314,8 +328,8 @@ final class CaptionReader: @unchecked Sendable {
             for waPath in [[0,1,0,0,0,0], [0,0,1,0,0,0]] {
                 if let webArea = navigateTo(win, path: waPath),
                    strAttr(webArea, kAXRoleAttribute as String) == "AXWebArea" {
-                    // Caption container: WebArea → AXWebApplication[0] → [0,0,0,4,0,0,0,2]
-                    if let container = navigateTo(webArea, path: [0,0,0,0,4,0,0,0,2]) {
+                    // Caption container: WebArea → [0,0,0,4,0,0,0,2,0,0,0]
+                    if let container = navigateTo(webArea, path: [0,0,0,4,0,0,0,2,0,0,0]) {
                         if isCaptionContainer(container) { return container }
                     }
                 }

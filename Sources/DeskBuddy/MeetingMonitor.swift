@@ -198,7 +198,7 @@ final class MeetingMonitor {
         // Caption container path from teams_captions.json:
         // WebArea → [0,0,0,4,0,0,0,2,0,0,0]
         // Try multiple paths since structure can vary
-        for path in [[0,0,0,0,4,0,0,0,2], [0,0,0,4,0,0,0,2]] {
+        for path in [[0,0,0,4,0,0,0,2,0,0,0], [0,0,0,0,4,0,0,0,2,0,0,0]] {
             if let el = axNavEl(webArea, path) {
                 var childrenRef: CFTypeRef?
                 guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
@@ -211,7 +211,7 @@ final class MeetingMonitor {
 
     private func findCaptionContainer(_ app: AXUIElement) -> AXUIElement? {
         guard let webArea = teamsWebAreaFromApp(app) else { return nil }
-        for path in [[0,0,0,0,4,0,0,0,2], [0,0,0,4,0,0,0,2]] {
+        for path in [[0,0,0,4,0,0,0,2,0,0,0], [0,0,0,0,4,0,0,0,2,0,0,0]] {
             if let el = axNavEl(webArea, path) {
                 var cr: CFTypeRef?
                 if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &cr) == .success,

@@ -12,16 +12,6 @@ struct MeetingBarView: View {
         return false
     }
 
-    @State private var now: Date = Date()
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
-    private var elapsed: Int {
-        if case .recording(_, _, let startedAt) = state {
-            return Int(now.timeIntervalSince(startedAt))
-        }
-        return 0
-    }
-
     var body: some View {
         HStack(spacing: 8) {
             switch state {
@@ -38,13 +28,6 @@ struct MeetingBarView: View {
         .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .onReceive(timer) { t in
-            now = t
-        }
-        .onAppear {
-            now = Date()
-        }
-        .id("meetingbar-\(isRecording)")  // force recreate khi state thay đổi
     }
 
     // MARK: - States
@@ -74,32 +57,35 @@ struct MeetingBarView: View {
     }
 
     private func recordingBar(title: String, meetingId: Int64, startedAt: Date) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(Color.red)
-                .frame(width: 7, height: 7)
-                .opacity(elapsed % 2 == 0 ? 1 : 0.3)
-            Text("CC")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(.red)
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Text("·")
-                .foregroundColor(.secondary)
-            Text(formatDuration(elapsed))
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundColor(.secondary)
-            Spacer()
-            Button("Catch up") {
-                onSendPrompt?("[catchup] Tóm tắt nhanh 10 phút gần nhất của cuộc họp #\(meetingId) đang diễn ra.")
+        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+            let secs = max(0, Int(context.date.timeIntervalSince(startedAt)))
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 7, height: 7)
+                    .opacity(secs % 2 == 0 ? 1 : 0.3)
+                Text("CC")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.red)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("·")
+                    .foregroundColor(.secondary)
+                Text(formatDuration(secs))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button("Catch up") {
+                    onSendPrompt?("[catchup] Tóm tắt nhanh 10 phút gần nhất của cuộc họp #\(meetingId) đang diễn ra.")
+                }
+                .buttonStyle(MeetingBarButtonStyle(color: .accentColor))
+                Button("Stop") {
+                    onStop?()
+                }
+                .buttonStyle(MeetingBarButtonStyle(color: .red))
             }
-            .buttonStyle(MeetingBarButtonStyle(color: .accentColor))
-            Button("Stop") {
-                onStop?()
-            }
-            .buttonStyle(MeetingBarButtonStyle(color: .red))
         }
     }
 
