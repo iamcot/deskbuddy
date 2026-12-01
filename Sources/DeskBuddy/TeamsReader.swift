@@ -242,6 +242,24 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
                       userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first"])
     }
 
+    // debug_channel: dump container children raw attrs
+    if date == "debug_channel" {
+        let contChildren = axChildrenEl(msgContainer)
+        let samples = contChildren.prefix(5).enumerated().map { (i, el) -> [String: Any] in
+            let role = axStrEl(el, kAXRoleAttribute as String) ?? "?"
+            let sub = axStrEl(el, kAXSubroleAttribute as String) ?? ""
+            var attrs: [String: String] = ["i": "\(i)", "role": role, "sub": sub]
+            for attr in ["AXTitle", kAXDescriptionAttribute as String, kAXValueAttribute as String] {
+                var v: CFTypeRef?; AXUIElementCopyAttributeValue(el, attr as CFString, &v)
+                if let s = v as? String, !s.isEmpty { attrs[attr] = String(s.prefix(60)) }
+                else if v != nil { attrs["_\(attr)"] = "<non-str>" }
+            }
+            attrs["children"] = "\(axChildrenEl(el).count)"
+            return attrs
+        }
+        return ["container_children": contChildren.count, "samples": samples] as [String: Any]
+    }
+
     let children = axChildrenEl(msgContainer)
     guard !children.isEmpty else {
         throw NSError(domain: "vn.deskbuddy", code: 5,
@@ -273,7 +291,6 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
 
     for group in children {
         let role    = axStrEl(group, kAXRoleAttribute as String) ?? ""
-        // Teams stores message text in AXTitle, not AXDescription
         let desc    = axStrEl(group, "AXTitle")
             ?? axStrEl(group, kAXTitleAttribute as String)
             ?? axStrEl(group, kAXDescriptionAttribute as String) ?? ""
@@ -333,48 +350,26 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         // Legacy AXApplicationGroup format
         guard inTargetSection else { continue }
 
-        // Channel AXGroup format: group children are AXGroup with title="Sender, Name text..."
-        if role == "AXGroup" && subrole != "AXApplicationGroup" {
-            // Try title directly — channel format: "Lastname, Firstname message text"
-            let titleStr = axStrEl(group, "AXTitle") ?? axStrEl(group, kAXTitleAttribute as String) ?? ""
-            if !titleStr.isEmpty && titleStr.contains(", ") {
-                // Parse "Lastname, Firstname rest of message"
-                if let commaRange = titleStr.range(of: ", ") {
-                    let afterComma = String(titleStr[commaRange.upperBound...])
+        // Channel/thread AXGroup with message content
+        if role == "AXGroup" && subrole != "AXApplicationGroup" && subrole != "AXEmptyGroup" {
+            if !desc.isEmpty && desc.contains(", ") {
+                // Format: "Lastname, Firstname message text"
+                if let commaRange = desc.range(of: ", ") {
+                    let afterComma = String(desc[commaRange.upperBound...])
                     let words = afterComma.components(separatedBy: " ")
                     if words.count >= 2, words[0].first?.isUppercase == true {
-                        let lastName = String(titleStr[..<commaRange.lowerBound])
+                        let lastName = String(desc[..<commaRange.lowerBound])
                         let firstName = words[0]
                         let sender = "\(lastName), \(firstName)"
                         let text = words.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
                         if !text.isEmpty {
                             messages.append(["sender": sender, "text": text, "timestamp": "", "date": currentDateHeader])
                         }
-                        continue
                     }
                 }
-            }
-            // Fallback: find AXStaticText children
-            let groupChildren = axChildrenEl(group)
-            var sender = ""
-            var text = ""
-            for child in groupChildren {
-                let r = axStrEl(child, kAXRoleAttribute as String) ?? ""
-                if r == "AXStaticText" {
-                    let v = axStrEl(child, kAXValueAttribute as String) ?? axStrEl(child, "AXTitle") ?? ""
-                    if !v.isEmpty {
-                        if sender.isEmpty { sender = v }
-                        else if text.isEmpty { text = v }
-                        else { break }
-                    }
-                }
-            }
-            if !sender.isEmpty, !text.isEmpty {
-                messages.append(["sender": sender, "text": text, "timestamp": "", "date": currentDateHeader])
             }
             continue
         }
-
         guard subrole == "AXApplicationGroup" else { continue }
         guard inTargetSection else { continue }
 
