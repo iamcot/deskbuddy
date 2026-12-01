@@ -155,7 +155,21 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
     // Debug: log WebArea child count
     let webAreaChildren = axChildrenEl(webArea).count
     if date == "debug" {
-        return ["webarea_children": webAreaChildren, "debug_stage": "webarea_found"] as [String: Any]
+        // Step through path [0,0,0,0,6,...] manually to find where it fails
+        var cur = webArea
+        var pathLog = "wa(\(webAreaChildren))"
+        for (i, idx) in [0,0,0,0,6,0,0,0,0,0,0,0].enumerated() {
+            let children = axChildrenEl(cur)
+            if idx >= children.count {
+                pathLog += " →step\(i)=FAIL(count=\(children.count))"
+                break
+            }
+            cur = children[idx]
+            let role = axStrEl(cur, kAXRoleAttribute as String) ?? "?"
+            let cnt = axChildrenEl(cur).count
+            pathLog += " →[\(idx)]\(role)(\(cnt))"
+        }
+        return ["webarea_children": webAreaChildren, "path_log": pathLog] as [String: Any]
     }
 
     // Try known fixed paths first (faster than BFS)
