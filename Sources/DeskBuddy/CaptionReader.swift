@@ -8,6 +8,7 @@ import ApplicationServices
 final class CaptionReader: @unchecked Sendable {
     var onLine: ((MeetingLine) -> Void)?
     var onStopped: (@Sendable () -> Void)?
+    var initialContainer: AXUIElement?  // set by MeetingMonitor before start()
 
     private let meetingId: Int64
     private let bundleId: String
@@ -68,8 +69,10 @@ final class CaptionReader: @unchecked Sendable {
 
     private func setup(pid: pid_t, appEl: AXUIElement) {
         logToFile("setup pid=\(pid)")
-        Thread.sleep(forTimeInterval: 0.5)  // brief wait after setting AX enhancements
+        Thread.sleep(forTimeInterval: 0.5)
         appElement = appEl
+        // Use pre-found container if available
+        if let c = initialContainer { containerElement = c; logToFile("using initialContainer") }
 
         // Register AXObserver — dùng passUnretained, lifetime được đảm bảo bởi pollTimer
         var obs: AXObserver?

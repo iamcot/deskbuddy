@@ -154,13 +154,22 @@ final class MeetingMonitor {
     // MARK: - Recording
 
     private func startRecording(title: String) {
-        captionGoneCount = 0  // reset counter khi bắt đầu ghi
-        let mid = MeetingStore.shared.createMeeting(title: title, startedAt: Date(),
-                                                     calendarEventId: nil)
+        captionGoneCount = 0
+        // Get caption container from current app element
+        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleId }) else { return }
+        let pid = app.processIdentifier
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
+        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+        AXUIElementSetMessagingTimeout(appEl, 1.0)
+        let container = findCaptionContainer(appEl)
+
+        let mid = MeetingStore.shared.createMeeting(title: title, startedAt: Date(), calendarEventId: nil)
         guard mid > 0 else { return }
         activeMeetingId = mid
 
         let reader = CaptionReader(meetingId: mid, bundleId: bundleId)
+        reader.initialContainer = container  // pass pre-found container
         reader.onLine = { line in
             MeetingStore.shared.insertLine(line)
         }
@@ -196,6 +205,18 @@ final class MeetingMonitor {
             }
         }
         return false
+    }
+
+    private func findCaptionContainer(_ app: AXUIElement) -> AXUIElement? {
+        guard let webArea = teamsWebAreaFromApp(app) else { return nil }
+        for path in [[0,0,0,0,4,0,0,0,2], [0,0,0,4,0,0,0,2]] {
+            if let el = axNavEl(webArea, path) {
+                var cr: CFTypeRef?
+                if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &cr) == .success,
+                   let rows = cr as? [AXUIElement], !rows.isEmpty { return el }
+            }
+        }
+        return nil
     }
 
     private func teamsWebAreaFromApp(_ app: AXUIElement) -> AXUIElement? {
