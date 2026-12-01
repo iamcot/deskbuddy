@@ -188,7 +188,11 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
                 axStrEl(child, kAXRoleAttribute as String) == "AXHeading" &&
                 !(axStrEl(child, "AXTitle") ?? "").isEmpty
             }.count
-            if headingsWithBy >= 1 || headingsAny >= 1 { msgContainer = node; break }
+            // Channel: children are AXGroup, count >= 3 is enough
+            let groupCount = children.prefix(10).filter { child in
+                axStrEl(child, kAXRoleAttribute as String) == "AXGroup"
+            }.count
+            if headingsWithBy >= 1 || headingsAny >= 1 || groupCount >= 3 { msgContainer = node; break }
         }
     }
 
@@ -316,7 +320,32 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
             continue
         }
         // Legacy AXApplicationGroup format
-        guard inTargetSection, subrole == "AXApplicationGroup", !desc.isEmpty else { continue }
+        guard inTargetSection else { continue }
+
+        // Channel AXGroup format: group contains sender + text as AXStaticText children
+        if role == "AXGroup" && subrole != "AXApplicationGroup" {
+            // Try to find sender (first AXStaticText) and text (second or deeper)
+            var sender = ""
+            var text = ""
+            let groupChildren = axChildrenEl(group)
+            for child in groupChildren {
+                let r = axStrEl(child, kAXRoleAttribute as String) ?? ""
+                if r == "AXStaticText" {
+                    let v = axStrEl(child, kAXValueAttribute as String) ?? axStrEl(child, "AXTitle") ?? ""
+                    if !v.isEmpty {
+                        if sender.isEmpty { sender = v }
+                        else if text.isEmpty { text = v }
+                        else { break }
+                    }
+                }
+            }
+            if !sender.isEmpty, !text.isEmpty {
+                messages.append(["sender": sender, "text": text, "timestamp": "", "date": currentDateHeader])
+            }
+            continue
+        }
+
+        guard subrole == "AXApplicationGroup", !desc.isEmpty else { continue }
 
         var sender = ""
         func findSender(_ el: AXUIElement) {
