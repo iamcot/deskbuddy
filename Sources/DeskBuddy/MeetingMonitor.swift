@@ -40,6 +40,7 @@ final class MeetingMonitor {
         MeetingStore.shared.endMeeting(mid, at: Date())
         onRecordingEnded?(mid)
         activeMeetingId = nil
+        promptedMeetingKey = nil  // allow re-prompt if caption comes back
     }
 
     func forceStartDebug() {
