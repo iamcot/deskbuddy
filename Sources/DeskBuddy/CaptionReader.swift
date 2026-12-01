@@ -3,7 +3,11 @@ import ApplicationServices
 
 // MARK: - CaptionReader
 // Đọc live captions từ Teams qua Accessibility API.
-// AXObserver + 500ms poll → snapshot [(speaker, text)] → dedup/chốt (B.3) → ghi DB.
+// Poll 500ms → đọc AX rows → track theo CFHash(element) → emit khi câu ổn định.
+//
+// Element identity: Teams giữ nguyên AXUIElement object cho mỗi caption row
+// (confirmed 42/46 hashes stable 20/20 polls). Dùng CFHash làm row ID thay vì
+// so sánh text — tránh hoàn toàn vấn đề duplicate từ cửa sổ trượt.
 
 final class CaptionReader: @unchecked Sendable {
     var onLine: ((MeetingLine) -> Void)?
@@ -19,9 +23,8 @@ final class CaptionReader: @unchecked Sendable {
     private var pollTimer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "vn.deskbuddy.captionreader", qos: .userInitiated)
 
-    // Dedup state
-    private var openEntries: [OpenEntry] = []
-    private var finalized: [FinalizedEntry] = []
+    // Element-based tracking: hash → entry
+    private var tracked: [CFHashCode: TrackedRow] = [:]
     private var containerMissingCount = 0
 
     init(meetingId: Int64, bundleId: String = "com.microsoft.teams2") {
@@ -44,7 +47,6 @@ final class CaptionReader: @unchecked Sendable {
     }
 
     func start() {
-        // Lấy PID và tạo app element trên main thread
         let pid = NSWorkspace.shared.runningApplications
             .first(where: { $0.bundleIdentifier == bundleId })?.processIdentifier
         guard let pid else {
@@ -52,7 +54,6 @@ final class CaptionReader: @unchecked Sendable {
             onStopped?()
             return
         }
-        // Set AX enhancements trên main thread — cần thiết trước khi navigate
         let el = AXUIElementCreateApplication(pid)
         AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
         AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
@@ -71,27 +72,22 @@ final class CaptionReader: @unchecked Sendable {
         logToFile("setup pid=\(pid)")
         Thread.sleep(forTimeInterval: 0.5)
         appElement = appEl
-        // Use pre-found container if available
         if let c = initialContainer { containerElement = c; logToFile("using initialContainer") }
 
-        // Register AXObserver — dùng passUnretained, lifetime được đảm bảo bởi pollTimer
         var obs: AXObserver?
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        AXObserverCreate(pid, { _, element, notif, ctx in
+        AXObserverCreate(pid, { _, _, _, ctx in
             guard let ctx = ctx else { return }
             let reader = Unmanaged<CaptionReader>.fromOpaque(ctx).takeUnretainedValue()
             reader.queue.async { reader.takeSnapshot() }
         }, &obs)
         axObserver = obs
 
-        // Poll every 500ms as backup
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
         timer.setEventHandler { [weak self] in self?.takeSnapshot() }
         timer.resume()
         pollTimer = timer
 
-        // Initial snapshot after 1s
         queue.asyncAfter(deadline: .now() + 1.0) { self.takeSnapshot() }
     }
 
@@ -103,8 +99,7 @@ final class CaptionReader: @unchecked Sendable {
             CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(obs), .defaultMode)
         }
         axObserver = nil
-        flushAllOpen()
-        NSLog("[CaptionReader] teardown called, stack: %@", Thread.callStackSymbols.prefix(5).joined(separator: "\n"))
+        flushAllTracked()
         DispatchQueue.main.async { [weak self] in self?.onStopped?() }
     }
 
@@ -113,7 +108,6 @@ final class CaptionReader: @unchecked Sendable {
     private func takeSnapshot() {
         guard let app = appElement else { return }
 
-        // Re-find container if nil or invalid
         if containerElement == nil {
             containerElement = findCaptionContainer(in: app)
             logToFile("re-find container: \(containerElement != nil ? "found" : "nil")")
@@ -126,207 +120,113 @@ final class CaptionReader: @unchecked Sendable {
         }
         containerMissingCount = 0
 
-        // Read caption rows
         var childrenRef: CFTypeRef?
         let axResult = AXUIElementCopyAttributeValue(container, kAXChildrenAttribute as CFString, &childrenRef)
         guard axResult == .success, let rows = childrenRef as? [AXUIElement] else {
-            if axResult == .invalidUIElement {
-                containerElement = nil
-            }
+            if axResult == .invalidUIElement { containerElement = nil }
             logToFile("snapshot axResult=\(axResult.rawValue)")
             return
         }
 
         logToFile("snapshot rows=\(rows.count)")
+        processRows(rows)
+    }
 
-        var snapshot: [(speaker: String?, text: String)] = []
+    // MARK: - Element-based tracking
+
+    private struct TrackedRow {
+        var hash: CFHashCode
+        var speaker: String?
+        var text: String
+        var firstSeen: Date
+        var lastChanged: Date
+        var emitted: Bool = false   // true = đã emit ra DB ít nhất 1 lần
+        var rowId: Int64?           // SQLite rowid nếu đã INSERT
+    }
+
+    private func processRows(_ rows: [AXUIElement]) {
+        let now = Date()
+        var seenHashes = Set<CFHashCode>()
         var lastSpeaker: String? = nil
-        var loggedOnce = false
 
         for row in rows {
+            let h = CFHash(row)
+            seenHashes.insert(h)
+
+            // Đọc nội dung row
             var rowChildrenRef: CFTypeRef?
             guard AXUIElementCopyAttributeValue(row, kAXChildrenAttribute as CFString, &rowChildrenRef) == .success,
                   let children = rowChildrenRef as? [AXUIElement], children.count >= 2 else { continue }
+
             let speaker = strAttr(children[0], kAXValueAttribute as String)?.nilIfEmpty
                 ?? strAttr(children[0], "AXTitle")?.nilIfEmpty
                 ?? lastSpeaker
             let text = strAttr(children[1], kAXValueAttribute as String)
                 ?? strAttr(children[1], "AXTitle")
                 ?? ""
-            if !loggedOnce {
-                let s0v = strAttr(children[0], kAXValueAttribute as String) ?? "nil"
-                let s0t = strAttr(children[0], "AXTitle") ?? "nil"
-                let s1v = strAttr(children[1], kAXValueAttribute as String) ?? "nil"
-                let s1t = strAttr(children[1], "AXTitle") ?? "nil"
-                logToFile("row[0] val='\(s0v)' title='\(s0t)'")
-                logToFile("row[1] val='\(s1v)' title='\(s1t)'")
-                loggedOnce = true
-            }
             guard !text.isEmpty else { continue }
             lastSpeaker = speaker
-            snapshot.append((speaker: speaker, text: text))
-        }
 
-        processSnapshot(snapshot)
-    }
-
-    // MARK: - Dedup / Finalize (B.3)
-
-    private struct OpenEntry {
-        var id: UUID = UUID()
-        var speaker: String?
-        var text: String
-        var firstSeen: Date = Date()
-        var lastChanged: Date = Date()
-    }
-
-    private struct FinalizedEntry {
-        var speaker: String?
-        var text: String
-        var startTs: Date
-        var endTs: Date
-    }
-
-    private func processSnapshot(_ snapshot: [(speaker: String?, text: String)]) {
-        let now = Date()
-
-        // Mark which open entries were seen this snapshot
-        var matched = Set<UUID>()
-
-        for (snapSpeaker, snapText) in snapshot {
-            if let idx = bestMatch(for: snapSpeaker, text: snapText, in: openEntries) {
-                let old = openEntries[idx].text
-                matched.insert(openEntries[idx].id)
-                if old != snapText {
-                    openEntries[idx].text = snapText
-                    openEntries[idx].lastChanged = now
+            if var entry = tracked[h] {
+                // Row đã biết — cập nhật nếu text thay đổi
+                if entry.text != text {
+                    entry.text = text
+                    entry.lastChanged = now
+                    entry.emitted = false  // cần emit lại bản mới
+                    tracked[h] = entry
+                }
+                // Emit nếu text ổn định 2.5s và chưa emit bản này
+                if !entry.emitted && now.timeIntervalSince(entry.lastChanged) >= 2.5 {
+                    emitRow(&tracked[h]!, at: now)
                 }
             } else {
-                openEntries.append(OpenEntry(speaker: snapSpeaker, text: snapText, firstSeen: now, lastChanged: now))
-                matched.insert(openEntries.last!.id)
+                // Row mới — tạo entry
+                tracked[h] = TrackedRow(hash: h, speaker: speaker, text: text,
+                                        firstSeen: now, lastChanged: now)
             }
         }
 
-        // Finalize entries that disappeared from snapshot or haven't changed in 2.5s
-        var toFinalize: [Int] = []
-        for (i, entry) in openEntries.enumerated() {
-            let disappeared = !matched.contains(entry.id)
-            let stale = now.timeIntervalSince(entry.lastChanged) >= 2.5
-            if disappeared || stale {
-                toFinalize.append(i)
+        // Row biến mất khỏi container → emit ngay nếu chưa emit
+        for h in tracked.keys where !seenHashes.contains(h) {
+            if !tracked[h]!.emitted {
+                emitRow(&tracked[h]!, at: now)
             }
-        }
-
-        for i in toFinalize.reversed() {
-            let entry = openEntries.remove(at: i)
-            commitEntry(entry, endTs: now)
-        }
-
-        // Also finalize entries that have a newer entry for same speaker
-        var speakerLatest: [String: Date] = [:]
-        for entry in openEntries {
-            let key = entry.speaker ?? ""
-            speakerLatest[key] = max(speakerLatest[key] ?? .distantPast, entry.firstSeen)
-        }
-        var toFinalizeOld: [Int] = []
-        for (i, entry) in openEntries.enumerated() {
-            let key = entry.speaker ?? ""
-            if let latest = speakerLatest[key], latest > entry.firstSeen {
-                toFinalizeOld.append(i)
-            }
-        }
-        for i in toFinalizeOld.reversed() {
-            let entry = openEntries.remove(at: i)
-            commitEntry(entry, endTs: now)
+            tracked.removeValue(forKey: h)
         }
     }
 
-    private func commitEntry(_ entry: OpenEntry, endTs: Date) {
-        guard !entry.text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-
-        let text = entry.text
-        // Dedup: scan all finalized within last 5 minutes for same speaker
-        let cutoff = endTs.addingTimeInterval(-300)
-        for (i, recent) in finalized.enumerated() {
-            guard recent.speaker == entry.speaker, recent.endTs >= cutoff else { continue }
-            if recent.text == text { return }  // exact duplicate
-            if recent.text.contains(text) { return }  // new is substring of existing
-            if text.contains(recent.text) {
-                // New is longer — update in place (no re-emit, DB row already written)
-                finalized[i] = FinalizedEntry(speaker: entry.speaker, text: text,
-                                              startTs: recent.startTs, endTs: endTs)
-                return
-            }
-        }
-
-        let line = FinalizedEntry(speaker: entry.speaker, text: text,
-                                  startTs: entry.firstSeen, endTs: endTs)
-        finalized.append(line)
-        if finalized.count > 200 { finalized.removeFirst(50) }
-
-        onLine?(MeetingLine(meetingId: meetingId, startTs: line.startTs, endTs: line.endTs,
-                            speaker: line.speaker, text: line.text))
+    private func emitRow(_ entry: inout TrackedRow, at now: Date) {
+        let text = entry.text.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { entry.emitted = true; return }
+        entry.emitted = true
+        let line = MeetingLine(meetingId: meetingId,
+                               startTs: entry.firstSeen, endTs: now,
+                               speaker: entry.speaker, text: text)
+        logToFile("emit speaker='\(entry.speaker ?? "?")' text='\(text.prefix(60))'")
+        onLine?(line)
     }
 
-    private func flushAllOpen() {
+    private func flushAllTracked() {
         let now = Date()
-        for entry in openEntries {
-            commitEntry(entry, endTs: now)
-        }
-        openEntries.removeAll()
-    }
-
-    // MARK: - Matching
-
-    private func bestMatch(for speaker: String?, text: String, in entries: [OpenEntry]) -> Int? {
-        var bestIdx: Int? = nil
-        var bestScore = 0.0
-
-        for (i, entry) in entries.enumerated() {
-            guard entry.speaker == speaker else { continue }
-            let score = matchScore(old: entry.text, new: text)
-            if score > bestScore && score >= 0.6 {
-                bestScore = score
-                bestIdx = i
+        for h in tracked.keys {
+            if !tracked[h]!.emitted {
+                emitRow(&tracked[h]!, at: now)
             }
         }
-        return bestIdx
+        tracked.removeAll()
     }
 
-    // Score: 1.0 if new starts with old (ignoring last 3 words), else word-overlap ratio
-    private func matchScore(old: String, new: String) -> Double {
-        let oldWords = old.split(separator: " ").map(String.init)
-        let newWords = new.split(separator: " ").map(String.init)
-
-        // New starts with old minus last 3 words
-        let trimCount = min(3, oldWords.count)
-        let trimmedOld = oldWords.dropLast(trimCount)
-        if !trimmedOld.isEmpty && newWords.starts(with: trimmedOld) {
-            return 1.0
-        }
-
-        // Word overlap
-        let oldSet = Set(oldWords)
-        let newSet = Set(newWords)
-        let common = oldSet.intersection(newSet).count
-        let total = max(oldSet.union(newSet).count, 1)
-        return Double(common) / Double(total)
-    }
-
-    // MARK: - Locator (from teams_captions.json path)
+    // MARK: - Locator
 
     private func findCaptionContainer(in app: AXUIElement) -> AXUIElement? {
         var windowsRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
               let windows = windowsRef as? [AXUIElement], !windows.isEmpty else { return nil }
 
-        // Try each window — meeting window may not be index 0
         for win in windows {
-            // Try both WebArea paths — [0,1,0,0,0,0] confirmed from ax-dump
             for waPath in [[0,1,0,0,0,0], [0,0,1,0,0,0]] {
                 if let webArea = navigateTo(win, path: waPath),
                    strAttr(webArea, kAXRoleAttribute as String) == "AXWebArea" {
-                    // Caption container: WebArea → [0,0,0,4,0,0,0,2,0,0,0]
                     if let container = navigateTo(webArea, path: [0,0,0,4,0,0,0,2,0,0,0]) {
                         if isCaptionContainer(container) { return container }
                     }
@@ -357,27 +257,6 @@ final class CaptionReader: @unchecked Sendable {
                let children = fc as? [AXUIElement], children.count >= 2 { return true }
         }
         return false
-    }
-
-    private func child(_ el: AXUIElement, at index: Int, role: String? = nil) -> AXUIElement? {
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
-              let children = ref as? [AXUIElement], index < children.count else { return nil }
-        let c = children[index]
-        if let role = role {
-            let r = strAttr(c, kAXRoleAttribute as String)
-            guard r == role else { return nil }
-        }
-        return c
-    }
-
-    private func child(_ el: AXUIElement, role: String, at index: Int) -> AXUIElement? {
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
-              let children = ref as? [AXUIElement] else { return nil }
-        let matching = children.filter { strAttr($0, kAXRoleAttribute as String) == role }
-        guard index < matching.count else { return nil }
-        return matching[index]
     }
 
     private func strAttr(_ el: AXUIElement, _ attr: String) -> String? {
