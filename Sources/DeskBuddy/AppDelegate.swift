@@ -162,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // Phase D — summary + add to inbox
             self.brain.send(
-                "[meeting-summary] Cuộc họp #\(meetingId) vừa kết thúc. Dùng get_transcript(meeting_id:\(meetingId)) để đọc transcript rồi: 1) Tóm tắt và lưu bằng save_meeting_summary() 2) Dùng add_inbox để lưu tóm tắt vào inbox với category='work', topic=tên cuộc họp. Chỉ ghi những gì có trong transcript, đánh dấu (unclear) chỗ không rõ.",
+                "[meeting-summary] Cuộc họp #\(meetingId) vừa kết thúc. Dùng get_transcript(meeting_id:\(meetingId)) để đọc transcript rồi: 1) Tóm tắt và lưu bằng save_meeting_summary() 2) Dùng add_inbox để lưu tóm tắt vào inbox với category='work', topic=tên cuộc họp 3) Với action item nào của tôi (is_mine=true), dùng add_task để thêm vào task list luôn. Chỉ ghi những gì có trong transcript, đánh dấu (unclear) chỗ không rõ.",
                 imagePaths: []
             )
             self.behaviorEngine.triggerFetch()
