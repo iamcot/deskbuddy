@@ -682,3 +682,57 @@ func teamsAxFind(query: String) -> String {
     out += "Searched \(count) nodes\n"
     return out.isEmpty ? "Not found\n" : out
 }
+
+// MARK: - parse calendar from ax-dump output
+
+func teamsParseCalendarFromAxDump(_ raw: String, date: String?) throws -> [[String: Any]] {
+    // ax-dump --find output: each match has Parent children with AXButton desc="Title, HH:mm to HH:mm, ..."
+    var results: [[String: Any]] = []
+    var seen = Set<String>()
+
+    // Find all lines with "desc=..." containing " to "
+    for line in raw.components(separatedBy: "\n") {
+        // Format: [1] AXButton desc=Title, HH:mm to HH:mm, ... title=...
+        guard line.contains(" to ") else { continue }
+        // Extract desc value
+        var desc = ""
+        if let r = line.range(of: "desc=") {
+            let after = String(line[r.upperBound...])
+            // desc ends at " title=" or end of line
+            if let titleRange = after.range(of: " title=") {
+                desc = String(after[..<titleRange.lowerBound])
+            } else {
+                desc = after.trimmingCharacters(in: .whitespaces)
+            }
+        }
+        guard !desc.isEmpty, desc.contains(" to "), !seen.contains(desc) else { continue }
+        seen.insert(desc)
+
+        let parts = desc.components(separatedBy: ", ")
+        guard parts.count >= 4 else { continue }
+        guard let timePart = parts.first(where: { $0.contains(" to ") }) else { continue }
+        let timeParts = timePart.components(separatedBy: " to ")
+        let startTime = timeParts[0]
+        let endTime = timeParts.count > 1 ? timeParts[1] : ""
+        let timeIdx = parts.firstIndex(where: { $0.contains(" to ") }) ?? 1
+        let title = parts[..<timeIdx].joined(separator: ", ")
+        let afterTime = Array(parts[(timeIdx+1)...])
+        // afterTime: dayOfWeek, "Month Day", "Year", "By Name", status?, flags?
+        var dateStr = afterTime.count >= 3 ? "\(afterTime[1]) \(afterTime[2])" : ""
+        if let fd = date, !fd.isEmpty, !dateStr.isEmpty, !dateStr.contains(fd.suffix(4)) { continue }
+        var organizer = ""; var status = ""
+        for part in afterTime.dropFirst(3) {
+            if part.hasPrefix("By ") { organizer = String(part.dropFirst(3)) }
+            else if ["Tentative","Accepted","Declined","None"].contains(part) { status = part }
+        }
+        var obj: [String: Any] = ["title": title, "start": startTime, "end": endTime, "date": dateStr]
+        if !organizer.isEmpty { obj["organizer"] = organizer }
+        if !status.isEmpty { obj["status"] = status }
+        results.append(obj)
+    }
+    if results.isEmpty {
+        throw NSError(domain: "vn.deskbuddy", code: 5,
+                      userInfo: [NSLocalizedDescriptionKey: "No calendar events found — open Calendar tab in Teams"])
+    }
+    return results
+}

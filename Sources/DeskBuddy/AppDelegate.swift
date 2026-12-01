@@ -39,7 +39,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                  limit: params["limit"] as? Int)
         }
         AppSocketServer.shared.register("teams.listCalendar") { params in
-            try teamsListCalendarAX(date: params["date"] as? String)
+            // Run ax-dump subprocess — it inherits AX permission from parent app
+            let binary = Bundle.main.executableURL!
+                .deletingLastPathComponent()
+                .appendingPathComponent("DeskBuddyMCP").path
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: binary)
+            task.arguments = ["ax-dump", "--bundle", "com.microsoft.teams2",
+                              "--find", "to 15:", "--depth", "60"]
+            let pipe = Pipe()
+            task.standardOutput = pipe
+            task.standardError = Pipe()
+            try task.run()
+            task.waitUntilExit()
+            let raw = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            return try teamsParseCalendarFromAxDump(raw, date: params["date"] as? String)
         }
         AppSocketServer.shared.register("teams.debug") { _ in
             teamsDebugProbe()
