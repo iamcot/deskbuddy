@@ -10,7 +10,9 @@ import ApplicationServices
 // so sánh text — tránh hoàn toàn vấn đề duplicate từ cửa sổ trượt.
 
 final class CaptionReader: @unchecked Sendable {
-    var onLine: ((MeetingLine) -> Void)?
+    var onInsert: ((MeetingLine) -> Int64)?   // INSERT row, trả rowId
+    var onUpdate: ((Int64, String, Date) -> Void)?  // UPDATE rowId với text mới
+    var onLine: ((MeetingLine) -> Void)?      // legacy, không dùng
     var onStopped: (@Sendable () -> Void)?
     var initialContainer: AXUIElement?  // set by MeetingMonitor before start()
 
@@ -140,8 +142,7 @@ final class CaptionReader: @unchecked Sendable {
         var text: String
         var firstSeen: Date
         var lastChanged: Date
-        var emitted: Bool = false   // true = đã emit ra DB ít nhất 1 lần
-        var rowId: Int64?           // SQLite rowid nếu đã INSERT
+        var rowId: Int64 = -1   // SQLite rowid sau khi INSERT
     }
 
     private func processRows(_ rows: [AXUIElement]) {
@@ -153,7 +154,6 @@ final class CaptionReader: @unchecked Sendable {
             let h = CFHash(row)
             seenHashes.insert(h)
 
-            // Đọc nội dung row
             var rowChildrenRef: CFTypeRef?
             guard AXUIElementCopyAttributeValue(row, kAXChildrenAttribute as CFString, &rowChildrenRef) == .success,
                   let children = rowChildrenRef as? [AXUIElement], children.count >= 2 else { continue }
@@ -168,51 +168,37 @@ final class CaptionReader: @unchecked Sendable {
             lastSpeaker = speaker
 
             if var entry = tracked[h] {
-                // Row đã biết — cập nhật nếu text thay đổi
                 if entry.text != text {
+                    // Text thay đổi → UPDATE row đã INSERT
                     entry.text = text
                     entry.lastChanged = now
-                    entry.emitted = false  // cần emit lại bản mới
                     tracked[h] = entry
-                }
-                // Emit nếu text ổn định 2.5s và chưa emit bản này
-                if !entry.emitted && now.timeIntervalSince(entry.lastChanged) >= 2.5 {
-                    emitRow(&tracked[h]!, at: now)
+                    if entry.rowId > 0 {
+                        onUpdate?(entry.rowId, text, now)
+                        logToFile("update rowId=\(entry.rowId) text='\(text.prefix(60))'")
+                    }
                 }
             } else {
-                // Row mới — tạo entry
-                tracked[h] = TrackedRow(hash: h, speaker: speaker, text: text,
-                                        firstSeen: now, lastChanged: now)
+                // Row mới → INSERT ngay
+                var entry = TrackedRow(hash: h, speaker: speaker, text: text,
+                                       firstSeen: now, lastChanged: now)
+                let line = MeetingLine(meetingId: meetingId, startTs: now, endTs: now,
+                                       speaker: speaker, text: text)
+                let rowId = onInsert?(line) ?? -1
+                entry.rowId = rowId
+                tracked[h] = entry
+                logToFile("insert rowId=\(rowId) speaker='\(speaker ?? "?")' text='\(text.prefix(60))'")
             }
         }
 
-        // Row biến mất khỏi container → emit ngay nếu chưa emit
+        // Row biến mất → không cần làm gì (đã INSERT, text cuối đã UPDATE)
         for h in tracked.keys where !seenHashes.contains(h) {
-            if !tracked[h]!.emitted {
-                emitRow(&tracked[h]!, at: now)
-            }
             tracked.removeValue(forKey: h)
         }
     }
 
-    private func emitRow(_ entry: inout TrackedRow, at now: Date) {
-        let text = entry.text.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { entry.emitted = true; return }
-        entry.emitted = true
-        let line = MeetingLine(meetingId: meetingId,
-                               startTs: entry.firstSeen, endTs: now,
-                               speaker: entry.speaker, text: text)
-        logToFile("emit speaker='\(entry.speaker ?? "?")' text='\(text.prefix(60))'")
-        onLine?(line)
-    }
-
     private func flushAllTracked() {
-        let now = Date()
-        for h in tracked.keys {
-            if !tracked[h]!.emitted {
-                emitRow(&tracked[h]!, at: now)
-            }
-        }
+        // Tất cả row đã được INSERT ngay khi thấy, không cần flush
         tracked.removeAll()
     }
 

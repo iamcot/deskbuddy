@@ -184,9 +184,12 @@ final class MeetingMonitor {
         activeMeetingId = mid
 
         let reader = CaptionReader(meetingId: mid, bundleId: bundleId)
-        reader.initialContainer = container  // pass pre-found container
-        reader.onLine = { line in
-            MeetingStore.shared.insertLine(line)
+        reader.initialContainer = container
+        reader.onInsert = { line in
+            MeetingStore.shared.insertLineReturningId(line)
+        }
+        reader.onUpdate = { rowId, text, endTs in
+            MeetingStore.shared.updateLine(rowId: rowId, text: text, endTs: endTs)
         }
         reader.onStopped = { [weak self] in
             Task { @MainActor in

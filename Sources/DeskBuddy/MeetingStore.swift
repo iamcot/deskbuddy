@@ -166,6 +166,40 @@ final class MeetingStore: @unchecked Sendable {
         }
     }
 
+    /// INSERT và trả về rowid — dùng bởi CaptionReader để UPDATE sau.
+    func insertLineReturningId(_ line: MeetingLine) -> Int64 {
+        var result: Int64 = -1
+        queue.sync {
+            let sql = "INSERT INTO meeting_lines (meeting_id, start_ts, end_ts, speaker, text) VALUES (?,?,?,?,?)"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, line.meetingId)
+            bind(stmt, 2, iso(line.startTs))
+            bind(stmt, 3, iso(line.endTs))
+            bind(stmt, 4, line.speaker)
+            bind(stmt, 5, line.text)
+            if sqlite3_step(stmt) == SQLITE_DONE {
+                result = sqlite3_last_insert_rowid(db)
+            }
+        }
+        return result
+    }
+
+    /// UPDATE text và end_ts cho một row đã INSERT.
+    func updateLine(rowId: Int64, text: String, endTs: Date) {
+        queue.sync {
+            let sql = "UPDATE meeting_lines SET text=?, end_ts=? WHERE id=?"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+            defer { sqlite3_finalize(stmt) }
+            bind(stmt, 1, text)
+            bind(stmt, 2, iso(endTs))
+            sqlite3_bind_int64(stmt, 3, rowId)
+            sqlite3_step(stmt)
+        }
+    }
+
     func endMeeting(_ id: Int64, at: Date) {
         queue.sync {
             var stmt: OpaquePointer?
