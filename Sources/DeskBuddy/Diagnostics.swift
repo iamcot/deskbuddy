@@ -262,8 +262,11 @@ enum Diagnostics {
             let ws = home.appendingPathComponent(".deskbuddy/workspace")
             let url = TranscriptLoader.transcriptURL(sessionId: sid, workspace: ws)
             if let text = try? String(contentsOf: url, encoding: .utf8) {
-                let lines = text.split(separator: "\n", omittingEmptySubsequences: true).suffix(300).map { line -> String in
-                    line.count > 20_000 ? String(line.prefix(2_000)) + "…[cắt \(line.count) ký tự]" : String(line)
+                let lines: [String] = text.split(separator: "\n", omittingEmptySubsequences: true).suffix(300).map { sub in
+                    let line = String(sub)
+                    guard line.count > 20_000 else { return line }
+                    let head = String(line.prefix(2_000))
+                    return head + "…[cắt \(line.count) ký tự]"
                 }
                 try? lines.joined(separator: "\n").write(to: work.appendingPathComponent("chat-transcript.jsonl"),
                                                          atomically: true, encoding: .utf8)
