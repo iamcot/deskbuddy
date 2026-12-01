@@ -59,7 +59,31 @@ enum TeamsReader {
     /// 4. Nếu chat đó đang unread: AXShowMenu trên tin cuối → menu item "Mark as unread".
     /// 5. Mở lại chat người dùng đang xem trước đó.
     /// Không gõ, không gửi, không xoá. Người gửi vẫn có thể thấy "Seen" (Teams gửi khi mở chat).
+    // MARK: trả lại focus
+    //
+    // AXPress/AXShowMenu trên Teams (Chromium) làm Teams tự nhảy lên trước và lấy bàn phím.
+    // Ghi nhớ app người dùng đang dùng lúc bắt đầu, sau mỗi thao tác kéo nó lên lại, để
+    // phím người dùng gõ không lọt vào ô soạn tin của Teams.
+    private static var userApp: NSRunningApplication?
+
+    private static func rememberUserApp() {
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.bundleIdentifier != ax.locators.bundleId { userApp = front }
+    }
+
+    private static func giveBackFocus() {
+        guard let app = userApp, !app.isTerminated else { return }
+        Thread.sleep(forTimeInterval: 0.15)   // Teams kích hoạt cửa sổ hơi trễ sau thao tác
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ax.locators.bundleId else { return }
+        DispatchQueue.main.async {
+            if app == NSRunningApplication.current { NSApp.activate(ignoringOtherApps: true) }
+            else { app.activate(options: []) }
+        }
+    }
+
     static func openAndReadChat(_ query: String, date: String?, limit: Int?, keepUnread: Bool) throws -> [String: Any] {
+        rememberUserApp()
+        defer { giveBackFocus() }
         let (app, _) = try ax.teamsApp()
         guard let win = ax.mainWindow(app), let wa = ax.webArea(of: win) else {
             throw TeamsError(code: .windowNotFound, hint: "Không thấy cửa sổ Teams. Nhờ người dùng mở cửa sổ Teams (không thu nhỏ).")
@@ -124,6 +148,8 @@ enum TeamsReader {
     /// đa ~30 s (giữ AX queue không quá lâu); còn chat chưa đọc thì trả `done: false` + `remaining`,
     /// bộ não gọi lại với `skip` = các chat đã đọc. Chỉ mở lại chat người dùng ở lượt cuối.
     static func readChatsSince(_ since: String?, skip: Set<String>, includeMuted: Bool) throws -> [String: Any] {
+        rememberUserApp()
+        defer { giveBackFocus() }
         let (app, _) = try ax.teamsApp()
         guard let win = ax.mainWindow(app), let wa = ax.webArea(of: win) else {
             throw TeamsError(code: .windowNotFound, hint: "Không thấy cửa sổ Teams. Nhờ người dùng mở cửa sổ Teams (không thu nhỏ).")
@@ -225,6 +251,7 @@ enum TeamsReader {
     }
 
     private static func press(_ el: AXUIElement) -> Bool {
+        defer { giveBackFocus() }
         if ax.perform(el, kAXPressAction as String) { return true }
         if ax.setSelected(el) { return true }
         for c in ax.children(el) where ax.perform(c, kAXPressAction as String) { return true }
@@ -261,7 +288,9 @@ enum TeamsReader {
         while Date() < end {
             Thread.sleep(forTimeInterval: 0.25)
             if let item = ax.search(from: win, match: mm, limits: mt.search ?? .search, stopAfter: 1).hits.first {
-                return ax.perform(item.element, kAXPressAction as String)
+                let ok = ax.perform(item.element, kAXPressAction as String)
+                giveBackFocus()
+                return ok
             }
         }
         DiagLog.write("teams", "Mark as unread menu item not found")
