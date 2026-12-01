@@ -116,6 +116,7 @@ func teamsWebAreaEl() throws -> AXUIElement {
     webAreaCache = nil  // always fresh for channel support
 
     let win = try teamsMainWindowEl()
+    let winTitle = axStrEl(win, kAXTitleAttribute as String) ?? "?"
 
     // Try known fixed paths — [0,0,1,0,0,0] confirmed from ax-dump for both chat and channel
     for path in [[0,0,1,0,0,0], [0,1,0,0,0,0], [0,0,0,0,0,0]] {
@@ -142,17 +143,22 @@ func teamsWebAreaEl() throws -> AXUIElement {
     }
 
     throw NSError(domain: "vn.deskbuddy", code: 3,
-                  userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
+                  userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found (win='\(winTitle)')"])
 }
 
 // MARK: - read chat
 
 func teamsReadChatAX(date: String?) throws -> [String: Any] {
-    webAreaCache = nil  // always fresh — different WebArea than listChats
+    webAreaCache = nil
     let webArea = try teamsWebAreaEl()
 
+    // Debug: log WebArea child count
+    let webAreaChildren = axChildrenEl(webArea).count
+    if date == "debug" {
+        return ["webarea_children": webAreaChildren, "debug_stage": "webarea_found"] as [String: Any]
+    }
+
     // Try known fixed paths first (faster than BFS)
-    // Chat: [0,0,0,0,6,0,0,0,0,0,0,0,2], Channel: [0,0,0,0,6,0,0,0,0,0,2,0,2]
     var msgContainer: AXUIElement?
     for path in [[0,0,0,0,6,0,0,0,0,0,0,0,2], [0,0,0,0,6,0,0,0,0,0,2,0,2],
                  [0,0,0,0,6,0,0,0,0,0,0,0],   // channel threads
