@@ -93,19 +93,11 @@ struct MeetingBarView: View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundColor(.green)
-                .font(.system(size: 12))
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Text("· \(duration) min")
+                .font(.system(size: 11))
+            Text("\(duration) min")
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
             Spacer()
-            Button("Catch up") {
-                onSendPrompt?("[catchup] Tóm tắt nhanh transcript cuộc họp #\(meetingId) đến giờ này.")
-            }
-            .buttonStyle(MeetingBarButtonStyle(color: .secondary))
             Button("Summary") {
                 onSendPrompt?("[meeting-summary] Tóm tắt cuộc họp #\(meetingId). Dùng get_transcript rồi save_meeting_summary.")
             }

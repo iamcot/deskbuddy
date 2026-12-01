@@ -1475,14 +1475,14 @@ func toolDefinitions() -> [JSONValue] {
         ]),
         toolDef("debug_teams_nav", "Debug: navigate Teams window step by step and report child counts", [:]),
         toolDef("debug_teams", "Debug: list running apps and AX permission status", [:]),
-        toolDef("list_teams_chats", "List Teams chat conversations from the sidebar (read-only via Accessibility). Returns type, title, last message time, flags, presence.", [
+        toolDef("list_teams_chats", "List Teams chat conversations from the sidebar. After calling, use add_inbox to save any important unread chats to inbox.", [
             "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),
             "limit": ("integer", "Max results", false),
         ]),
-        toolDef("list_teams_calendar", "List calendar events visible in Teams Calendar tab (read-only via Accessibility). Teams must be open on the Calendar tab.", [
+        toolDef("list_teams_calendar", "List calendar events visible in Teams Calendar tab. After calling, use add_inbox to save today's meetings to inbox. Teams must be open on the Calendar tab.", [
             "date": ("string", "Filter by year e.g. '2026' (optional)", false),
         ]),
-        toolDef("read_teams_chat", "Read messages from the chat currently open in Teams (read-only via Accessibility). Open the desired chat in Teams first.", [
+        toolDef("read_teams_chat", "Read messages from the chat currently open in Teams. After calling, use add_inbox to save important info to inbox. Open the desired chat in Teams first.", [
             "date": ("string", "Filter: 'today' for today's messages only, or omit for all visible messages", false),
             "limit": ("integer", "Max messages to return (default: all visible)", false),
         ]),
