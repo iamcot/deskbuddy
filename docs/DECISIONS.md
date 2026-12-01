@@ -120,3 +120,4 @@
 - Người dùng đồng ý: `list_teams_calendar` tự bấm nút Calendar ở thanh bên trái (AXCheckBox/AXToggleButton title "Calendar"), đọc theo **tuần** và bấm "Go to next/previous week" để phủ khoảng `from`–`to` (tối đa 8 tuần), rồi bấm "Go to today" và quay lại tab cũ (tên tab = phần đầu tiêu đề cửa sổ). Không dùng Month (Teams gom "+3 more"). Chỉ bấm điều hướng, không mở hay sửa sự kiện.
 - Lịch nằm trong iframe web area riêng ("Calendar - … - Outlook") bên trong web area chính; nút điều hướng nằm trong AXToolbar "Calendar toolbar" nên locator `calendarNav` không prune AXToolbar.
 - Timer làm mới lịch 5 phút/lần vẫn chỉ đọc khi tab Calendar đang mở, không bao giờ tự bấm.
+- Sau mỗi lần chuyển tuần phải **chờ Teams vẽ xong tuần đó** (có sự kiện mang ngày trong tuần) rồi mới đọc; bấm "Go to today"/tab khác lúc đang tải bị bỏ qua nên phải kiểm tra rồi thử lại (diag 233157). Không bấm next/previous lại khi chưa thấy tuần (tuần trống cũng không có sự kiện).
