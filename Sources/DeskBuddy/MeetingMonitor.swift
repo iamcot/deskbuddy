@@ -114,7 +114,19 @@ final class MeetingMonitor {
         AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
         AXUIElementSetMessagingTimeout(appEl, 0.5)
 
-        let captionVisible = isCaptionContainerVisible(appEl)
+        // Check if meeting window still exists
+        var winRef: CFTypeRef?
+        let winCount = AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &winRef) == .success
+            ? (winRef as? [AXUIElement])?.count ?? 0 : 0
+        let meetingWindowGone = captionReader != nil && winCount <= 1
+
+        let captionVisible = !meetingWindowGone && isCaptionContainerVisible(appEl)
+
+        if meetingWindowGone {
+            // Meeting window closed → stop immediately
+            forceStop()
+            return
+        }
 
         if captionVisible {
             noCapsBubbleShown = false
