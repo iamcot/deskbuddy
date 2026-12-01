@@ -178,7 +178,7 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
                 axStrEl(child, kAXRoleAttribute as String) == "AXHeading" &&
                 !(axStrEl(child, "AXTitle") ?? "").isEmpty
             }.count
-            if headingsWithBy >= 1 || headingsAny >= 3 { msgContainer = node; break }
+            if headingsWithBy >= 1 || headingsAny >= 1 { msgContainer = node; break }
         }
     }
 
