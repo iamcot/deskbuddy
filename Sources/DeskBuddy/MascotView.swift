@@ -3,10 +3,27 @@ import Combine
 
 /// Skin hiện tại của nhân vật. Lưu vào UserDefaults.
 enum MascotSkin: String, CaseIterable {
-    case crab, cat
-    var displayName: String { rawValue.capitalized }
-    var filePrefix: String { self == .crab ? "crab_" : "" }
-    var jsonName: String { rawValue == "crab" ? "crab_sheet" : "cat_sheet" }
+    case crab, cat, octopus
+    var displayName: String {
+        switch self {
+        case .crab: return "Crab"
+        case .cat: return "Cat"
+        case .octopus: return "Octopus"
+        }
+    }
+    /// Tên file frame: `<prefix><state>_<i>.png` trong Resources/mascot.
+    var filePrefix: String {
+        switch self {
+        case .crab: return "crab_"
+        case .cat: return ""
+        case .octopus: return "octopus_"
+        }
+    }
+    var jsonName: String { "\(rawValue)_sheet" }
+    /// Đã có ảnh trong bundle chưa (octopus chỉ hiện trong menu khi đã chạy tools/prepare_octopus.py).
+    var isAvailable: Bool {
+        Bundle.module.url(forResource: "\(filePrefix)idle_0", withExtension: "png", subdirectory: "mascot") != nil
+    }
 
     static var current: MascotSkin {
         get { MascotSkin(rawValue: UserDefaults.standard.string(forKey: "deskbuddy.skin") ?? "crab") ?? .crab }
@@ -16,30 +33,91 @@ enum MascotSkin: String, CaseIterable {
 
 // MARK: - SpriteSheet JSON
 
+/// Bảng tên trên ngực (skin bạch tuộc): hình chữ nhật chuẩn hoá 0–1 trong ô, gốc trên trái.
+struct PlateRect: Equatable {
+    var x: Double, y: Double, w: Double, h: Double
+}
+
 struct SpriteSheetMeta {
     let cell: Int
     /// badgeAnchors[state][frame] = (x, y) normalized 0-1, origin top-left of cell
     let badgeAnchors: [String: [(Double, Double)]]
+    /// Skin có bảng tên (octopus): plates[state][frame]. Rỗng = dùng badge tròn như crab.
+    var plates: [String: [PlateRect]] = [:]
+    /// Đầu xúc tu để gắn giấy: paperAnchors[state][frame][i], i theo thứ tự hiện giấy.
+    var paperAnchors: [String: [[(Double, Double)]]] = [:]
+    /// Chiều rộng tờ giấy theo % chiều rộng ô, và điểm cầm (pivot) trong ảnh giấy.
+    var paperScale: Double = 0.16
+    var paperPivot: (Double, Double) = (0.5, 0.85)
+
+    var usesPlate: Bool { !plates.isEmpty }
 
     static func load(skin: MascotSkin) -> SpriteSheetMeta? {
         guard let url = Bundle.module.url(forResource: skin.jsonName, withExtension: "json",
                                           subdirectory: "mascot"),
-              let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+              let data = try? Data(contentsOf: url)
         else { return nil }
+        return parse(data)
+    }
+
+    /// Tách riêng để test được bằng json mẫu.
+    static func parse(_ data: Data) -> SpriteSheetMeta? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let cell = json["cell"] as? Int ?? 237
         var anchors: [String: [(Double, Double)]] = [:]
         if let raw = json["badgeAnchors"] as? [String: [[Double]]] {
             for (k, v) in raw {
-                anchors[k] = v.map { ($0[0], $0[1]) }
+                anchors[k] = v.filter { $0.count >= 2 }.map { ($0[0], $0[1]) }
             }
         }
-        return SpriteSheetMeta(cell: cell, badgeAnchors: anchors)
+        var meta = SpriteSheetMeta(cell: cell, badgeAnchors: anchors)
+        if let raw = json["plates"] as? [String: [[Double]]] {
+            for (k, v) in raw {
+                meta.plates[k] = v.filter { $0.count >= 4 }.map { PlateRect(x: $0[0], y: $0[1], w: $0[2], h: $0[3]) }
+            }
+        }
+        if let raw = json["paperAnchors"] as? [String: [[[Double]]]] {
+            for (k, frames) in raw {
+                meta.paperAnchors[k] = frames.map { pts in pts.filter { $0.count >= 2 }.map { ($0[0], $0[1]) } }
+            }
+        }
+        if let paper = json["paper"] as? [String: Any] {
+            if let s = paper["scale"] as? Double { meta.paperScale = s }
+            if let p = paper["pivot"] as? [Double], p.count >= 2 { meta.paperPivot = (p[0], p[1]) }
+        }
+        return meta
     }
 
     func badgeAnchor(state: String, frame: Int) -> (Double, Double) {
         guard let frames = badgeAnchors[state], frame < frames.count else { return (0.5, 0.08) }
         return frames[frame]
+    }
+
+    /// Frame thiếu thì lấy frame gần nhất cùng state, state thiếu thì lấy idle.
+    func plate(state: String, frame: Int) -> PlateRect? {
+        guard let frames = plates[state] ?? plates["idle"], !frames.isEmpty else { return nil }
+        return frames[min(frame, frames.count - 1)]
+    }
+
+    func paperAnchors(state: String, frame: Int) -> [(Double, Double)] {
+        guard let frames = paperAnchors[state] ?? paperAnchors["idle"], !frames.isEmpty else { return [] }
+        return frames[min(frame, frames.count - 1)]
+    }
+}
+
+/// Cách hiện số session trên bảng tên và số tờ giấy (skin bạch tuộc). Thuần, có test.
+enum SessionDisplay {
+    static let maxPapers = 8
+
+    /// nil = không hiện gì (0 session). Quá 8 thì "8+".
+    static func plateText(count: Int) -> String? {
+        if count <= 0 { return nil }
+        return count > maxPapers ? "\(maxPapers)+" : "\(count)"
+    }
+
+    /// Số tờ giấy cầm trên xúc tu: bằng số session, tối đa 8 (và tối đa số đầu xúc tu có).
+    static func paperCount(count: Int, anchors: Int) -> Int {
+        max(0, min(count, maxPapers, anchors))
     }
 }
 
@@ -64,6 +142,16 @@ enum MascotSprites {
         return img
     }
 
+    /// Tờ giấy thứ i (0–7) của skin có bảng tên: `<prefix>paper_<i>.png`.
+    static func paper(_ index: Int, skin: MascotSkin = .current) -> NSImage? {
+        let name = "\(skin.filePrefix)paper_\(index)"
+        if let img = cache[name] { return img }
+        guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "mascot"),
+              let img = NSImage(contentsOf: url) else { return nil }
+        cache[name] = img
+        return img
+    }
+
     static func meta(skin: MascotSkin = .current) -> SpriteSheetMeta? {
         if let cached = metaCache[skin.rawValue] { return cached }
         let result = SpriteSheetMeta.load(skin: skin)
@@ -80,8 +168,42 @@ let mascotFrameCount = 4
 
 // MARK: - MascotFigure (dùng chung cho cửa sổ pet và Gallery — DECISIONS §6)
 
-/// Sprite + item (một view, chung frame) + badge. Lật ngang cả nhóm sprite/item;
-/// badge nằm ngoài nhóm để số không bị lật. Toạ độ đổi qua MascotGeometry.
+/// Một tờ giấy cầm trên đầu xúc tu (skin bạch tuộc). Toạ độ chuẩn hoá trong ô, chưa lật.
+struct PlacedPaper: Identifiable {
+    let id: Int
+    let image: NSImage
+    let anchor: NormPoint
+}
+
+/// Lớp số session + giấy của skin có bảng tên. nil = skin dùng badge tròn.
+struct PlateOverlay {
+    let plate: PlateRect
+    let text: String?          // nil = bảng trống
+    let papers: [PlacedPaper]
+    let paperScale: CGFloat
+    let paperPivot: NormPoint
+
+    @MainActor
+    static func make(meta: SpriteSheetMeta?, skin: MascotSkin, state: String, frame: Int,
+                     count: Int, visible: Bool) -> PlateOverlay? {
+        guard let meta, meta.usesPlate, let plate = meta.plate(state: state, frame: frame) else { return nil }
+        let n = visible ? count : 0
+        let anchors = meta.paperAnchors(state: state, frame: frame)
+        let k = SessionDisplay.paperCount(count: n, anchors: anchors.count)
+        var papers: [PlacedPaper] = []
+        for i in 0..<k {
+            guard let img = MascotSprites.paper(i, skin: skin) else { continue }
+            papers.append(PlacedPaper(id: i, image: img,
+                                      anchor: NormPoint(CGFloat(anchors[i].0), CGFloat(anchors[i].1))))
+        }
+        return PlateOverlay(plate: plate, text: SessionDisplay.plateText(count: n), papers: papers,
+                            paperScale: CGFloat(meta.paperScale),
+                            paperPivot: NormPoint(CGFloat(meta.paperPivot.0), CGFloat(meta.paperPivot.1)))
+    }
+}
+
+/// Sprite + item (một view, chung frame) + badge. Lật ngang cả nhóm sprite/item/giấy;
+/// badge và số trên bảng tên nằm ngoài nhóm để số không bị lật. Toạ độ đổi qua MascotGeometry.
 struct MascotFigure: View {
     let image: NSImage?
     let items: [PlacedItem]
@@ -91,19 +213,33 @@ struct MascotFigure: View {
     let badgeColor: Color?
     let badgeAnchor: NormPoint
     var badgeBounce: CGFloat = 1.0
+    var plate: PlateOverlay? = nil
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let img = image {
-                MascotBody(spriteImage: img, items: items, size: size)
-                    .scaleEffect(x: flipped ? -1 : 1, y: 1, anchor: .center)
+                ZStack(alignment: .topLeading) {
+                    MascotBody(spriteImage: img, items: items, size: size)
+                    if let plate { PaperLayer(overlay: plate, size: size) }
+                }
+                .frame(width: size, height: size)
+                .scaleEffect(x: flipped ? -1 : 1, y: 1, anchor: .center)
             } else {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(badgeColor ?? .gray)
                     .frame(width: size * 0.87, height: size * 0.87)
             }
 
-            if badgeCount >= 1, let color = badgeColor {
+            if let plate {
+                if let text = plate.text, let color = badgeColor {
+                    let r = MascotGeometry(size: size, padding: 0, flipped: flipped).plateRect(plate.plate)
+                    PixelText(text: text, color: color)
+                        .frame(width: r.width, height: r.height)
+                        .scaleEffect(badgeBounce)
+                        .offset(x: r.minX, y: r.minY)
+                        .zIndex(10)
+                }
+            } else if badgeCount >= 1, let color = badgeColor {
                 let badgeSize: CGFloat = size * 0.26
                 let o = MascotGeometry(size: size, padding: 0, flipped: flipped)
                     .badgeOrigin(anchor: badgeAnchor, badgeSize: badgeSize)
@@ -119,6 +255,76 @@ struct MascotFigure: View {
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// Giấy trên đầu xúc tu. Nằm trong nhóm bị lật nên dùng geometry không lật.
+struct PaperLayer: View {
+    let overlay: PlateOverlay
+    let size: CGFloat
+
+    var body: some View {
+        let g = MascotGeometry(size: size, padding: 0, flipped: false)
+        ZStack(alignment: .topLeading) {
+            ForEach(overlay.papers) { p in
+                let w = overlay.paperScale * size
+                let h = w * p.image.size.height / max(p.image.size.width, 1)
+                let c = g.itemCenter(slot: p.anchor, pivot: overlay.paperPivot, itemSize: CGSize(width: w, height: h))
+                Image(nsImage: p.image)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: w, height: h)
+                    .position(x: c.x, y: c.y)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// Font pixel 3×5 vẽ bằng Canvas (không bundle font, không tải mạng). Mỗi glyph là 5 hàng bit.
+enum PixelFont {
+    static let glyphs: [Character: [UInt8]] = [
+        "0": [0b111, 0b101, 0b101, 0b101, 0b111],
+        "1": [0b010, 0b110, 0b010, 0b010, 0b111],
+        "2": [0b111, 0b001, 0b111, 0b100, 0b111],
+        "3": [0b111, 0b001, 0b111, 0b001, 0b111],
+        "4": [0b101, 0b101, 0b111, 0b001, 0b001],
+        "5": [0b111, 0b100, 0b111, 0b001, 0b111],
+        "6": [0b111, 0b100, 0b111, 0b101, 0b111],
+        "7": [0b111, 0b001, 0b010, 0b010, 0b010],
+        "8": [0b111, 0b101, 0b111, 0b101, 0b111],
+        "9": [0b111, 0b101, 0b111, 0b001, 0b111],
+        "+": [0b000, 0b010, 0b111, 0b010, 0b000],
+    ]
+    /// Độ rộng chuỗi theo đơn vị pixel font (3 cột mỗi chữ, cách 1 cột).
+    static func width(of text: String) -> Int { max(0, text.count * 4 - 1) }
+}
+
+struct PixelText: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let cols = CGFloat(PixelFont.width(of: text))
+            guard cols > 0 else { return }
+            // Ô pixel nguyên (pt), vừa 80% rộng và 70% cao của bảng.
+            let px = max(1, floor(min(sz.width * 0.8 / cols, sz.height * 0.7 / 5)))
+            let ox = ((sz.width - cols * px) / 2).rounded()
+            let oy = ((sz.height - 5 * px) / 2).rounded()
+            var path = Path()
+            for (i, ch) in text.enumerated() {
+                guard let rows = PixelFont.glyphs[ch] else { continue }
+                for (r, bits) in rows.enumerated() {
+                    for c in 0..<3 where (bits >> (2 - c)) & 1 == 1 {
+                        path.addRect(CGRect(x: ox + CGFloat(i * 4 + c) * px, y: oy + CGFloat(r) * px,
+                                            width: px, height: px))
+                    }
+                }
+            }
+            ctx.fill(path, with: .color(color))
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -170,7 +376,9 @@ struct MascotView: View {
                      items: items, size: spriteSize, flipped: spriteFlipped,
                      badgeCount: badgeCount, badgeColor: badgeColor,
                      badgeAnchor: NormPoint(CGFloat(rawAnchor.0), CGFloat(rawAnchor.1)),
-                     badgeBounce: badgeBounce)
+                     badgeBounce: badgeBounce,
+                     plate: PlateOverlay.make(meta: meta, skin: skin, state: artState.rawValue, frame: frame,
+                                              count: badgeCount, visible: badgeColor != nil))
         .id(tickerInterval)
         .onReceive(ticker) { _ in
             frame = (frame + 1) % mascotFrameCount

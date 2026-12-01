@@ -501,7 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let skinItem = NSMenuItem(title: "Skin", action: nil, keyEquivalent: "")
         let skinMenu = NSMenu()
-        for skin in MascotSkin.allCases {
+        for skin in MascotSkin.allCases where skin.isAvailable || skin == model.skin {
             let mi = NSMenuItem(title: skin.displayName, action: #selector(selectSkin(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = skin.rawValue
