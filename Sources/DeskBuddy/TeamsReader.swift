@@ -156,7 +156,7 @@ enum TeamsReader {
                 entry["messages"] = res["messages"]
             } else {
                 Thread.sleep(forTimeInterval: 0.6); ax.forget("chatMessages")
-                entry["messages"] = (try? readChat(date: "today", limit: 40))?["messages"] ?? []
+                entry["messages"] = (try? readChat(date: "today", limit: 40))?["messages"] ?? [Any]()
             }
             if wasUnread {
                 let ok = markLastMessageUnread(win: win, wa: wa)
