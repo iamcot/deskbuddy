@@ -64,6 +64,7 @@ struct ChatMessageView: View {
         HStack {
             Spacer(minLength: 40)
             VStack(alignment: .trailing, spacing: 6) {
+                // layoutPriority: bong bóng nhận bề rộng còn lại trước Spacer, chữ xuống dòng trong đó.
                 ForEach(message.imagePaths, id: \.self) { path in
                     if let img = NSImage(contentsOfFile: path) {
                         Image(nsImage: img).resizable().scaledToFit()
@@ -77,11 +78,13 @@ struct ChatMessageView: View {
                     // Bôi đen để copy một phần (⌘C / chuột phải > Copy). NSTextView chỉ đọc,
                     // không dùng .textSelection (nhấp nháy, có lúc mất chữ).
                     SelectableText(text: message.text)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 12).fill(ChatTheme.userBubble))
                     CopyButton(text: message.text).opacity(hovering ? 1 : 0)
                 }
             }
+            .layoutPriority(1)
         }
     }
 

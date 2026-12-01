@@ -14,15 +14,24 @@ struct SelectableText: NSViewRepresentable {
     /// Markdown inline (đậm, nghiêng, `code`, link) → thuộc tính; giữ nguyên xuống dòng.
     var markdown: Bool = false
 
+    /// Bề rộng khung chữ đi theo frame do SwiftUI đặt (không để NSTextView tự giữ bề rộng cũ).
+    final class WrappingTextView: NSTextView {
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            textContainer?.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
+        }
+    }
+
     func makeNSView(context: Context) -> NSTextView {
-        let tv = NSTextView()
+        let tv = WrappingTextView()
         tv.isEditable = false
         tv.isSelectable = true
         tv.isRichText = true
         tv.drawsBackground = false
         tv.textContainerInset = .zero
         tv.textContainer?.lineFragmentPadding = 0
-        tv.textContainer?.widthTracksTextView = true
+        tv.textContainer?.widthTracksTextView = false
+        tv.textContainer?.lineBreakMode = .byWordWrapping
         tv.isVerticallyResizable = false
         tv.isHorizontallyResizable = false
         tv.setContentHuggingPriority(.required, for: .vertical)
@@ -42,13 +51,20 @@ struct SelectableText: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView tv: NSTextView, context: Context) -> CGSize? {
         guard let lm = tv.layoutManager, let tc = tv.textContainer else { return nil }
-        let maxW = proposal.width ?? 600
+        // Đề xuất nil/vô hạn (lượt đo kích thước lý tưởng) → chặn ở bề rộng hợp lý, không trả 600
+        // cố định: bong bóng từng tràn ra ngoài khung chat và chữ không xuống dòng.
+        var maxW = proposal.width ?? 360
+        if !maxW.isFinite || maxW > 2000 { maxW = 360 }
+        maxW = max(maxW, 40)
         // Đo bề rộng tự nhiên (cho bong bóng người dùng co theo chữ), rồi chặn theo maxW.
         tc.containerSize = NSSize(width: maxW, height: .greatestFiniteMagnitude)
         lm.ensureLayout(for: tc)
         let used = lm.usedRect(for: tc)
         let w = min(maxW, ceil(used.width) + 1)
-        return CGSize(width: w, height: ceil(used.height))
+        // Đo lại theo bề rộng thật để chiều cao khớp số dòng.
+        tc.containerSize = NSSize(width: w, height: .greatestFiniteMagnitude)
+        lm.ensureLayout(for: tc)
+        return CGSize(width: w, height: ceil(lm.usedRect(for: tc).height))
     }
 
     private func apply(_ tv: NSTextView) {
