@@ -64,7 +64,8 @@ enum TeamsReader {
     // AXPress/AXShowMenu trên Teams (Chromium) làm Teams tự nhảy lên trước và lấy bàn phím.
     // Ghi nhớ app người dùng đang dùng lúc bắt đầu, sau mỗi thao tác kéo nó lên lại, để
     // phím người dùng gõ không lọt vào ô soạn tin của Teams.
-    private static var userApp: NSRunningApplication?
+    // Chỉ dùng trên hàng đợi AX tuần tự của socket server.
+    nonisolated(unsafe) private static var userApp: NSRunningApplication?
 
     private static func rememberUserApp() {
         let front = NSWorkspace.shared.frontmostApplication
