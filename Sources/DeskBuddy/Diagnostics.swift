@@ -95,11 +95,25 @@ enum Diagnostics {
         let lastSpawn = brainLog.lastIndex { $0.contains(" spawn ") }
         let lastExit = brainLog.lastIndex { $0.contains(" exit ") || $0.contains("spawn FAILED") }
         if let s = lastSpawn, lastExit == nil || lastExit! < s {
+            // claude -p (stream-json) chỉ gửi system/init sau tin nhắn đầu tiên, nên khi chưa có
+            // init thì xem mcp.log: MCP đã trả tools/list sau lần spawn này chưa.
             let initLine = brainLog[s...].last { $0.contains(" init ") }
-            let mcpOK = initLine.map { !$0.contains("deskbuddyTools=0") } ?? false
-            out.append(DiagCheck(name: "Bộ não", status: mcpOK ? .ok : .warn,
-                                 detail: mcpOK ? "đang chạy, MCP deskbuddy đã nạp" : "đang chạy nhưng chưa thấy tool deskbuddy",
-                                 fix: mcpOK ? "" : "Khởi động lại bộ não (menu hoặc /restart). Nếu vẫn lỗi, gửi gói chẩn đoán."))
+            let spawnTs = String(brainLog[s].prefix(20))
+            let mcpListed = DiagLog.tail("mcp", lines: 200).contains {
+                $0.contains("tools/list ok") && String($0.prefix(20)) >= spawnTs
+            }
+            if let initLine {
+                let ok = !initLine.contains("deskbuddyTools=0")
+                out.append(DiagCheck(name: "Bộ não", status: ok ? .ok : .fail,
+                                     detail: ok ? "đang chạy, MCP deskbuddy đã nạp" : "đang chạy nhưng không có tool deskbuddy",
+                                     fix: ok ? "" : "Khởi động lại bộ não (menu hoặc /restart). Nếu vẫn lỗi, gửi gói chẩn đoán."))
+            } else if mcpListed {
+                out.append(DiagCheck(name: "Bộ não", status: .ok, detail: "đang chạy, MCP deskbuddy đã trả danh sách tool"))
+            } else {
+                out.append(DiagCheck(name: "Bộ não", status: .info,
+                                     detail: "đang chạy, chưa nhận tin nào nên chưa xác nhận được MCP",
+                                     fix: "Gửi một tin bất kỳ trong chat rồi chạy lại kiểm tra."))
+            }
         } else if lastExit != nil {
             out.append(DiagCheck(name: "Bộ não", status: .fail, detail: "đã dừng (xem logs/brain.log)",
                                  fix: "Chọn \"Khởi động lại bộ não\" trong menu."))

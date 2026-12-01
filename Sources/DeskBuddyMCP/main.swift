@@ -1127,12 +1127,25 @@ while let line = readLine(strippingNewline: true) {
     guard let data = line.data(using: .utf8),
           let req = try? dec.decode(Request.self, from: data) else { continue }
 
-    var resp = Response(id: req.id)
+    // JSON-RPC: notification (không có id, ví dụ notifications/initialized) thì KHÔNG trả lời.
+    // Trước đây trả lỗi "Method not found" cho cả notification.
+    let isNotification: Bool = {
+        guard let id = req.id else { return true }
+        if case .null = id { return true }
+        return false
+    }()
+    if isNotification {
+        _ = try? handle(method: req.method, params: req.params)
+        continue
+    }
+    let reqId = req.id
+    var resp = Response(id: reqId)
     let started = Date()
     let toolName = req.method == "tools/call" ? (req.params?["name"]?.stringValue ?? "?") : nil
     do {
         resp.result = try handle(method: req.method, params: req.params)
         if let t = toolName { mcpLog("tool \(t) ok \(Int(Date().timeIntervalSince(started) * 1000))ms") }
+        else if req.method == "initialize" || req.method == "tools/list" { mcpLog("\(req.method) ok") }
     } catch let e as NSError {
         resp.error = RPCError(code: e.code == 0 ? -32603 : e.code,
                               message: e.localizedDescription)
