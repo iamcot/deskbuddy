@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var catchupHotkey: GlobalHotkey!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DiagLog.pruneOld(days: 7)
+        DiagLog.write("app", "launch version=\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") build=\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?") macOS=\(ProcessInfo.processInfo.operatingSystemVersionString) ax=\(AXIsProcessTrusted())")
         // Request Accessibility permission (cần để đọc Teams captions + chat)
         let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
@@ -62,6 +64,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let query = params["query"] as? String ?? ""
             return teamsAxFind(query: query)
         }
+        // Hỏi quyền cho bộ não (--permission-prompt-tool → MCP → socket). Không dùng AX,
+        // chờ user tối đa 2 phút nên chạy ngoài AX queue.
+        AppSocketServer.shared.registerWaiting("permission.ask", timeout: PermissionBroker.shared.timeout + 5) { params in
+            PermissionBroker.shared.ask(params: params)
+        }
+        PermissionBroker.shared.onAsk = { [weak self] ask in
+            guard let self else { return }
+            self.model.pendingPermissions.append(ask)
+            // Chat đang đóng → bubble trên nhân vật để user biết mà mở chat.
+            if self.chatPanel?.isVisible != true {
+                self.model.showBubble(
+                    "Claude xin quyền dùng \(ask.toolName)",
+                    actions: [
+                        BubbleAction(label: "Cho phép", action: .custom {
+                            PermissionBroker.shared.decide(ask.id, .allowOnce)
+                            self.model.dismissBubble()
+                        }),
+                        BubbleAction(label: "Xem", action: .custom {
+                            self.model.dismissBubble()
+                            self.toggleDetail()
+                        }),
+                        BubbleAction(label: "Từ chối", action: .custom {
+                            PermissionBroker.shared.decide(ask.id, .deny)
+                            self.model.dismissBubble()
+                        }),
+                    ],
+                    sticky: true)
+            }
+        }
+        PermissionBroker.shared.onResolved = { [weak self] id in
+            guard let self else { return }
+            self.model.pendingPermissions.removeAll { $0.id == id }
+            if self.model.bubble?.hasPrefix("Claude xin quyền") == true { self.model.dismissBubble() }
+            self.rebuildMenu()
+        }
         AppSocketServer.shared.start()
 
         // Permission watcher → cung cấp tập "chờ duyệt" cho monitor
@@ -90,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         brain.onError = { [weak self] err in
             self?.model.showBubble(err)
         }
+        model.restartBrain = { [weak self] in self?.restartBrain() }
         brain.start()
         // Loại phiên bộ não khỏi danh sách theo dõi.
         monitor.excludedSessionId = brain.brainSessionId
@@ -454,21 +492,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        // ── Dùng hằng ngày ──────────────────────────────────────────
         let showHide = NSMenuItem(
-            title: panel.isVisible ? "Hide character" : "Show character",
+            title: panel.isVisible ? "Ẩn nhân vật" : "Hiện nhân vật",
             action: #selector(toggleMascot), keyEquivalent: "")
         showHide.target = self
         menu.addItem(showHide)
 
-        let dnd = NSMenuItem(title: "Do Not Disturb", action: #selector(toggleDND), keyEquivalent: "")
+        let dnd = NSMenuItem(title: "Không làm phiền", action: #selector(toggleDND), keyEquivalent: "")
         dnd.target = self
         dnd.state = model.isDND ? .on : .off
         menu.addItem(dnd)
 
         menu.addItem(.separator())
 
-        // Skin submenu
-        let skinItem = NSMenuItem(title: "Pet skin", action: nil, keyEquivalent: "")
+        let restartItem = NSMenuItem(title: "Khởi động lại bộ não", action: #selector(restartBrainFromMenu), keyEquivalent: "")
+        restartItem.target = self
+        menu.addItem(restartItem)
+
+        let clearChat = NSMenuItem(title: "Xoá lịch sử chat", action: #selector(clearChat), keyEquivalent: "")
+        clearChat.target = self
+        menu.addItem(clearChat)
+
+        // ── Cài đặt ─────────────────────────────────────────────────
+        let settingsItem = NSMenuItem(title: "Cài đặt", action: nil, keyEquivalent: "")
+        let settingsMenu = NSMenu()
+
+        let skinItem = NSMenuItem(title: "Skin", action: nil, keyEquivalent: "")
         let skinMenu = NSMenu()
         for skin in MascotSkin.allCases {
             let mi = NSMenuItem(title: skin.displayName, action: #selector(selectSkin(_:)), keyEquivalent: "")
@@ -478,17 +528,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             skinMenu.addItem(mi)
         }
         skinItem.submenu = skinMenu
-        menu.addItem(skinItem)
+        settingsMenu.addItem(skinItem)
 
-        // Rename pet
-        let renameItem = NSMenuItem(title: "Đổi tên (\(Branding.displayName))", action: #selector(renamePet), keyEquivalent: "")
+        let renameItem = NSMenuItem(title: "Đổi tên (\(Branding.displayName))…", action: #selector(renamePet), keyEquivalent: "")
         renameItem.target = self
-        menu.addItem(renameItem)
+        settingsMenu.addItem(renameItem)
 
-        // Brain model submenu
-        let modelItem = NSMenuItem(title: "Brain model", action: nil, keyEquivalent: "")
+        let modelItem = NSMenuItem(title: "Model của bộ não", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for (label, alias) in [("Haiku (fastest)", "haiku"), ("Sonnet (balanced)", "sonnet"), ("Opus (smartest)", "opus"), ("Fable (creative)", "fable")] {
+        for (label, alias) in [("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
@@ -496,74 +544,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             modelMenu.addItem(mi)
         }
         modelItem.submenu = modelMenu
-        menu.addItem(modelItem)
+        settingsMenu.addItem(modelItem)
+
+        settingsMenu.addItem(.separator())
+
+        // Quyền "luôn cho phép" đã lưu — bấm để gỡ.
+        let rules = PermissionRuleStore.shared.all
+        let rulesItem = NSMenuItem(title: "Quyền đã cho phép (\(rules.count))", action: nil, keyEquivalent: "")
+        let rulesMenu = NSMenu()
+        if rules.isEmpty {
+            let none = NSMenuItem(title: "Chưa có", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            rulesMenu.addItem(none)
+        } else {
+            for (i, r) in rules.enumerated() {
+                let mi = NSMenuItem(title: "Gỡ: \(r.label)", action: #selector(removePermissionRule(_:)), keyEquivalent: "")
+                mi.target = self
+                mi.tag = i
+                rulesMenu.addItem(mi)
+            }
+            rulesMenu.addItem(.separator())
+            let all = NSMenuItem(title: "Gỡ tất cả", action: #selector(removeAllPermissionRules), keyEquivalent: "")
+            all.target = self
+            rulesMenu.addItem(all)
+        }
+        rulesItem.submenu = rulesMenu
+        settingsMenu.addItem(rulesItem)
 
         let hookInstalled = HookInstaller.isInstalled()
         let hookItem = NSMenuItem(
-            title: hookInstalled ? "Uninstall permission hook" : "Install permission hook",
+            title: hookInstalled ? "Gỡ hook báo phiên chờ duyệt" : "Cài hook báo phiên chờ duyệt",
             action: #selector(toggleHook), keyEquivalent: "")
         hookItem.target = self
-        menu.addItem(hookItem)
+        settingsMenu.addItem(hookItem)
 
-        let clearChat = NSMenuItem(title: "Clear chat history", action: #selector(clearChat), keyEquivalent: "")
-        clearChat.target = self
-        menu.addItem(clearChat)
+        settingsItem.submenu = settingsMenu
+        menu.addItem(settingsItem)
 
-        let debugItem = NSMenuItem(title: "DEBUG", action: nil, keyEquivalent: "")
-        let debugMenu = NSMenu()
+        // ── Chẩn đoán (cho đồng nghiệp gửi lại khi gặp lỗi) ─────────
+        let diagItem = NSMenuItem(title: "Chẩn đoán", action: nil, keyEquivalent: "")
+        let diagMenu = NSMenu()
+        for item in diagnosticsMenuItems() { diagMenu.addItem(item) }
+        diagMenu.addItem(.separator())
+        let devToggle = NSMenuItem(title: "Hiện menu Developer", action: #selector(toggleDevMenu), keyEquivalent: "")
+        devToggle.target = self
+        devToggle.state = Self.showDevMenu ? .on : .off
+        diagMenu.addItem(devToggle)
+        diagItem.submenu = diagMenu
+        menu.addItem(diagItem)
 
-        let walkMI = NSMenuItem(title: "Test walk", action: #selector(debugTestWalk), keyEquivalent: "")
-        walkMI.target = self
-        debugMenu.addItem(walkMI)
-
-        let bubbleMI = NSMenuItem(title: "Test bubble", action: #selector(debugTestBubble), keyEquivalent: "")
-        bubbleMI.target = self
-        debugMenu.addItem(bubbleMI)
-
-        let reminderMI = NSMenuItem(title: "Test reminder (Done/Skip)", action: #selector(debugTestReminder), keyEquivalent: "")
-        reminderMI.target = self
-        debugMenu.addItem(reminderMI)
-
-        let fetchMI = NSMenuItem(title: "Test fetch + papers", action: #selector(debugTestFetch), keyEquivalent: "")
-        fetchMI.target = self
-        debugMenu.addItem(fetchMI)
-
-        let morningBriefMI = NSMenuItem(title: "Test morning brief", action: #selector(debugTestMorningBrief), keyEquivalent: "")
-        morningBriefMI.target = self
-        debugMenu.addItem(morningBriefMI)
-
-        let recMI = NSMenuItem(title: "Test recording (toggle)", action: #selector(debugTestRecording), keyEquivalent: "")
-        recMI.target = self
-        debugMenu.addItem(recMI)
-
-        let detectMI = NSMenuItem(title: "Debug: detect captions now", action: #selector(debugDetectCaptions), keyEquivalent: "")
-        detectMI.target = self
-        debugMenu.addItem(detectMI)
-
-        let restartMcpMI = NSMenuItem(title: "Restart brain + MCP", action: #selector(debugRestartBrain), keyEquivalent: "")
-        restartMcpMI.target = self
-        debugMenu.addItem(restartMcpMI)
-
-        let galleryMI = NSMenuItem(title: "Sprite Gallery", action: #selector(debugOpenGallery), keyEquivalent: "")
-        galleryMI.target = self
-        debugMenu.addItem(galleryMI)
-
-        debugMenu.addItem(.separator())
-        let clearAcc = NSMenuItem(title: "Clear accessories", action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
-        clearAcc.target = self; clearAcc.representedObject = "none"
-        debugMenu.addItem(clearAcc)
-
-        let registry = ItemRegistry.shared
-        for (name, def) in registry.defs.sorted(by: { $0.key < $1.key }) {
-            let mi = NSMenuItem(title: "  \(name) (\(def.slot))",
-                                action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
-            mi.target = self
-            mi.representedObject = name
-            mi.state = (model.accessories.functionalOverrides[def.slot] == name) ? .on : .off
-            debugMenu.addItem(mi)
+        // ── Developer (ẩn mặc định) ─────────────────────────────────
+        if Self.showDevMenu {
+            menu.addItem(makeDeveloperMenuItem())
         }
-        debugItem.submenu = debugMenu
-        menu.addItem(debugItem)
 
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q")
@@ -790,6 +823,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
+    // MARK: - Menu: Developer / Chẩn đoán
+
+    private static let devMenuKey = "deskbuddy.showDevMenu"
+    private static var showDevMenu: Bool { UserDefaults.standard.bool(forKey: devMenuKey) }
+
+    @objc private func toggleDevMenu() {
+        UserDefaults.standard.set(!Self.showDevMenu, forKey: Self.devMenuKey)
+        rebuildMenu()
+    }
+
+    /// Mục trong menu "Chẩn đoán". Bước sau (gói chẩn đoán, tự kiểm tra) thêm vào đây.
+    private func diagnosticsMenuItems() -> [NSMenuItem] {
+        let openLogs = NSMenuItem(title: "Mở thư mục log", action: #selector(openLogsFolder), keyEquivalent: "")
+        openLogs.target = self
+        return [openLogs]
+    }
+
+    @objc private func openLogsFolder() {
+        try? FileManager.default.createDirectory(at: DiagLog.logsDir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(DiagLog.logsDir)
+    }
+
+    private func makeDeveloperMenuItem() -> NSMenuItem {
+        let debugItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
+        let debugMenu = NSMenu()
+        func add(_ title: String, _ sel: Selector) {
+            let mi = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+            mi.target = self
+            debugMenu.addItem(mi)
+        }
+        add("Sprite Gallery", #selector(debugOpenGallery))
+        debugMenu.addItem(.separator())
+        add("Test walk", #selector(debugTestWalk))
+        add("Test bubble", #selector(debugTestBubble))
+        add("Test reminder (Done/Skip)", #selector(debugTestReminder))
+        add("Test fetch + papers", #selector(debugTestFetch))
+        add("Test morning brief", #selector(debugTestMorningBrief))
+        add("Test recording (toggle)", #selector(debugTestRecording))
+        add("Detect captions now", #selector(debugDetectCaptions))
+
+        let accItem = NSMenuItem(title: "Accessories", action: nil, keyEquivalent: "")
+        let accMenu = NSMenu()
+        let clearAcc = NSMenuItem(title: "Clear accessories", action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
+        clearAcc.target = self; clearAcc.representedObject = "none"
+        accMenu.addItem(clearAcc)
+        accMenu.addItem(.separator())
+        for (name, def) in ItemRegistry.shared.defs.sorted(by: { $0.key < $1.key }) {
+            let mi = NSMenuItem(title: "\(name) (\(def.slot))",
+                                action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = name
+            mi.state = (model.accessories.functionalOverrides[def.slot] == name) ? .on : .off
+            accMenu.addItem(mi)
+        }
+        accItem.submenu = accMenu
+        debugMenu.addItem(accItem)
+
+        debugItem.submenu = debugMenu
+        return debugItem
+    }
+
+    @objc private func removePermissionRule(_ sender: NSMenuItem) {
+        let rules = PermissionRuleStore.shared.all
+        guard rules.indices.contains(sender.tag) else { return }
+        PermissionRuleStore.shared.remove(rules[sender.tag])
+        model.showBubble("Đã gỡ quyền \(rules[sender.tag].label)")
+        rebuildMenu()
+    }
+
+    @objc private func removeAllPermissionRules() {
+        PermissionRuleStore.shared.removeAll()
+        model.showBubble("Đã gỡ tất cả quyền đã lưu")
+        rebuildMenu()
+    }
+
+    @objc private func restartBrainFromMenu() { restartBrain() }
+
+    private func restartBrain() {
+        model.showBubble("Đang khởi động lại bộ não…")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            self.brain.restart()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                self.model.showBubble("Bộ não đã khởi động lại ✓")
+            }
+        }
+    }
+
     @objc private func debugTestWalk() { behaviorEngine.debugTriggerWalk() }
     @objc private func debugOpenGallery() { GalleryWindowController.show(accessories: model.accessories) }
 
@@ -814,16 +934,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func debugTestRecording() {
         if model.isRecording { meetingMonitor.forceStop() }
         else { meetingMonitor.forceStartDebug() }
-    }
-
-    @objc private func debugRestartBrain() {
-        model.showBubble("Restarting brain + MCP…")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            self.brain.restartWithCurrentModel()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                self.model.showBubble("Brain + MCP restarted ✓")
-            }
-        }
     }
 
     @objc private func debugDetectCaptions() {

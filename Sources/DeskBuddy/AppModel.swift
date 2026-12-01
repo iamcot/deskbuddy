@@ -41,6 +41,10 @@ final class AppModel: ObservableObject {
     @Published var isRecording: Bool = false
     /// State meeting bar: nil = ẩn
     @Published var meetingBar: MeetingBarState? = nil
+    /// Yêu cầu quyền của bộ não đang chờ user (thẻ Allow trong chat).
+    @Published var pendingPermissions: [PermissionAsk] = []
+    /// Khởi động lại bộ não (AppDelegate gán). Dùng cho /restart.
+    var restartBrain: (() -> Void)?
 
     init() {
         accessories = AccessoryManager()

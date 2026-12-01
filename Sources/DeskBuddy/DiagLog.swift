@@ -12,6 +12,28 @@ enum DiagLog {
             .appendingPathComponent(".deskbuddy/logs", isDirectory: true)
     }
 
+    /// Xoá log cũ hơn `days` ngày (gọi một lần khi app mở). Không bao giờ ghi
+    /// nội dung chat/phụ đề vào log, chỉ sự kiện + mã lỗi.
+    static func pruneOld(days: Int = 7) {
+        queue.async {
+            let fm = FileManager.default
+            guard let files = try? fm.contentsOfDirectory(
+                at: logsDir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+            let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
+            for f in files {
+                let mod = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                if let mod, mod < cutoff { try? fm.removeItem(at: f) }
+            }
+        }
+    }
+
+    /// Đọc N dòng cuối của một category (cho tự kiểm tra / gói chẩn đoán).
+    static func tail(_ category: String, lines: Int = 50) -> [String] {
+        let url = logsDir.appendingPathComponent("\(category).log")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return Array(text.split(separator: "\n", omittingEmptySubsequences: true).suffix(lines).map(String.init))
+    }
+
     static func write(_ category: String, _ msg: String) {
         let ts = ISO8601DateFormatter().string(from: Date())
         let line = "\(ts) \(msg)\n"

@@ -25,6 +25,12 @@
 - **Không dùng URL scheme để đọc dữ liệu** (web/app nào cũng gọi được, không có kênh trả kết quả, có thể cướp focus). URL scheme chỉ dùng cho việc vô hại như `deskbuddy://open-panel`.
 - Ký app bằng chứng chỉ cố định (Apple Development, cùng Team ID) để build lại không mất quyền AX / Screen Recording.
 
+### Quyền của bộ não (claude -p)
+
+- Bộ não chạy headless nên không có nút Allow của terminal. **Không** bảo Claude tự sửa `settings.json` để cấp quyền (settings chỉ nạp lúc khởi động, sinh vòng lặp "restart session").
+- Cho phép sẵn cả server `mcp__deskbuddy` (tool của chính app) + vài tool cơ bản; danh sách nằm ở một chỗ (`BrainPermissions`).
+- Tool khác đi qua `--permission-prompt-tool mcp__deskbuddy__permission_prompt` → socket `permission.ask` → thẻ Cho phép / Luôn cho phép / Từ chối trong chat. "Luôn cho phép" lưu ở `~/.deskbuddy/permissions.json`, có hiệu lực ngay. Bash chỉ khớp theo từ đầu tiên và không bao giờ tự khớp lệnh ghép (`;`, `&&`, `|`, `$(`…).
+
 ## 4. Đọc cây AX (Teams, Outlook)
 
 - **Không BFS toàn bộ cây** (hàng nghìn IPC call → timeout) và **không dùng path theo index** kiểu `[0,0,0,0,6,...]` (Teams đổi layout hay có toast là gãy).
@@ -68,3 +74,8 @@
 - Gặp cấu trúc dữ liệu chưa rõ (cây AX, sprite sheet): **làm công cụ debug / dump trước**, dựa trên dữ liệu thật, không đoán.
 - Có test bằng dữ liệu ghi lại (snapshot cây AX, snapshot phụ đề, sheet giả lập) để sửa logic không cần mở Teams/Outlook.
 - Việc nặng về toạ độ, hình học, AX: nên dùng Opus nếu proxy có.
+
+## 8. Chẩn đoán
+
+- Mọi phần ghi log qua `DiagLog.write(category, msg)` → `~/.deskbuddy/logs/<category>.log` (MCP ghi `mcp.log` cùng thư mục). Xoay vòng 2 MB, xoá sau 7 ngày. **Không ghi nội dung chat/phụ đề**, chỉ sự kiện, thời gian, mã lỗi.
+- Menu: mục dùng hằng ngày ở trên, "Cài đặt" và "Chẩn đoán" là menu con, "Developer" ẩn mặc định (bật trong Chẩn đoán).

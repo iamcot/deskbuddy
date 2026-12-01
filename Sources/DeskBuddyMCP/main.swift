@@ -485,6 +485,27 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let actions: [[String: JSONValue]] = { if case .array(let a) = args["actions"] { return a.compactMap { $0.objectValue } }; return [] }()
         return try saveMeetingSummary(meetingId: mid, markdown: markdown, actions: actions)
 
+    case "permission_prompt":
+        // Claude (--permission-prompt-tool) hỏi quyền → app hiện thẻ Allow trong chat.
+        // Trả về chuỗi JSON {"behavior":"allow","updatedInput":…} | {"behavior":"deny","message":…}.
+        let toolName = args["tool_name"]?.stringValue ?? "?"
+        let input = args["input"].map(jsonValueToAny) ?? [String: Any]()
+        var params: [String: Any] = ["tool_name": toolName, "input": input]
+        if let tuid = args["tool_use_id"]?.stringValue { params["tool_use_id"] = tuid }
+        do {
+            let r = try appSocketCall("permission.ask", params: params, timeout: 130)
+            let enc = JSONEncoder()
+            return .string(String(data: try enc.encode(r), encoding: .utf8) ?? "{}")
+        } catch {
+            mcpLog("permission_prompt failed: \(error.localizedDescription)")
+            let deny: [String: String] = [
+                "behavior": "deny",
+                "message": "Không hỏi được quyền vì app DeskBuddy không phản hồi (\(error.localizedDescription)). Báo người dùng mở lại app.",
+            ]
+            let data = (try? JSONSerialization.data(withJSONObject: deny)) ?? Data()
+            return .string(String(data: data, encoding: .utf8) ?? "{}")
+        }
+
     case "get_version":
         let binPath = CommandLine.arguments[0]
         var buildTime = "unknown"
@@ -579,7 +600,7 @@ func teamsReadChatViaApp(date: String?) throws -> JSONValue {
 
 // MARK: - App Socket Client
 
-func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue {
+func appSocketCall(_ method: String, params: [String: Any], timeout: Int = 30) throws -> JSONValue {
     let runDir = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".deskbuddy/run")
     let sockPath = runDir.appendingPathComponent("app.sock").path
@@ -631,8 +652,7 @@ func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue 
                       userInfo: [NSLocalizedDescriptionKey: "Cannot connect to DeskBuddy app socket"])
     }
 
-    // Set timeout 15s
-    var tv = timeval(tv_sec: 30, tv_usec: 0)
+    var tv = timeval(tv_sec: timeout, tv_usec: 0)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
     // Send request
@@ -668,6 +688,39 @@ func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue 
 
     // Convert Any → JSONValue
     return anyToJSONValue(result)
+}
+
+func jsonValueToAny(_ v: JSONValue) -> Any {
+    switch v {
+    case .string(let s): return s
+    case .int(let i): return i
+    case .double(let d): return d
+    case .bool(let b): return b
+    case .null: return NSNull()
+    case .array(let a): return a.map(jsonValueToAny)
+    case .object(let o): return o.mapValues(jsonValueToAny)
+    }
+}
+
+/// Log chẩn đoán của MCP: ~/.deskbuddy/logs/mcp.log (cùng thư mục với DiagLog của app).
+/// Chỉ ghi tên tool, thời gian, mã lỗi; không ghi nội dung.
+func mcpLog(_ msg: String) {
+    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".deskbuddy/logs")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appendingPathComponent("mcp.log")
+    if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64,
+       size > 2 * 1024 * 1024 {
+        let old = url.appendingPathExtension("1")
+        try? FileManager.default.removeItem(at: old)
+        try? FileManager.default.moveItem(at: url, to: old)
+    }
+    let line = "\(ISO8601DateFormatter().string(from: Date())) [pid \(ProcessInfo.processInfo.processIdentifier)] \(msg)\n"
+    guard let data = line.data(using: .utf8) else { return }
+    if let fh = FileHandle(forWritingAtPath: url.path) {
+        fh.seekToEndOfFile(); fh.write(data); fh.closeFile()
+    } else {
+        FileManager.default.createFile(atPath: url.path, contents: data)
+    }
 }
 
 func anyToJSONValue(_ val: Any) -> JSONValue {
@@ -1528,6 +1581,11 @@ func toolDefinitions() -> [JSONValue] {
             "markdown": ("string", "Summary in markdown format", true),
             "actions": ("array", "[{owner?, task, due_text?, is_mine?}]", false),
         ]),
+        toolDef("permission_prompt", "Internal: asks the DeskBuddy user to approve a tool call (used by --permission-prompt-tool). Do not call directly.", [
+            "tool_name": ("string", "Tool that needs permission", true),
+            "input": ("object", "The tool input", true),
+            "tool_use_id": ("string", "Tool use id", false),
+        ]),
         toolDef("get_version", "Get MCP binary version info (build time, path). Use to verify which binary is running.", [:]),
     ]
 }
@@ -1743,6 +1801,7 @@ if CommandLine.arguments.count > 1 {
 
 let enc = JSONEncoder()
 let dec = JSONDecoder()
+mcpLog("start \(CommandLine.arguments[0])")
 
 while let line = readLine(strippingNewline: true) {
     guard !line.isEmpty else { continue }
@@ -1750,11 +1809,15 @@ while let line = readLine(strippingNewline: true) {
           let req = try? dec.decode(Request.self, from: data) else { continue }
 
     var resp = Response(id: req.id)
+    let started = Date()
+    let toolName = req.method == "tools/call" ? (req.params?["name"]?.stringValue ?? "?") : nil
     do {
         resp.result = try handle(method: req.method, params: req.params)
+        if let t = toolName { mcpLog("tool \(t) ok \(Int(Date().timeIntervalSince(started) * 1000))ms") }
     } catch let e as NSError {
         resp.error = RPCError(code: e.code == 0 ? -32603 : e.code,
                               message: e.localizedDescription)
+        mcpLog("\(toolName.map { "tool \($0)" } ?? req.method) ERROR \(Int(Date().timeIntervalSince(started) * 1000))ms: \(e.localizedDescription)")
     }
 
     if let out = try? enc.encode(resp), let str = String(data: out, encoding: .utf8) {
