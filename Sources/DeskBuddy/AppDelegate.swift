@@ -26,41 +26,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var catchupHotkey: GlobalHotkey!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DiagLog.pruneOld(days: 7)
+        DispatchQueue.global(qos: .utility).async { MeetingStore.shared.purgeOldTranscripts() }
+        // DECISIONS §2: ~/.deskbuddy không được nằm trong thư mục đồng bộ cloud.
+        let dataDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".deskbuddy").path
+        if let provider = Diagnostics.cloudSyncProvider(for: dataDir) {
+            DiagLog.write("app", "WARNING data dir inside \(provider)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                self.model.showBubble("⚠️ ~/.deskbuddy đang nằm trong \(provider). Hãy chuyển ra ngoài thư mục đồng bộ cloud.", sticky: true)
+            }
+        }
+        DiagLog.write("app", "launch version=\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") build=\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?") macOS=\(ProcessInfo.processInfo.operatingSystemVersionString) ax=\(AXIsProcessTrusted())")
         // Request Accessibility permission (cần để đọc Teams captions + chat)
         let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
 
-        // Unix socket server — AX proxy cho MCP
+        // Unix socket server — MCP gọi app (DECISIONS §3). Handler AX chạy trên AXService.queue.
         AppSocketServer.shared.register("teams.readChat") { params in
-            try teamsReadChatAX(date: params["date"] as? String)
+            try TeamsReader.readChat(date: params["date"] as? String, limit: params["limit"] as? Int)
         }
         AppSocketServer.shared.register("teams.listChats") { params in
-            try teamsListChatsAX(filter: params["filter"] as? String,
-                                 limit: params["limit"] as? Int)
+            try TeamsReader.listChats(filter: params["filter"] as? String, limit: params["limit"] as? Int)
         }
         AppSocketServer.shared.register("teams.listCalendar") { params in
-            // Run ax-dump subprocess — it inherits AX permission from parent app
-            let binary = Bundle.main.executableURL!
-                .deletingLastPathComponent()
-                .appendingPathComponent("DeskBuddyMCP").path
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: binary)
-            task.arguments = ["ax-dump", "--bundle", "com.microsoft.teams2",
-                              "--find", "to 15:", "--depth", "60"]
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            task.standardError = Pipe()
-            try task.run()
-            task.waitUntilExit()
-            let raw = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            return try teamsParseCalendarFromAxDump(raw, date: params["date"] as? String)
+            try TeamsReader.listCalendar(date: params["date"] as? String)
         }
         AppSocketServer.shared.register("teams.debug") { _ in
-            teamsDebugProbe()
+            TeamsReader.debugInfo()
         }
         AppSocketServer.shared.register("teams.find") { params in
-            let query = params["query"] as? String ?? ""
-            return teamsAxFind(query: query)
+            try TeamsReader.find(query: params["query"] as? String ?? "")
+        }
+        AppSocketServer.shared.register("teams.snapshot") { params in
+            try TeamsReader.snapshot(includeText: params["include_text"] as? Bool ?? false)
+        }
+        AppSocketServer.shared.registerWaiting("diag.run", timeout: 30) { _ in
+            Diagnostics.runChecks().map { $0.asDict }
+        }
+        // Hỏi quyền cho bộ não (--permission-prompt-tool → MCP → socket). Không dùng AX,
+        // chờ user tối đa 2 phút nên chạy ngoài AX queue.
+        AppSocketServer.shared.registerWaiting("permission.ask", timeout: PermissionBroker.shared.timeout + 5) { params in
+            PermissionBroker.shared.ask(params: params)
+        }
+        PermissionBroker.shared.onAsk = { [weak self] ask in
+            guard let self else { return }
+            self.model.pendingPermissions.append(ask)
+            // Chat đang đóng → bubble trên nhân vật để user biết mà mở chat.
+            if self.chatPanel?.isVisible != true {
+                self.model.showBubble(
+                    "Claude xin quyền dùng \(ask.toolName)",
+                    actions: [
+                        BubbleAction(label: "Cho phép", action: .custom {
+                            PermissionBroker.shared.decide(ask.id, .allowOnce)
+                            self.model.dismissBubble()
+                        }),
+                        BubbleAction(label: "Xem", action: .custom {
+                            self.model.dismissBubble()
+                            self.toggleDetail()
+                        }),
+                        BubbleAction(label: "Từ chối", action: .custom {
+                            PermissionBroker.shared.decide(ask.id, .deny)
+                            self.model.dismissBubble()
+                        }),
+                    ],
+                    sticky: true)
+            }
+        }
+        PermissionBroker.shared.onResolved = { [weak self] id in
+            guard let self else { return }
+            self.model.pendingPermissions.removeAll { $0.id == id }
+            if self.model.bubble?.hasPrefix("Claude xin quyền") == true { self.model.dismissBubble() }
+            self.rebuildMenu()
         }
         AppSocketServer.shared.start()
 
@@ -90,6 +126,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         brain.onError = { [weak self] err in
             self?.model.showBubble(err)
         }
+        model.restartBrain = { [weak self] in self?.restartBrain() }
+        model.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
+        model.runSelfCheck = { [weak self] in self?.runSelfCheck() }
         brain.start()
         // Loại phiên bộ não khỏi danh sách theo dõi.
         monitor.excludedSessionId = brain.brainSessionId
@@ -121,6 +160,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         meetingMonitor.showBubble = { [weak self] text in
             self?.model.showBubble(text)
         }
+        meetingMonitor.onWaitingForCaptions = { [weak self] title in
+            guard let self, !self.model.isRecording else { return }
+            self.model.meetingBar = .waitingForCaptions(title: title)
+            self.model.showBubble("Bật Live captions trong Teams để mình ghi lại nhé (hoặc bấm Ghi trong chat)")
+        }
+        meetingMonitor.onMeetingGone = { [weak self] in
+            guard let self else { return }
+            switch self.model.meetingBar {
+            case .waitingForCaptions?, .prompting?: self.model.meetingBar = nil
+            default: break
+            }
+        }
+        meetingMonitor.onStats = { [weak self] lines, visible in
+            self?.model.recordingLines = lines
+            self?.model.captionsVisible = visible
+        }
         meetingMonitor.showPrompt = { [weak self] title, start, skip in
             guard let self else { return }
             self.model.meetingBar = .prompting(title: title)
@@ -142,6 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         meetingMonitor.onRecordingStarted = { [weak self] meetingId, title in
             self?.model.isRecording = true
+            self?.model.recordingLines = 0
+            self?.model.captionsVisible = false
             self?.model.meetingBar = .recording(title: title, meetingId: meetingId, startedAt: Date())
             self?.model.accessories.functionalOverrides["head"] = "headphones"
         }
@@ -180,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recordHotkey = GlobalHotkey(keyCode: 15, modifiers: [.command, .shift], id: 2) { [weak self] in
             guard let self else { return }
             if self.model.isRecording { self.meetingMonitor.forceStop() }
-            else { self.meetingMonitor.forceStartDebug() }
+            else { self.meetingMonitor.startFromUser() }
         }
         recordHotkey.register()
 
@@ -200,66 +257,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tokenReporter.fetchIfNeeded(days: 7)
         tokenReporter.fetchIfNeeded(days: 30)
 
-        // Distributed notification: MCP yêu cầu đọc Teams chat (cần AX permission từ app)
-        DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name("vn.deskbuddy.readTeamsChat"),
-            object: nil, queue: .main
-        ) { [weak self] notif in
-            let date = notif.userInfo?["date"] as? String ?? "today"
-            let outputPath = (notif.userInfo?["output"] as? String)
-                ?? FileManager.default.homeDirectoryForCurrentUser
-                    .appendingPathComponent(".deskbuddy/teams-chat-cache.json").path
-            self?.handleReadTeamsChatRequest(date: date, outputPath: outputPath)
-        }
     }
 
+    /// URL scheme chỉ cho việc vô hại (DECISIONS §3): KHÔNG đọc dữ liệu qua URL scheme.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls {
-            guard url.scheme == "deskbuddy" else { continue }
-            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            func q(_ k: String) -> String? { comps?.queryItems?.first(where: { $0.name == k })?.value }
-            let output = q("output") ?? FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".deskbuddy/teams-ax-cache.json").path
-
+        for url in urls where url.scheme == "deskbuddy" {
             switch url.host {
-            case "read-teams-chat":
-                handleReadTeamsChatRequest(date: q("date") ?? "today", outputPath: output)
-            case "list-teams-chats":
-                handleTeamsAXRequest(outputPath: output) { try teamsListChatsAX(filter: q("filter"), limit: q("limit").flatMap { Int($0) }) }
-            case "list-teams-calendar":
-                handleTeamsAXRequest(outputPath: output) { try teamsListCalendarAX(date: q("date")) }
-            default: break
-            }
-        }
-    }
-
-    private func handleTeamsAXRequest(outputPath: String, fn: @escaping () throws -> Any) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let result = try fn()
-                let data = try JSONSerialization.data(withJSONObject: result, options: .prettyPrinted)
-                try? data.write(to: URL(fileURLWithPath: outputPath))
-            } catch {
-                let err = ["error": error.localizedDescription]
-                if let data = try? JSONSerialization.data(withJSONObject: err) {
-                    try? data.write(to: URL(fileURLWithPath: outputPath))
-                }
-            }
-        }
-    }
-
-    private func handleReadTeamsChatRequest(date: String, outputPath: String) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let result = try teamsReadChatAX(date: date)
-                let data = try JSONSerialization.data(withJSONObject: result,
-                                                     options: .prettyPrinted)
-                try? data.write(to: URL(fileURLWithPath: outputPath))
-            } catch {
-                let err = ["error": error.localizedDescription]
-                if let data = try? JSONSerialization.data(withJSONObject: err) {
-                    try? data.write(to: URL(fileURLWithPath: outputPath))
-                }
+            case "open-panel":
+                if chatPanel?.isVisible != true { toggleDetail() }
+            default:
+                DiagLog.write("app", "ignored URL route \(url.host ?? "?")")
             }
         }
     }
@@ -348,7 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onSend: { [weak self] text, images in self?.brain.send(text, imagePaths: images) },
             onClose: { [weak self] in self?.chatPanel?.orderOut(nil) },
             onSelectModel: { [weak self] alias in self?.applyModel(alias) },
-            onStartRecording: { [weak self] in self?.meetingMonitor.forceStartDebug() },
+            onStartRecording: { [weak self] in self?.meetingMonitor.startFromUser() },
             onStopRecording: { [weak self] in self?.meetingMonitor.forceStop() }
         )
         chatPanel = cp
@@ -454,21 +461,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        // ── Dùng hằng ngày ──────────────────────────────────────────
         let showHide = NSMenuItem(
-            title: panel.isVisible ? "Hide character" : "Show character",
+            title: panel.isVisible ? "Ẩn nhân vật" : "Hiện nhân vật",
             action: #selector(toggleMascot), keyEquivalent: "")
         showHide.target = self
         menu.addItem(showHide)
 
-        let dnd = NSMenuItem(title: "Do Not Disturb", action: #selector(toggleDND), keyEquivalent: "")
+        let dnd = NSMenuItem(title: "Không làm phiền", action: #selector(toggleDND), keyEquivalent: "")
         dnd.target = self
         dnd.state = model.isDND ? .on : .off
         menu.addItem(dnd)
 
         menu.addItem(.separator())
 
-        // Skin submenu
-        let skinItem = NSMenuItem(title: "Pet skin", action: nil, keyEquivalent: "")
+        let restartItem = NSMenuItem(title: "Khởi động lại bộ não", action: #selector(restartBrainFromMenu), keyEquivalent: "")
+        restartItem.target = self
+        menu.addItem(restartItem)
+
+        let clearChat = NSMenuItem(title: "Xoá lịch sử chat", action: #selector(clearChat), keyEquivalent: "")
+        clearChat.target = self
+        menu.addItem(clearChat)
+
+        // ── Cài đặt ─────────────────────────────────────────────────
+        let settingsItem = NSMenuItem(title: "Cài đặt", action: nil, keyEquivalent: "")
+        let settingsMenu = NSMenu()
+
+        let skinItem = NSMenuItem(title: "Skin", action: nil, keyEquivalent: "")
         let skinMenu = NSMenu()
         for skin in MascotSkin.allCases {
             let mi = NSMenuItem(title: skin.displayName, action: #selector(selectSkin(_:)), keyEquivalent: "")
@@ -478,17 +497,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             skinMenu.addItem(mi)
         }
         skinItem.submenu = skinMenu
-        menu.addItem(skinItem)
+        settingsMenu.addItem(skinItem)
 
-        // Rename pet
-        let renameItem = NSMenuItem(title: "Đổi tên (\(Branding.displayName))", action: #selector(renamePet), keyEquivalent: "")
+        let renameItem = NSMenuItem(title: "Đổi tên (\(Branding.displayName))…", action: #selector(renamePet), keyEquivalent: "")
         renameItem.target = self
-        menu.addItem(renameItem)
+        settingsMenu.addItem(renameItem)
 
-        // Brain model submenu
-        let modelItem = NSMenuItem(title: "Brain model", action: nil, keyEquivalent: "")
+        let modelItem = NSMenuItem(title: "Model của bộ não", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for (label, alias) in [("Haiku (fastest)", "haiku"), ("Sonnet (balanced)", "sonnet"), ("Opus (smartest)", "opus"), ("Fable (creative)", "fable")] {
+        for (label, alias) in [("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
@@ -496,74 +513,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             modelMenu.addItem(mi)
         }
         modelItem.submenu = modelMenu
-        menu.addItem(modelItem)
+        settingsMenu.addItem(modelItem)
+
+        settingsMenu.addItem(.separator())
+
+        // Quyền "luôn cho phép" đã lưu — bấm để gỡ.
+        let rules = PermissionRuleStore.shared.all
+        let rulesItem = NSMenuItem(title: "Quyền đã cho phép (\(rules.count))", action: nil, keyEquivalent: "")
+        let rulesMenu = NSMenu()
+        if rules.isEmpty {
+            let none = NSMenuItem(title: "Chưa có", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            rulesMenu.addItem(none)
+        } else {
+            for (i, r) in rules.enumerated() {
+                let mi = NSMenuItem(title: "Gỡ: \(r.label)", action: #selector(removePermissionRule(_:)), keyEquivalent: "")
+                mi.target = self
+                mi.tag = i
+                rulesMenu.addItem(mi)
+            }
+            rulesMenu.addItem(.separator())
+            let all = NSMenuItem(title: "Gỡ tất cả", action: #selector(removeAllPermissionRules), keyEquivalent: "")
+            all.target = self
+            rulesMenu.addItem(all)
+        }
+        rulesItem.submenu = rulesMenu
+        settingsMenu.addItem(rulesItem)
 
         let hookInstalled = HookInstaller.isInstalled()
         let hookItem = NSMenuItem(
-            title: hookInstalled ? "Uninstall permission hook" : "Install permission hook",
+            title: hookInstalled ? "Gỡ hook báo phiên chờ duyệt" : "Cài hook báo phiên chờ duyệt",
             action: #selector(toggleHook), keyEquivalent: "")
         hookItem.target = self
-        menu.addItem(hookItem)
+        settingsMenu.addItem(hookItem)
 
-        let clearChat = NSMenuItem(title: "Clear chat history", action: #selector(clearChat), keyEquivalent: "")
-        clearChat.target = self
-        menu.addItem(clearChat)
+        settingsItem.submenu = settingsMenu
+        menu.addItem(settingsItem)
 
-        let debugItem = NSMenuItem(title: "DEBUG", action: nil, keyEquivalent: "")
-        let debugMenu = NSMenu()
+        // ── Chẩn đoán (cho đồng nghiệp gửi lại khi gặp lỗi) ─────────
+        let diagItem = NSMenuItem(title: "Chẩn đoán", action: nil, keyEquivalent: "")
+        let diagMenu = NSMenu()
+        for item in diagnosticsMenuItems() { diagMenu.addItem(item) }
+        diagMenu.addItem(.separator())
+        let devToggle = NSMenuItem(title: "Hiện menu Developer", action: #selector(toggleDevMenu), keyEquivalent: "")
+        devToggle.target = self
+        devToggle.state = Self.showDevMenu ? .on : .off
+        diagMenu.addItem(devToggle)
+        diagItem.submenu = diagMenu
+        menu.addItem(diagItem)
 
-        let walkMI = NSMenuItem(title: "Test walk", action: #selector(debugTestWalk), keyEquivalent: "")
-        walkMI.target = self
-        debugMenu.addItem(walkMI)
-
-        let bubbleMI = NSMenuItem(title: "Test bubble", action: #selector(debugTestBubble), keyEquivalent: "")
-        bubbleMI.target = self
-        debugMenu.addItem(bubbleMI)
-
-        let reminderMI = NSMenuItem(title: "Test reminder (Done/Skip)", action: #selector(debugTestReminder), keyEquivalent: "")
-        reminderMI.target = self
-        debugMenu.addItem(reminderMI)
-
-        let fetchMI = NSMenuItem(title: "Test fetch + papers", action: #selector(debugTestFetch), keyEquivalent: "")
-        fetchMI.target = self
-        debugMenu.addItem(fetchMI)
-
-        let morningBriefMI = NSMenuItem(title: "Test morning brief", action: #selector(debugTestMorningBrief), keyEquivalent: "")
-        morningBriefMI.target = self
-        debugMenu.addItem(morningBriefMI)
-
-        let recMI = NSMenuItem(title: "Test recording (toggle)", action: #selector(debugTestRecording), keyEquivalent: "")
-        recMI.target = self
-        debugMenu.addItem(recMI)
-
-        let detectMI = NSMenuItem(title: "Debug: detect captions now", action: #selector(debugDetectCaptions), keyEquivalent: "")
-        detectMI.target = self
-        debugMenu.addItem(detectMI)
-
-        let restartMcpMI = NSMenuItem(title: "Restart brain + MCP", action: #selector(debugRestartBrain), keyEquivalent: "")
-        restartMcpMI.target = self
-        debugMenu.addItem(restartMcpMI)
-
-        let galleryMI = NSMenuItem(title: "Sprite Gallery", action: #selector(debugOpenGallery), keyEquivalent: "")
-        galleryMI.target = self
-        debugMenu.addItem(galleryMI)
-
-        debugMenu.addItem(.separator())
-        let clearAcc = NSMenuItem(title: "Clear accessories", action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
-        clearAcc.target = self; clearAcc.representedObject = "none"
-        debugMenu.addItem(clearAcc)
-
-        let registry = ItemRegistry.shared
-        for (name, def) in registry.defs.sorted(by: { $0.key < $1.key }) {
-            let mi = NSMenuItem(title: "  \(name) (\(def.slot))",
-                                action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
-            mi.target = self
-            mi.representedObject = name
-            mi.state = (model.accessories.functionalOverrides[def.slot] == name) ? .on : .off
-            debugMenu.addItem(mi)
+        // ── Developer (ẩn mặc định) ─────────────────────────────────
+        if Self.showDevMenu {
+            menu.addItem(makeDeveloperMenuItem())
         }
-        debugItem.submenu = debugMenu
-        menu.addItem(debugItem)
 
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q")
@@ -790,6 +792,184 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
+    // MARK: - Menu: Developer / Chẩn đoán
+
+    private static let devMenuKey = "deskbuddy.showDevMenu"
+    private static var showDevMenu: Bool { UserDefaults.standard.bool(forKey: devMenuKey) }
+
+    @objc private func toggleDevMenu() {
+        UserDefaults.standard.set(!Self.showDevMenu, forKey: Self.devMenuKey)
+        rebuildMenu()
+    }
+
+    /// Mục trong menu "Chẩn đoán".
+    private func diagnosticsMenuItems() -> [NSMenuItem] {
+        func item(_ title: String, _ sel: Selector) -> NSMenuItem {
+            let mi = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+            mi.target = self
+            return mi
+        }
+        return [
+            item("Kiểm tra hệ thống…", #selector(runSelfCheck)),
+            item("Tạo gói chẩn đoán…", #selector(exportDiagnosticsFromMenu)),
+            item("Mở thư mục log", #selector(openLogsFolder)),
+            item("Nạp lại locator Teams", #selector(reloadLocators)),
+        ]
+    }
+
+    @objc func runSelfCheck() {
+        model.showBubble("Đang kiểm tra hệ thống…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let checks = Diagnostics.runChecks()
+            let text = Diagnostics.report(checks)
+            let bad = checks.filter { $0.status == .fail }.count
+            DispatchQueue.main.async {
+                self.model.dismissBubble()
+                let alert = NSAlert()
+                alert.messageText = bad == 0 ? "Không thấy lỗi nghiêm trọng" : "\(bad) mục lỗi"
+                alert.informativeText = text
+                alert.addButton(withTitle: "Đóng")
+                alert.addButton(withTitle: "Tạo gói chẩn đoán…")
+                NSApp.activate(ignoringOtherApps: true)
+                if alert.runModal() == .alertSecondButtonReturn { self.exportDiagnostics() }
+            }
+        }
+    }
+
+    @objc private func exportDiagnosticsFromMenu() { exportDiagnostics() }
+
+    /// Hỏi có kèm nội dung chữ không (mặc định KHÔNG), tạo zip trên Desktop, mở Finder.
+    func exportDiagnostics() {
+        let alert = NSAlert()
+        alert.messageText = "Tạo gói chẩn đoán"
+        alert.informativeText = "Gói gồm phiên bản, kết quả kiểm tra, log sự kiện và cấu trúc cây Accessibility của Teams. Mặc định KHÔNG chứa nội dung chat hay phụ đề. File được lưu trên Desktop để bạn tự gửi, app không gửi đi đâu cả."
+        let box = NSButton(checkboxWithTitle: "Kèm nội dung chữ (chat/phụ đề đang hiện) để dễ dò lỗi hơn", target: nil, action: nil)
+        box.state = .off
+        alert.accessoryView = box
+        alert.addButton(withTitle: "Tạo")
+        alert.addButton(withTitle: "Huỷ")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let includeText = box.state == .on
+        model.showBubble("Đang tạo gói chẩn đoán…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try Diagnostics.makeBundle(includeText: includeText) }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let url):
+                    self.model.showBubble("Đã lưu \(url.lastPathComponent) trên Desktop")
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                case .failure(let e):
+                    self.model.showBubble("Không tạo được gói chẩn đoán: \(e.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    @objc private func reloadLocators() {
+        AXService.shared.queue.async {
+            AXService.shared.reloadLocators()
+            let src = AXService.shared.locatorSource
+            Task { @MainActor in self.model.showBubble("Đã nạp lại locator (\(src))") }
+        }
+    }
+
+    @objc private func openLogsFolder() {
+        try? FileManager.default.createDirectory(at: DiagLog.logsDir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(DiagLog.logsDir)
+    }
+
+    private func makeDeveloperMenuItem() -> NSMenuItem {
+        let debugItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
+        let debugMenu = NSMenu()
+        func add(_ title: String, _ sel: Selector) {
+            let mi = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+            mi.target = self
+            debugMenu.addItem(mi)
+        }
+        add("Sprite Gallery", #selector(debugOpenGallery))
+        debugMenu.addItem(.separator())
+        add("Test walk", #selector(debugTestWalk))
+        add("Test bubble", #selector(debugTestBubble))
+        add("Test reminder (Done/Skip)", #selector(debugTestReminder))
+        add("Test fetch + papers", #selector(debugTestFetch))
+        add("Test morning brief", #selector(debugTestMorningBrief))
+        add("Test recording (toggle)", #selector(debugTestRecording))
+        add("Detect captions now", #selector(debugDetectCaptions))
+        add("Snapshot Teams AX (structure)", #selector(debugSnapshotTeams))
+        let rec = NSMenuItem(title: "Record caption snapshots (debug)", action: #selector(toggleRecordCaptionSnapshots), keyEquivalent: "")
+        rec.target = self
+        rec.state = UserDefaults.standard.bool(forKey: CaptionReader.recordSnapshotsKey) ? .on : .off
+        debugMenu.addItem(rec)
+
+        let accItem = NSMenuItem(title: "Accessories", action: nil, keyEquivalent: "")
+        let accMenu = NSMenu()
+        let clearAcc = NSMenuItem(title: "Clear accessories", action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
+        clearAcc.target = self; clearAcc.representedObject = "none"
+        accMenu.addItem(clearAcc)
+        accMenu.addItem(.separator())
+        for (name, def) in ItemRegistry.shared.defs.sorted(by: { $0.key < $1.key }) {
+            let mi = NSMenuItem(title: "\(name) (\(def.slot))",
+                                action: #selector(debugSetAccessory(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = name
+            mi.state = (model.accessories.functionalOverrides[def.slot] == name) ? .on : .off
+            accMenu.addItem(mi)
+        }
+        accItem.submenu = accMenu
+        debugMenu.addItem(accItem)
+
+        debugItem.submenu = debugMenu
+        return debugItem
+    }
+
+    @objc private func debugSnapshotTeams() {
+        AXService.shared.queue.async {
+            let r = Result { try TeamsReader.snapshot(includeText: false) }
+            Task { @MainActor in
+                switch r {
+                case .success(let d): self.model.showBubble("Đã lưu \((d["path"] as? String).map { ($0 as NSString).lastPathComponent } ?? "snapshot")")
+                case .failure(let e): self.model.showBubble(e.localizedDescription)
+                }
+            }
+        }
+    }
+
+    @objc private func toggleRecordCaptionSnapshots() {
+        let k = CaptionReader.recordSnapshotsKey
+        UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: k), forKey: k)
+        model.showBubble(UserDefaults.standard.bool(forKey: k)
+            ? "Sẽ ghi snapshot phụ đề vào ~/.deskbuddy/debug/ (có nội dung họp) từ lần ghi sau"
+            : "Đã tắt ghi snapshot phụ đề")
+        rebuildMenu()
+    }
+
+    @objc private func removePermissionRule(_ sender: NSMenuItem) {
+        let rules = PermissionRuleStore.shared.all
+        guard rules.indices.contains(sender.tag) else { return }
+        PermissionRuleStore.shared.remove(rules[sender.tag])
+        model.showBubble("Đã gỡ quyền \(rules[sender.tag].label)")
+        rebuildMenu()
+    }
+
+    @objc private func removeAllPermissionRules() {
+        PermissionRuleStore.shared.removeAll()
+        model.showBubble("Đã gỡ tất cả quyền đã lưu")
+        rebuildMenu()
+    }
+
+    @objc private func restartBrainFromMenu() { restartBrain() }
+
+    private func restartBrain() {
+        model.showBubble("Đang khởi động lại bộ não…")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            self.brain.restart()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                self.model.showBubble("Bộ não đã khởi động lại ✓")
+            }
+        }
+    }
+
     @objc private func debugTestWalk() { behaviorEngine.debugTriggerWalk() }
     @objc private func debugOpenGallery() { GalleryWindowController.show(accessories: model.accessories) }
 
@@ -813,17 +993,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func debugTestRecording() {
         if model.isRecording { meetingMonitor.forceStop() }
-        else { meetingMonitor.forceStartDebug() }
-    }
-
-    @objc private func debugRestartBrain() {
-        model.showBubble("Restarting brain + MCP…")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            self.brain.restartWithCurrentModel()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                self.model.showBubble("Brain + MCP restarted ✓")
-            }
-        }
+        else { meetingMonitor.startFromUser() }
     }
 
     @objc private func debugDetectCaptions() {

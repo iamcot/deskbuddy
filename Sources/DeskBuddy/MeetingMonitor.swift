@@ -2,27 +2,49 @@ import AppKit
 import ApplicationServices
 
 // MARK: - MeetingMonitor
-// Poll 5s: Teams running + caption container visible → prompt user to record.
+// Mỗi 5s (trên AXService.queue): Teams có cửa sổ cuộc họp không, có khung phụ đề không.
+//  - Có cuộc họp, chưa thấy phụ đề → thanh "Đang chờ phụ đề" + nút Ghi (bug 2: trước đây
+//    không có nút nào) + bubble nhắc bật live captions một lần.
+//  - Thấy phụ đề → mời ghi.
+//  - Đang ghi: cửa sổ họp đóng (>10s) hoặc mất phụ đề >60s → dừng.
 
 @MainActor
 final class MeetingMonitor {
     var showPrompt: ((_ meetingTitle: String, _ start: @escaping () -> Void, _ skip: @escaping () -> Void) -> Void)?
     var showBubble: ((String) -> Void)?
+    var onWaitingForCaptions: ((_ meetingTitle: String) -> Void)?
+    var onMeetingGone: (() -> Void)?
     var onRecordingStarted: ((_ meetingId: Int64, _ title: String) -> Void)?
     var onRecordingEnded: ((_ meetingId: Int64) -> Void)?
+    /// (số dòng đã lưu, đang thấy khung phụ đề)
+    var onStats: ((Int, Bool) -> Void)?
 
     private var pollTimer: Timer?
     private var captionReader: CaptionReader?
     private var activeMeetingId: Int64?
-    private var promptedMeetingKey: String?
-    private var noCapsBubbleShown = false
-    private var captionGoneCount = 0
-    private let bundleId = "com.microsoft.teams2"
+    private var manualRecording = false
+    private var promptedKey: String?
+    private var skippedKey: String?
+    private var waitingKey: String?
+    private var meetingGoneTicks = 0
+    private var captionGoneTicks = 0
+    private var captionEverSeen = false
+    private var lastProbe = Probe()
+
+    struct Probe: Sendable {
+        var teamsRunning = false
+        var axTrusted = true
+        var meetingTitle: String?
+        var captionFound = false
+        var meetingWindows = 0
+    }
+
+    var isRecording: Bool { activeMeetingId != nil }
 
     func start() {
         MeetingStore.shared.reopenStaleRecordings()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
-            self?.poll()
+            Task { @MainActor in self?.poll() }
         }
     }
 
@@ -31,288 +53,155 @@ final class MeetingMonitor {
         captionReader?.stop()
     }
 
-    func forceStop() {
-        guard let mid = activeMeetingId else { return }
-        let stack = Thread.callStackSymbols.prefix(4).joined(separator: "|")
-        captionReader?.logToFile("forceStop from: \(stack)")
-        captionReader?.stop()
-        captionReader = nil
-        MeetingStore.shared.endMeeting(mid, at: Date())
-        onRecordingEnded?(mid)
-        activeMeetingId = nil
-        promptedMeetingKey = nil  // allow re-prompt if caption comes back
-    }
+    // MARK: - Probe (trên ax.queue)
 
-    func forceStartDebug() {
-        guard activeMeetingId == nil else { forceStop(); return }
-        startRecording(title: "Debug Test Meeting")
-    }
-
-    func debugDetect(completion: @escaping (String) -> Void) {
-        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleId }) else {
-            completion("Teams not running"); return
-        }
-        let pid = app.processIdentifier
-        let appEl = AXUIElementCreateApplication(pid)
-        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
-        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-        AXUIElementSetMessagingTimeout(appEl, 1.0)
-
-        var winRef: CFTypeRef?
-        let winResult = AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &winRef)
-        let windows = winRef as? [AXUIElement] ?? []
-
-        var msg = "ts=\(Date()) pid=\(pid) wins=\(windows.count) wr=\(winResult.rawValue)\n"
-
-        for (wi, win) in windows.enumerated() {
-            let title = { var r: CFTypeRef?; AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &r); return r as? String ?? "" }()
-            msg += "win[\(wi)] '\(title)'\n"
-            for waPath in [[0,1,0,0,0,0], [0,0,1,0,0,0]] {
-                if let wa = axNavEl(win, waPath),
-                   axStrAttr(wa, kAXRoleAttribute as String) == "AXWebArea" {
-                    msg += "  WebArea at \(waPath)\n"
-                    for capPath in [[0,0,0,0,4,0,0,0,2],[0,0,0,4,0,0,0,2],[0,0,0,4,0,0,0,2,0,0,0]] {
-                        if let cont = axNavEl(wa, capPath) {
-                            var cr: CFTypeRef?; AXUIElementCopyAttributeValue(cont, kAXChildrenAttribute as CFString, &cr)
-                            let cnt = (cr as? [AXUIElement])?.count ?? 0
-                            msg += "  capPath\(capPath) children=\(cnt)\n"
-                            if cnt > 0 { break }
-                        } else {
-                            // Find where it fails
-                            var cur = wa
-                            for (si, idx) in capPath.enumerated() {
-                                var ref: CFTypeRef?
-                                guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
-                                      let ch = ref as? [AXUIElement] else {
-                                    msg += "  step\(si) can't get children\n"; break
-                                }
-                                if idx >= ch.count {
-                                    msg += "  step\(si) idx=\(idx) OOB count=\(ch.count)\n"; break
-                                }
-                                cur = ch[idx]
-                            }
-                            break
-                        }
-                    }
-                }
+    nonisolated static func probe(searchCaptions: Bool) -> Probe {
+        let ax = AXService.shared
+        var p = Probe()
+        p.axTrusted = ax.isTrusted
+        guard ax.runningTeams() != nil else { return p }
+        p.teamsRunning = true
+        guard let pair = try? ax.teamsApp() else { return p }
+        let wins = ax.meetingWindows(pair.0)
+        p.meetingWindows = wins.count
+        guard let first = wins.first else { return p }
+        p.meetingTitle = TeamsParse.meetingTitle(fromWindowTitle: ax.title(first))
+        if searchCaptions {
+            for w in wins {
+                guard let wa = ax.webArea(of: w) else { continue }
+                if ax.locate("captionContainer", under: wa) != nil { p.captionFound = true; break }
             }
         }
-        completion(msg)
+        return p
     }
 
     // MARK: - Poll
 
     private func poll() {
-        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleId }) else {
-            // Teams not running
-            if captionReader != nil { forceStop() }
-            return
+        let searchCaptions = !isRecording   // khi đang ghi, CaptionReader tự theo dõi khung
+        AXService.shared.queue.async {
+            let p = Self.probe(searchCaptions: searchCaptions)
+            Task { @MainActor [weak self] in self?.apply(p) }
         }
+    }
 
-        let pid = app.processIdentifier
-        let appEl = AXUIElementCreateApplication(pid)
-        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
-        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-        AXUIElementSetMessagingTimeout(appEl, 0.5)
-
-        // Check if meeting window still exists
-        var winRef: CFTypeRef?
-        let winCount = AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &winRef) == .success
-            ? (winRef as? [AXUIElement])?.count ?? 0 : 0
-        let meetingWindowGone = captionReader != nil && winCount <= 1
-
-        let captionVisible = !meetingWindowGone && isCaptionContainerVisible(appEl)
-
-        if meetingWindowGone {
-            // Meeting window closed → stop immediately
-            forceStop()
-            return
+    private func apply(_ p: Probe) {
+        if p.meetingWindows != lastProbe.meetingWindows || p.captionFound != lastProbe.captionFound
+            || p.teamsRunning != lastProbe.teamsRunning {
+            DiagLog.write("meeting", "probe teams=\(p.teamsRunning) ax=\(p.axTrusted) meetingWindows=\(p.meetingWindows) captions=\(p.captionFound)")
         }
+        lastProbe = p
 
-        if captionVisible {
-            noCapsBubbleShown = false
-            captionGoneCount = 0
-            if captionReader == nil {
-                // Not recording yet — prompt
-                let title = detectMeetingTitle(appEl) ?? "Teams Meeting"
-                let key = title + "_" + dayString(Date())
-                guard promptedMeetingKey != key else { return }
-                promptedMeetingKey = key
-                DispatchQueue.main.async {
-                    self.showPrompt?(title, {
-                        self.startRecording(title: title)
-                    }, {
-                        // skip — do nothing
-                    })
-                }
-            }
-        } else {
-            if captionReader != nil {
-                // Đang ghi nhưng caption biến mất — đếm, stop sau 60s
-                captionGoneCount += 1
-                if captionGoneCount >= 12 { // 12 * 5s = 60s
-                    forceStop()
-                }
+        if isRecording {
+            guard !manualRecording else { return }
+            if p.meetingTitle == nil {
+                meetingGoneTicks += 1
+                if meetingGoneTicks >= 2 { DiagLog.write("meeting", "meeting window gone → stop"); forceStop() }
             } else {
-                // Teams running but no captions
-                let inMeeting = isInMeeting(appEl)
-                if inMeeting && !noCapsBubbleShown {
-                    noCapsBubbleShown = true
-                    DispatchQueue.main.async {
-                        self.showBubble?("Bật live captions trong Teams để mình ghi lại nhé")
-                    }
-                }
+                meetingGoneTicks = 0
             }
+            // Mất phụ đề > 60s (sau khi đã từng thấy) → dừng.
+            if captionEverSeen {
+                captionGoneTicks = captionVisible ? 0 : captionGoneTicks + 1
+                if captionGoneTicks >= 12 { DiagLog.write("meeting", "captions gone 60s → stop"); forceStop() }
+            }
+            return
+        }
+
+        guard let title = p.meetingTitle else {
+            if waitingKey != nil || promptedKey != nil { onMeetingGone?() }
+            waitingKey = nil; promptedKey = nil
+            return
+        }
+        let key = title + "_" + dayString(Date())
+        if p.captionFound {
+            guard promptedKey != key, skippedKey != key else { return }
+            promptedKey = key
+            showPrompt?(title, { [weak self] in self?.startRecording(title: title) },
+                        { [weak self] in self?.skippedKey = key })
+        } else if waitingKey != key, skippedKey != key {
+            waitingKey = key
+            onWaitingForCaptions?(title)
         }
     }
 
     // MARK: - Recording
 
+    /// Bấm Ghi (từ lời mời, thanh chờ phụ đề, /rec hoặc ⌘⇧R).
+    func startFromUser() {
+        guard !isRecording else { return }
+        let title = lastProbe.meetingTitle ?? "Ghi thủ công"
+        manualRecording = lastProbe.meetingTitle == nil
+        startRecording(title: title)
+    }
+
+    func toggleFromUser() {
+        if isRecording { forceStop() } else { startFromUser() }
+    }
+
+    func forceStop() {
+        guard let mid = activeMeetingId else { return }
+        captionReader?.stop()
+        captionReader = nil
+        MeetingStore.shared.endMeeting(mid, at: Date())
+        activeMeetingId = nil
+        manualRecording = false
+        DiagLog.write("meeting", "recording ended meeting=\(mid)")
+        onRecordingEnded?(mid)
+    }
+
     private func startRecording(title: String) {
-        captionGoneCount = 0
-        // Get caption container from current app element
-        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleId }) else { return }
-        let pid = app.processIdentifier
-        let appEl = AXUIElementCreateApplication(pid)
-        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
-        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-        AXUIElementSetMessagingTimeout(appEl, 1.0)
-        let container = findCaptionContainer(appEl)
-
+        guard !isRecording else { return }
+        meetingGoneTicks = 0
+        captionGoneTicks = 0
+        captionEverSeen = false
+        captionVisible = false
         let mid = MeetingStore.shared.createMeeting(title: title, startedAt: Date(), calendarEventId: nil)
-        guard mid > 0 else { return }
+        guard mid > 0 else {
+            DiagLog.write("meeting", "createMeeting FAILED")
+            showBubble?("Không tạo được cuộc họp trong database. Xem Chẩn đoán > Kiểm tra hệ thống.")
+            return
+        }
         activeMeetingId = mid
+        DiagLog.write("meeting", "recording started meeting=\(mid) manual=\(manualRecording)")
 
-        let reader = CaptionReader(meetingId: mid, bundleId: bundleId)
-        reader.initialContainer = container
-        reader.onInsert = { line in
-            MeetingStore.shared.insertLineReturningId(line)
-        }
-        reader.onUpdate = { rowId, text, endTs in
-            MeetingStore.shared.updateLine(rowId: rowId, text: text, endTs: endTs)
-        }
-        reader.onStopped = { [weak self] in
-            Task { @MainActor in
-                guard let self, let mid = self.activeMeetingId else { return }
-                MeetingStore.shared.endMeeting(mid, at: Date())
-                self.onRecordingEnded?(mid)
-                self.captionReader = nil
-                self.activeMeetingId = nil
-            }
+        let reader = CaptionReader(meetingId: mid)
+        reader.onInsert = { line in MeetingStore.shared.insertLineReturningId(line) }
+        reader.onUpdate = { rowId, text, endTs in MeetingStore.shared.updateLine(rowId: rowId, text: text, endTs: endTs) }
+        reader.onStats = { [weak self] lines, visible in
+            self?.handleStats(meetingId: mid, lines: lines, visible: visible)
         }
         reader.start()
         captionReader = reader
         onRecordingStarted?(mid, title)
     }
 
-    // MARK: - AX Helpers
+    private var captionVisible = false
 
-    private func isCaptionContainerVisible(_ app: AXUIElement) -> Bool {
-        // Navigate to WebArea using confirmed path from ax-dump
-        guard let webArea = teamsWebAreaFromApp(app) else { return false }
+    private func handleStats(meetingId: Int64, lines: Int, visible: Bool) {
+        guard activeMeetingId == meetingId else { return }
+        captionVisible = visible
+        if visible { captionEverSeen = true }
+        onStats?(lines, visible)
+    }
 
-        // Caption container path from teams_captions.json:
-        // WebArea → [0,0,0,4,0,0,0,2,0,0,0]
-        // Try multiple paths since structure can vary
-        for path in [[0,0,0,4,0,0,0,2,0,0,0], [0,0,0,0,4,0,0,0,2,0,0,0]] {
-            if let el = axNavEl(webArea, path) {
-                var childrenRef: CFTypeRef?
-                guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
-                      let rows = childrenRef as? [AXUIElement], !rows.isEmpty else { continue }
-                return true  // container exists with rows = captions visible
-            }
+    // MARK: - Debug
+
+    func debugDetect(completion: @escaping @MainActor (String) -> Void) {
+        AXService.shared.queue.async {
+            let p = Self.probe(searchCaptions: true)
+            let info = TeamsReader.debugInfo()
+            let infoText = (try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "\(info)"
+            let msg = """
+            ts=\(Date())
+            teamsRunning=\(p.teamsRunning) axTrusted=\(p.axTrusted)
+            meetingWindows=\(p.meetingWindows) meetingTitleLen=\(p.meetingTitle?.count ?? 0)
+            captionContainerFound=\(p.captionFound)
+            \(infoText)
+            """
+            Task { @MainActor in completion(msg) }
         }
-        return false
-    }
-
-    private func findCaptionContainer(_ app: AXUIElement) -> AXUIElement? {
-        guard let webArea = teamsWebAreaFromApp(app) else { return nil }
-        for path in [[0,0,0,4,0,0,0,2,0,0,0], [0,0,0,0,4,0,0,0,2,0,0,0]] {
-            if let el = axNavEl(webArea, path) {
-                var cr: CFTypeRef?
-                if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &cr) == .success,
-                   let rows = cr as? [AXUIElement], !rows.isEmpty { return el }
-            }
-        }
-        return nil
-    }
-
-    private func teamsWebAreaFromApp(_ app: AXUIElement) -> AXUIElement? {
-        var windowsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-              let windows = windowsRef as? [AXUIElement], !windows.isEmpty else { return nil }
-        // Try known paths — [0,1,0,0,0,0] confirmed from ax-dump
-        for win in windows {
-            for path in [[0,1,0,0,0,0], [0,0,1,0,0,0], [0,0,0,0,0,0]] {
-                if let wa = axNavEl(win, path),
-                   axStrAttr(wa, kAXRoleAttribute as String) == "AXWebArea" {
-                    return wa
-                }
-            }
-        }
-        return nil
-    }
-
-    private func axNavEl(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
-        var cur = el
-        for idx in path {
-            var ref: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
-                  let children = ref as? [AXUIElement], idx < children.count else { return nil }
-            cur = children[idx]
-        }
-        return cur
-    }
-
-    private func axStrAttr(_ el: AXUIElement, _ attr: String) -> String? {
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &ref) == .success,
-              let v = ref, CFGetTypeID(v) == CFStringGetTypeID() else { return nil }
-        return v as? String
-    }
-
-    private func isInMeeting(_ app: AXUIElement) -> Bool {
-        // Heuristic: Teams window exists and title/desc mentions "meeting"
-        var windowsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-              let windows = windowsRef as? [AXUIElement] else { return false }
-        return windows.count > 1 // meeting window opens separately
-    }
-
-    private func detectMeetingTitle(_ app: AXUIElement) -> String? {
-        var windowsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-              let windows = windowsRef as? [AXUIElement] else { return nil }
-        // Find meeting window: has caption container (already detected) or title is not Chat|
-        for win in windows {
-            var titleRef: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRef) == .success,
-                  let title = titleRef as? String, !title.isEmpty else { continue }
-            // Skip chat window
-            if title.hasPrefix("Chat |") || title.hasPrefix("Calendar") { continue }
-            return title
-        }
-        return nil
-    }
-
-    private func axChild(_ el: AXUIElement, at index: Int) -> AXUIElement? {
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
-              let children = ref as? [AXUIElement], index < children.count else { return nil }
-        return children[index]
-    }
-
-    private func axChildRole(_ el: AXUIElement, role: String, at index: Int) -> AXUIElement? {
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
-              let children = ref as? [AXUIElement] else { return nil }
-        let matching = children.filter {
-            var r: CFTypeRef?
-            return AXUIElementCopyAttributeValue($0, kAXRoleAttribute as CFString, &r) == .success
-                && (r as? String) == role
-        }
-        guard index < matching.count else { return nil }
-        return matching[index]
     }
 
     private func dayString(_ d: Date) -> String {

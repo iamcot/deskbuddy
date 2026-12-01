@@ -105,7 +105,7 @@ class TokenReporter: @unchecked Sendable {
         env["PATH"] = extras.joined(separator: ":") + ":" + (env["PATH"] ?? "/usr/bin:/bin")
 
         let args = [scriptPath, "--days", daysStr, "--by", by]
-        if let out = launch("/usr/bin/env", args: ["uv", "run", "python3"] + args, env: env), !out.isEmpty { return out }
+        if let out = launch("/usr/bin/env", args: ["uv", "run", "--offline", "python3"] + args, env: env), !out.isEmpty { return out }
         if let out = launch("/usr/bin/env", args: ["python3"] + args, env: env), !out.isEmpty { return out }
         return ""
     }

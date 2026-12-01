@@ -78,6 +78,50 @@ enum MascotSprites {
 
 let mascotFrameCount = 4
 
+// MARK: - MascotFigure (dùng chung cho cửa sổ pet và Gallery — DECISIONS §6)
+
+/// Sprite + item (một view, chung frame) + badge. Lật ngang cả nhóm sprite/item;
+/// badge nằm ngoài nhóm để số không bị lật. Toạ độ đổi qua MascotGeometry.
+struct MascotFigure: View {
+    let image: NSImage?
+    let items: [PlacedItem]
+    let size: CGFloat
+    let flipped: Bool
+    let badgeCount: Int
+    let badgeColor: Color?
+    let badgeAnchor: NormPoint
+    var badgeBounce: CGFloat = 1.0
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let img = image {
+                MascotBody(spriteImage: img, items: items, size: size)
+                    .scaleEffect(x: flipped ? -1 : 1, y: 1, anchor: .center)
+            } else {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(badgeColor ?? .gray)
+                    .frame(width: size * 0.87, height: size * 0.87)
+            }
+
+            if badgeCount >= 1, let color = badgeColor {
+                let badgeSize: CGFloat = size * 0.26
+                let o = MascotGeometry(size: size, padding: 0, flipped: flipped)
+                    .badgeOrigin(anchor: badgeAnchor, badgeSize: badgeSize)
+                Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
+                    .font(.system(size: badgeSize * 0.52, weight: .heavy, design: .rounded))
+                    .foregroundColor(.white)
+                    .frame(width: badgeSize, height: badgeSize)
+                    .background(Circle().fill(color))
+                    .overlay(Circle().stroke(Color(red: 0.122, green: 0.118, blue: 0.114), lineWidth: 1.5))
+                    .scaleEffect(badgeBounce)
+                    .offset(x: o.x, y: o.y)
+                    .zIndex(10)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 // MARK: - MascotView
 
 struct MascotView: View {
@@ -121,36 +165,12 @@ struct MascotView: View {
         let meta = MascotSprites.meta(skin: skin)
         let items = accessories.placedItems(state: artState, frame: frame, meta: meta, size: spriteSize)
 
-        ZStack(alignment: .topLeading) {
-            if let img = MascotSprites.frame(artState, frame, skin: skin) {
-                MascotBody(spriteImage: img, items: items, size: spriteSize)
-                    .scaleEffect(x: spriteFlipped ? -1 : 1, y: 1, anchor: .center)
-            } else {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(badgeColor ?? .gray)
-                    .frame(width: 90, height: 90)
-            }
-
-            // Badge — không nằm trong MascotBody để không bị lật số
-            if badgeCount >= 1, let color = badgeColor {
-                let rawAnchor = meta?.badgeAnchor(state: artState.rawValue, frame: frame) ?? (0.574, 0.18)
-                let ax = spriteFlipped ? (1 - CGFloat(rawAnchor.0)) : CGFloat(rawAnchor.0)
-                let ay = CGFloat(rawAnchor.1)
-                let badgeSize: CGFloat = spriteSize * 0.26
-                let ox = ax * spriteSize - badgeSize / 2
-                let oy = ay * spriteSize - badgeSize * 0.75
-                Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
-                    .font(.system(size: badgeSize * 0.52, weight: .heavy, design: .rounded))
-                    .foregroundColor(.white)
-                    .frame(width: badgeSize, height: badgeSize)
-                    .background(Circle().fill(color))
-                    .overlay(Circle().stroke(Color(red: 0.122, green: 0.118, blue: 0.114), lineWidth: 1.5))
-                    .scaleEffect(badgeBounce)
-                    .offset(x: ox, y: oy)
-                    .zIndex(10)
-            }
-        }
-        .frame(width: spriteSize, height: spriteSize)
+        let rawAnchor = meta?.badgeAnchor(state: artState.rawValue, frame: frame) ?? (0.574, 0.18)
+        MascotFigure(image: MascotSprites.frame(artState, frame, skin: skin),
+                     items: items, size: spriteSize, flipped: spriteFlipped,
+                     badgeCount: badgeCount, badgeColor: badgeColor,
+                     badgeAnchor: NormPoint(CGFloat(rawAnchor.0), CGFloat(rawAnchor.1)),
+                     badgeBounce: badgeBounce)
         .id(tickerInterval)
         .onReceive(ticker) { _ in
             frame = (frame + 1) % mascotFrameCount

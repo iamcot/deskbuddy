@@ -345,6 +345,9 @@ struct ChatView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            ForEach(model.pendingPermissions) { ask in
+                PermissionCardView(ask: ask)
+            }
             if let barState = model.meetingBar {
                 MeetingBarView(state: barState, model: model,
                                onStart: onStartRecording, onStop: onStopRecording,
@@ -575,6 +578,10 @@ struct ChatView: View {
             onSend("[meetings] Dùng list_meetings để liệt kê các cuộc họp gần đây.", [])
         case "actions":
             onSend("[actions] Dùng get_meeting_actions(mine_only: true) để lấy action items của tôi.", [])
+        case "restart":
+            model.restartBrain?()
+        case "diag":
+            model.runSelfCheck?()
         default:
             break
         }

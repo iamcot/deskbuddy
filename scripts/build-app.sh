@@ -60,6 +60,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+# Ghi commit vào Info.plist để gói chẩn đoán biết đồng nghiệp đang chạy bản nào.
+GIT_SHA=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+/usr/libexec/PlistBuddy -c "Add :DeskBuddyGitSHA string $GIT_SHA" "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
+
 echo "▸ Done building: $APP"
 
 # ── Cài vào ~/Applications để gọi tiện (Spotlight/Launchpad) ──────────────

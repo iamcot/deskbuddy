@@ -15,6 +15,8 @@ struct MeetingBarView: View {
     var body: some View {
         HStack(spacing: 8) {
             switch state {
+            case .waitingForCaptions(let title):
+                waitingBar(title: title)
             case .prompting(let title):
                 promptingBar(title: title)
             case .recording(let title, let meetingId, let startedAt):
@@ -31,6 +33,32 @@ struct MeetingBarView: View {
     }
 
     // MARK: - States
+
+    private func waitingBar(title: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "captions.bubble")
+                .foregroundColor(.orange)
+                .font(.system(size: 12))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("Bật Live captions trong Teams để ghi")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+            }
+            Spacer()
+            Button("Ghi") {
+                onStart?()
+            }
+            .buttonStyle(MeetingBarButtonStyle(color: .accentColor))
+            Button("Bỏ qua") {
+                model.meetingBar = nil
+            }
+            .buttonStyle(MeetingBarButtonStyle(color: .secondary))
+        }
+    }
 
     private func promptingBar(title: String) -> some View {
         HStack(spacing: 6) {
@@ -59,6 +87,7 @@ struct MeetingBarView: View {
     private func recordingBar(title: String, meetingId: Int64, startedAt: Date) -> some View {
         TimelineView(.periodic(from: startedAt, by: 1)) { context in
             let secs = max(0, Int(context.date.timeIntervalSince(startedAt)))
+            VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(Color.red)
@@ -76,6 +105,9 @@ struct MeetingBarView: View {
                 Text(formatDuration(secs))
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundColor(.secondary)
+                Text("· \(model.recordingLines) dòng")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
                 Spacer()
                 Button("Catch up") {
                     onSendPrompt?("[catchup] Tóm tắt nhanh 10 phút gần nhất của cuộc họp #\(meetingId) đang diễn ra.")
@@ -85,6 +117,23 @@ struct MeetingBarView: View {
                     onStop?()
                 }
                 .buttonStyle(MeetingBarButtonStyle(color: .red))
+            }
+            // Bug 2: trước đây im lặng khi không đọc được phụ đề. Giờ báo rõ sau 15s.
+            if secs >= 15, !model.captionsVisible || model.recordingLines == 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.red)
+                        .font(.system(size: 10))
+                    Text(model.captionsVisible ? "Thấy khung phụ đề nhưng chưa đọc được dòng nào"
+                                               : "Không thấy phụ đề. Bật Live captions trong Teams")
+                        .font(.system(size: 10))
+                        .foregroundColor(.red)
+                        .lineLimit(2)
+                    Spacer()
+                    Button("Gửi chẩn đoán") { model.exportDiagnostics?() }
+                        .buttonStyle(MeetingBarButtonStyle(color: .secondary))
+                }
+            }
             }
         }
     }

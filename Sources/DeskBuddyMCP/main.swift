@@ -1,7 +1,5 @@
 import Foundation
 import SQLite3
-import AppKit
-import ApplicationServices
 
 // MARK: - MCP stdio server for DeskBuddy task tools
 
@@ -92,8 +90,6 @@ struct TaskItem: Codable, Identifiable {
     var occurrenceCount: Int = 0
 }
 
-let tasksPath = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent(".deskbuddy/tasks.json")
 
 let isoDecoder: JSONDecoder = {
     let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d
@@ -105,14 +101,63 @@ let isoEncoder: JSONEncoder = {
     return e
 }()
 
-func loadTasks() -> [TaskItem] {
-    guard let data = try? Data(contentsOf: tasksPath) else { return [] }
-    return (try? isoDecoder.decode([TaskItem].self, from: data)) ?? []
+// Task nằm trong bảng `tasks` của inbox.db (app tạo bằng migration v2). Mỗi thao tác
+// chỉ upsert / xoá đúng một dòng → không ghi đè thay đổi của app (DECISIONS §1).
+
+func openTasksDB() throws -> OpaquePointer {
+    let db = try openAppDB()
+    guard tableExists(db, "tasks") else {
+        sqlite3_close(db)
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey:
+            "db_not_migrated: Database chưa có bảng tasks. Nhờ người dùng mở (hoặc mở lại) app DeskBuddy một lần."])
+    }
+    return db
 }
 
-func saveTasks(_ tasks: [TaskItem]) {
-    guard let data = try? isoEncoder.encode(tasks) else { return }
-    try? data.write(to: tasksPath, options: .atomic)
+func loadTasks() throws -> [TaskItem] {
+    let db = try openTasksDB()
+    defer { sqlite3_close(db) }
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, "SELECT json FROM tasks ORDER BY rowid", -1, &stmt, nil) == SQLITE_OK else { return [] }
+    defer { sqlite3_finalize(stmt) }
+    var out: [TaskItem] = []
+    while sqlite3_step(stmt) == SQLITE_ROW {
+        guard let c = sqlite3_column_text(stmt, 0) else { continue }
+        if let t = try? isoDecoder.decode(TaskItem.self, from: Data(String(cString: c).utf8)) { out.append(t) }
+    }
+    return out
+}
+
+func upsertTask(_ t: TaskItem) throws {
+    let db = try openTasksDB()
+    defer { sqlite3_close(db) }
+    let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601; enc.outputFormatting = [.sortedKeys]
+    guard let json = String(data: try enc.encode(t), encoding: .utf8) else { return }
+    var stmt: OpaquePointer?
+    let sql = """
+    INSERT INTO tasks (id, json, status, updated_at) VALUES (?, ?, ?, datetime('now'))
+    ON CONFLICT(id) DO UPDATE SET json=excluded.json, status=excluded.status, updated_at=excluded.updated_at
+    """
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "tasks upsert prepare failed"])
+    }
+    defer { sqlite3_finalize(stmt) }
+    for (i, v) in [t.id, json, t.status.rawValue].enumerated() {
+        sqlite3_bind_text(stmt, Int32(i + 1), (v as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    }
+    guard sqlite3_step(stmt) == SQLITE_DONE else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "tasks upsert failed: \(String(cString: sqlite3_errmsg(db)))"])
+    }
+}
+
+func deleteTaskRow(_ id: String) throws {
+    let db = try openTasksDB()
+    defer { sqlite3_close(db) }
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, "DELETE FROM tasks WHERE id=?", -1, &stmt, nil) == SQLITE_OK else { return }
+    defer { sqlite3_finalize(stmt) }
+    sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    sqlite3_step(stmt)
 }
 
 // MARK: - JSON-RPC types
@@ -191,7 +236,18 @@ func handle(method: String, params: JSONObject?) throws -> JSONValue {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "missing name"])
         }
         let args = params?["arguments"]?.objectValue ?? [:]
-        let result = try callTool(name: name, args: args)
+        let result: JSONValue
+        do {
+            result = try callTool(name: name, args: args)
+        } catch {
+            // Trả lỗi dạng nội dung tool (isError) để bộ não đọc được mã lỗi + gợi ý.
+            mcpLog("tool \(name) ERROR: \(error.localizedDescription)")
+            return .object([
+                "content": .array([.object(["type": .string("text"),
+                                            "text": .string("ERROR \(error.localizedDescription)")])]),
+                "isError": .bool(true),
+            ])
+        }
         // MCP spec: tools/call result phải là {content:[{type,text}], isError?}
         let text: String
         switch result {
@@ -218,7 +274,6 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         guard let title = args["title"]?.stringValue else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "title required"])
         }
-        var tasks = loadTasks()
         var item = TaskItem(
             id: UUID().uuidString,
             title: title,
@@ -236,12 +291,11 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         )
         // Tính nextFireAt nếu có recurrence
         item.nextFireAt = item.recurrence?.nextDate(after: Date())
-        tasks.append(item)
-        saveTasks(tasks)
+        try upsertTask(item)
         return .string("Added task \(item.id): \(item.title)\(item.recurrence != nil ? " (recurring \(item.recurrence!.freq) at \(item.recurrence!.at))" : "")")
 
     case "list_tasks":
-        let tasks = loadTasks()
+        let tasks = try loadTasks()
         let statusFilter = args["status"]?.stringValue
         let filtered = statusFilter == nil ? tasks : tasks.filter { $0.status.rawValue == statusFilter }
         let summaries = filtered.map { t -> JSONValue in
@@ -265,7 +319,7 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         guard let id = args["id"]?.stringValue else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "id required"])
         }
-        var tasks = loadTasks()
+        var tasks = try loadTasks()
         guard let idx = tasks.firstIndex(where: { $0.id == id }) else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "task not found"])
         }
@@ -285,7 +339,7 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
             tasks[idx].recurrence = nil
             tasks[idx].nextFireAt = nil
         }
-        saveTasks(tasks)
+        try upsertTask(tasks[idx])
         return .string("Updated task \(id)")
 
     case "log_progress":
@@ -293,36 +347,36 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
               let note = args["note"]?.stringValue else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "id and note required"])
         }
-        var tasks = loadTasks()
+        var tasks = try loadTasks()
         guard let idx = tasks.firstIndex(where: { $0.id == id }) else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "task not found"])
         }
         tasks[idx].progressLog.append(ProgressEntry(ts: Date(), note: note))
-        saveTasks(tasks)
+        try upsertTask(tasks[idx])
         return .string("Logged progress for \(id)")
 
     case "complete_task":
         guard let id = args["id"]?.stringValue else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "id required"])
         }
-        var tasks = loadTasks()
+        var tasks = try loadTasks()
         guard let idx = tasks.firstIndex(where: { $0.id == id }) else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "task not found"])
         }
         tasks[idx].status = .done
-        saveTasks(tasks)
+        try upsertTask(tasks[idx])
         return .string("Completed task \(id): \(tasks[idx].title)")
 
     case "delete_task":
         guard let id = args["id"]?.stringValue else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "id required"])
         }
-        var tasks = loadTasks()
+        var tasks = try loadTasks()
         guard let idx = tasks.firstIndex(where: { $0.id == id }) else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "task not found"])
         }
         let removed = tasks.remove(at: idx)
-        saveTasks(tasks)
+        try deleteTaskRow(removed.id)
         return .string("Deleted task \(id): \(removed.title)")
 
     case "read_ledger":
@@ -352,88 +406,11 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let results = try searchInbox(query: query, filters: filters)
         return .array(results)
 
-    case "debug_teams_nav":
-        let app = try teamsAppElement()
-        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, true as CFTypeRef)
-        AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-        AXUIElementSetMessagingTimeout(app, 1.0)
-        Thread.sleep(forTimeInterval: 0.5)
-
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref) == .success,
-              let wins = ref as? [AXUIElement], !wins.isEmpty else {
-            return .string("No windows")
-        }
-        let win = wins[0]
-
-        // Print all direct children of window with their roles and child counts
-        var winChildRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(win, kAXChildrenAttribute as CFString, &winChildRef)
-        let winChildren = winChildRef as? [AXUIElement] ?? []
-        var result: [JSONValue] = []
-        for (i, child) in winChildren.enumerated() {
-            let role = { var r: CFTypeRef?; AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &r); return r as? String ?? "?" }()
-            var cRef: CFTypeRef?; AXUIElementCopyAttributeValue(child, kAXChildrenAttribute as CFString, &cRef)
-            let count = (cRef as? [AXUIElement])?.count ?? 0
-            // For AXGroup children, also show their children counts
-            var grandchildren: [JSONValue] = []
-            if let gc = cRef as? [AXUIElement] {
-                for (j, g) in gc.prefix(5).enumerated() {
-                    let gr = { var r: CFTypeRef?; AXUIElementCopyAttributeValue(g, kAXRoleAttribute as CFString, &r); return r as? String ?? "?" }()
-                    var gcRef: CFTypeRef?; AXUIElementCopyAttributeValue(g, kAXChildrenAttribute as CFString, &gcRef)
-                    let gc2 = (gcRef as? [AXUIElement])?.count ?? 0
-                    grandchildren.append(.object(["idx": .int(j), "role": .string(gr), "children": .int(gc2)]))
-                }
-            }
-            result.append(.object(["idx": .int(i), "role": .string(role), "children_count": .int(count), "grandchildren": .array(grandchildren)]))
-        }
-        return .array(result)
-
     case "teams_find":
         guard let query = args["query"]?.stringValue else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "query required"])
         }
         return try appSocketCall("teams.find", params: ["query": query])
-
-    case "debug_teams":
-        let trusted = AXIsProcessTrustedWithOptions(nil)
-        let apps = NSWorkspace.shared.runningApplications
-        guard let teamsApp = apps.first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
-                          ?? apps.first(where: { $0.localizedName?.lowercased().contains("teams") == true })
-        else {
-            return .object(["ax_trusted": .bool(trusted), "error": .string("Teams not found in running apps")])
-        }
-        let pid = teamsApp.processIdentifier
-        let appEl = AXUIElementCreateApplication(pid)
-        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
-        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-        AXUIElementSetMessagingTimeout(appEl, 1.0)
-
-        var windowsRef: CFTypeRef?
-        let winResult = AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &windowsRef)
-        let winCount = (windowsRef as? [AXUIElement])?.count ?? 0
-
-        // Also try children
-        var childrenRef: CFTypeRef?
-        let childResult = AXUIElementCopyAttributeValue(appEl, kAXChildrenAttribute as CFString, &childrenRef)
-        let childCount = (childrenRef as? [AXUIElement])?.count ?? 0
-
-        // Try focused window
-        var focusedRef: CFTypeRef?
-        let focusResult = AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedRef)
-
-        return .object([
-            "ax_trusted": .bool(trusted),
-            "teams_pid": .int(Int(pid)),
-            "teams_name": .string(teamsApp.localizedName ?? "?"),
-            "teams_bundle": .string(teamsApp.bundleIdentifier ?? "?"),
-            "kAXWindowsAttribute_result": .int(Int(winResult.rawValue)),
-            "window_count": .int(winCount),
-            "kAXChildrenAttribute_result": .int(Int(childResult.rawValue)),
-            "children_count": .int(childCount),
-            "kAXFocusedWindowAttribute_result": .int(Int(focusResult.rawValue)),
-            "focused_window_found": .bool(focusedRef != nil),
-        ])
 
     case "list_teams_chats":
         let params: [String: Any?] = ["filter": args["filter"]?.stringValue,
@@ -445,11 +422,20 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         return try appSocketCall("teams.listCalendar", params: params2.compactMapValues { $0 })
 
     case "read_teams_chat":
-        let params3: [String: Any?] = ["date": args["date"]?.stringValue]
+        let params3: [String: Any?] = ["date": args["date"]?.stringValue,
+                                       "limit": { if case .int(let i) = args["limit"] { return i }; return nil }()]
         return try appSocketCall("teams.readChat", params: params3.compactMapValues { $0 })
 
     case "debug_teams":
         return try appSocketCall("teams.debug", params: [:])
+
+    case "teams_snapshot":
+        var inc = false
+        if case .bool(let b) = args["include_text"] { inc = b }
+        return try appSocketCall("teams.snapshot", params: ["include_text": inc], timeout: 30)
+
+    case "diagnose":
+        return try appSocketCall("diag.run", params: [:], timeout: 40)
 
     case "list_meetings":
         return try listMeetings(since: args["since"]?.stringValue,
@@ -484,6 +470,27 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         }
         let actions: [[String: JSONValue]] = { if case .array(let a) = args["actions"] { return a.compactMap { $0.objectValue } }; return [] }()
         return try saveMeetingSummary(meetingId: mid, markdown: markdown, actions: actions)
+
+    case "permission_prompt":
+        // Claude (--permission-prompt-tool) hỏi quyền → app hiện thẻ Allow trong chat.
+        // Trả về chuỗi JSON {"behavior":"allow","updatedInput":…} | {"behavior":"deny","message":…}.
+        let toolName = args["tool_name"]?.stringValue ?? "?"
+        let input = args["input"].map(jsonValueToAny) ?? [String: Any]()
+        var params: [String: Any] = ["tool_name": toolName, "input": input]
+        if let tuid = args["tool_use_id"]?.stringValue { params["tool_use_id"] = tuid }
+        do {
+            let r = try appSocketCall("permission.ask", params: params, timeout: 130)
+            let enc = JSONEncoder()
+            return .string(String(data: try enc.encode(r), encoding: .utf8) ?? "{}")
+        } catch {
+            mcpLog("permission_prompt failed: \(error.localizedDescription)")
+            let deny: [String: String] = [
+                "behavior": "deny",
+                "message": "Không hỏi được quyền vì app DeskBuddy không phản hồi (\(error.localizedDescription)). Báo người dùng mở lại app.",
+            ]
+            let data = (try? JSONSerialization.data(withJSONObject: deny)) ?? Data()
+            return .string(String(data: data, encoding: .utf8) ?? "{}")
+        }
 
     case "get_version":
         let binPath = CommandLine.arguments[0]
@@ -540,46 +547,9 @@ func parseRule(_ obj: JSONObject?) -> ReminderRule? {
 }
 
 // read_teams_chat: gửi URL scheme cho DeskBuddy app (có AX permission) xử lý
-func teamsReadChatViaApp(date: String?) throws -> JSONValue {
-    let d = (date ?? "today").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "today"
-    let cacheURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".deskbuddy/teams-chat-cache.json")
-    let outputEncoded = cacheURL.path.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-
-    try? FileManager.default.removeItem(at: cacheURL)
-
-    let urlStr = "deskbuddy://read-teams-chat?date=\(d)&output=\(outputEncoded)"
-    guard let url = URL(string: urlStr) else {
-        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])
-    }
-    NSWorkspace.shared.open(url)
-
-    for _ in 0..<80 {
-        Thread.sleep(forTimeInterval: 0.1)
-        guard FileManager.default.fileExists(atPath: cacheURL.path),
-              let data = try? Data(contentsOf: cacheURL), !data.isEmpty,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { continue }
-
-        if let err = json["error"] as? String {
-            throw NSError(domain: "", code: -32603,
-                          userInfo: [NSLocalizedDescriptionKey: err])
-        }
-        var result: JSONObject = [:]
-        if let chat = json["chat"] as? String { result["chat"] = .string(chat) }
-        if let count = json["message_count"] as? Int { result["message_count"] = .int(count) }
-        if let msgs = json["messages"] as? [[String: String]] {
-            result["messages"] = .array(msgs.map { .object($0.mapValues { .string($0) }) })
-        }
-        return .object(result)
-    }
-    throw NSError(domain: "", code: -32603,
-                  userInfo: [NSLocalizedDescriptionKey: "Timeout — DeskBuddy app không phản hồi"])
-}
-
 // MARK: - App Socket Client
 
-func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue {
+func appSocketCall(_ method: String, params: [String: Any], timeout: Int = 30) throws -> JSONValue {
     let runDir = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".deskbuddy/run")
     let sockPath = runDir.appendingPathComponent("app.sock").path
@@ -587,7 +557,7 @@ func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue 
 
     guard FileManager.default.fileExists(atPath: sockPath) else {
         throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "DeskBuddy app is not running (socket not found)"])
+                      userInfo: [NSLocalizedDescriptionKey: "app_not_running: DeskBuddy app không chạy (không thấy socket). Nhờ người dùng mở lại app DeskBuddy."])
     }
     guard let token = try? String(contentsOfFile: tokenPath, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) else {
         throw NSError(domain: "", code: -32603,
@@ -628,11 +598,10 @@ func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue 
     }
     guard connectResult == 0 else {
         throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Cannot connect to DeskBuddy app socket"])
+                      userInfo: [NSLocalizedDescriptionKey: "app_not_running: Không kết nối được socket của app DeskBuddy. Nhờ người dùng mở lại app."])
     }
 
-    // Set timeout 15s
-    var tv = timeval(tv_sec: 30, tv_usec: 0)
+    var tv = timeval(tv_sec: timeout, tv_usec: 0)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
     // Send request
@@ -670,6 +639,39 @@ func appSocketCall(_ method: String, params: [String: Any]) throws -> JSONValue 
     return anyToJSONValue(result)
 }
 
+func jsonValueToAny(_ v: JSONValue) -> Any {
+    switch v {
+    case .string(let s): return s
+    case .int(let i): return i
+    case .double(let d): return d
+    case .bool(let b): return b
+    case .null: return NSNull()
+    case .array(let a): return a.map(jsonValueToAny)
+    case .object(let o): return o.mapValues(jsonValueToAny)
+    }
+}
+
+/// Log chẩn đoán của MCP: ~/.deskbuddy/logs/mcp.log (cùng thư mục với DiagLog của app).
+/// Chỉ ghi tên tool, thời gian, mã lỗi; không ghi nội dung.
+func mcpLog(_ msg: String) {
+    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".deskbuddy/logs")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appendingPathComponent("mcp.log")
+    if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64,
+       size > 2 * 1024 * 1024 {
+        let old = url.appendingPathExtension("1")
+        try? FileManager.default.removeItem(at: old)
+        try? FileManager.default.moveItem(at: url, to: old)
+    }
+    let line = "\(ISO8601DateFormatter().string(from: Date())) [pid \(ProcessInfo.processInfo.processIdentifier)] \(msg)\n"
+    guard let data = line.data(using: .utf8) else { return }
+    if let fh = FileHandle(forWritingAtPath: url.path) {
+        fh.seekToEndOfFile(); fh.write(data); fh.closeFile()
+    } else {
+        FileManager.default.createFile(atPath: url.path, contents: data)
+    }
+}
+
 func anyToJSONValue(_ val: Any) -> JSONValue {
     switch val {
     case let s as String:  return .string(s)
@@ -680,455 +682,6 @@ func anyToJSONValue(_ val: Any) -> JSONValue {
     case let o as [String: Any]: return .object(o.mapValues { anyToJSONValue($0) })
     default: return .null
     }
-}
-
-// MARK: - Teams AX Reader (legacy CLI mode — kept for ax-dump)
-
-func teamsAppElement() throws -> AXUIElement {
-    let apps = NSWorkspace.shared.runningApplications
-    guard let app = apps.first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
-                 ?? apps.first(where: { $0.localizedName?.lowercased().contains("teams") == true })
-    else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Microsoft Teams is not running"])
-    }
-    let el = AXUIElementCreateApplication(app.processIdentifier)
-    AXUIElementSetMessagingTimeout(el, 0.5)
-    return el
-}
-
-func teamsWindow0() throws -> AXUIElement {
-    let app = try teamsAppElement()
-    AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, true as CFTypeRef)
-    AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-    AXUIElementSetMessagingTimeout(app, 1.0)
-
-    var ref: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref) == .success,
-          let wins = ref as? [AXUIElement], !wins.isEmpty else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
-    }
-    // Try each window with fixed paths first
-    for win in wins {
-        if findWebAreaMCP(win) != nil { return win }
-    }
-    return wins[0]
-}
-
-func findWebAreaMCP(_ win: AXUIElement) -> AXUIElement? {
-    // Try fixed paths from ax-dump (fast, no BFS)
-    let paths: [[Int]] = [[0,0,0,0,0,0],[0,0,0,0,0],[0,0,0,0],[0,0,0],[0,0]]
-    for path in paths {
-        if let node = axNav(win, path), axStr(node, kAXRoleAttribute as String) == "AXWebArea" {
-            return node
-        }
-    }
-    // Shallow search: follow AXGroup chain, check for ScrollArea→WebArea
-    var cur = win
-    for _ in 0..<8 {
-        let children = axChildren(cur)
-        if let wa = children.first(where: { axStr($0, kAXRoleAttribute as String) == "AXWebArea" }) { return wa }
-        if let sa = children.first(where: { axStr($0, kAXRoleAttribute as String) == "AXScrollArea" }) {
-            if let wa = axChildren(sa).first(where: { axStr($0, kAXRoleAttribute as String) == "AXWebArea" }) { return wa }
-        }
-        guard let next = children.first(where: { axStr($0, kAXRoleAttribute as String) == "AXGroup" }) else { break }
-        cur = next
-    }
-    return nil
-}
-
-func axNav(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
-    var cur = el
-    for (step, idx) in path.enumerated() {
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
-              let children = ref as? [AXUIElement] else {
-            fputs("[axNav] step \(step) idx=\(idx): cannot get children\n", stderr)
-            return nil
-        }
-        guard idx < children.count else {
-            fputs("[axNav] step \(step) idx=\(idx): out of bounds (count=\(children.count))\n", stderr)
-            return nil
-        }
-        cur = children[idx]
-    }
-    return cur
-}
-
-func axStr(_ el: AXUIElement, _ attr: String) -> String? {
-    var ref: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(el, attr as CFString, &ref) == .success,
-          let v = ref, CFGetTypeID(v) == CFStringGetTypeID() else { return nil }
-    return v as? String
-}
-
-func axChildren(_ el: AXUIElement) -> [AXUIElement] {
-    var ref: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
-          let ch = ref as? [AXUIElement] else { return [] }
-    return ch
-}
-
-func teamsListChats(filter: String?, limit: Int?) throws -> JSONValue {
-    let win = try teamsWindow0()
-    guard let webArea = findWebAreaMCP(win) else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
-    }
-    // Find AXOutline with AXOutlineRow children
-    func findOutline(_ el: AXUIElement, depth: Int) -> AXUIElement? {
-        guard depth > 0 else { return nil }
-        if axStr(el, kAXRoleAttribute as String) == "AXOutline",
-           axChildren(el).contains(where: { axStr($0, kAXSubroleAttribute as String) == "AXOutlineRow" }) { return el }
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
-              let ch = ref as? [AXUIElement] else { return nil }
-        for child in ch { if let f = findOutline(child, depth: depth - 1) { return f } }
-        return nil
-    }
-    guard let outline = findOutline(webArea, depth: 15) else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams chat list not found — is Teams open?"])
-    }
-
-    let rows = axChildren(outline).filter {
-        axStr($0, kAXSubroleAttribute as String) == "AXOutlineRow"
-    }
-
-    let knownFlags = ["Muted", "Has pinned messages", "Unread message", "Everyone at mention",
-                      "In a meeting", "Meeting in progress"]
-    let presenceWords = ["Away", "Available", "Offline", "In a meeting", "Busy", "Do not disturb"]
-    let typePrefix = ["Meeting chat", "Group chat", "Chat"]
-
-    var results: [JSONValue] = []
-    for row in rows {
-        guard let desc = axStr(row, kAXDescriptionAttribute as String), !desc.isEmpty,
-              desc != "See more" else { continue }
-
-        // Detect type
-        var chatType = "unknown"
-        var rest = desc
-        for t in typePrefix {
-            if rest.hasPrefix(t + " ") {
-                chatType = t
-                rest = String(rest.dropFirst(t.count + 1))
-                break
-            }
-        }
-        if chatType == "unknown" { continue }
-
-        // Apply filter
-        if let f = filter, chatType != f { continue }
-
-        // Strip time from end (HH:mm or dd/mm)
-        var time = ""
-        let timeRegex = try? NSRegularExpression(pattern: " (\\d{1,2}[:/]\\d{2})$")
-        if let m = timeRegex?.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)),
-           let r = Range(m.range(at: 1), in: rest) {
-            time = String(rest[r])
-            rest = String(rest[..<rest.index(rest.startIndex, offsetBy: m.range.location)])
-        }
-
-        // Extract flags and presence
-        var flags: [String] = []
-        var presence: String? = nil
-        for flag in knownFlags {
-            if rest.contains(" " + flag) {
-                flags.append(flag)
-                rest = rest.replacingOccurrences(of: " " + flag, with: "")
-            }
-        }
-        for p in presenceWords {
-            if rest.hasSuffix(" " + p) {
-                presence = p
-                rest = String(rest.dropLast(p.count + 1))
-                break
-            }
-        }
-
-        let title = rest.trimmingCharacters(in: .whitespaces)
-        guard !title.isEmpty else { continue }
-
-        var obj: JSONObject = [
-            "type": .string(chatType),
-            "title": .string(title),
-            "last_message_time": .string(time),
-        ]
-        if !flags.isEmpty { obj["flags"] = .array(flags.map { .string($0) }) }
-        if let p = presence { obj["presence"] = .string(p) }
-        results.append(.object(obj))
-
-        if let lim = limit, results.count >= lim { break }
-    }
-    return .array(results)
-}
-
-func teamsListCalendar(date: String?) throws -> JSONValue {
-    let win = try teamsWindow0()
-    guard let outerWebArea = findWebAreaMCP(win) else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
-    }
-
-    // Navigate to inner WebArea of calendar panel
-    // path: [0,0,0,5,0,1,0] → AXWebArea
-    guard let calGroup = axNav(outerWebArea, [0,0,0,5,0,1,0]),
-          let innerWeb = axChildRole(calGroup, "AXWebArea") else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Calendar panel not found — open the Calendar tab in Teams first"])
-    }
-
-    // Collect all AXButton descendants with calendar event desc format
-    var buttons: [AXUIElement] = []
-    func collectButtons(_ el: AXUIElement, depth: Int) {
-        guard depth > 0 else { return }
-        if axStr(el, kAXRoleAttribute as String) == "AXButton",
-           let d = axStr(el, kAXDescriptionAttribute as String),
-           d.contains(" to "), d.contains(", ") {
-            buttons.append(el)
-        }
-        for child in axChildren(el) { collectButtons(child, depth: depth - 1) }
-    }
-    collectButtons(innerWeb, depth: 20)
-
-    // Parse each button desc: "Title, HH:mm to HH:mm, DayOfWeek, Month Day, Year, By Name, Status?, Flags?"
-    var results: [JSONValue] = []
-    for btn in buttons {
-        guard let desc = axStr(btn, kAXDescriptionAttribute as String) else { continue }
-        let parts = desc.components(separatedBy: ", ")
-        guard parts.count >= 5 else { continue }
-
-        // Find time part (contains " to ")
-        guard let timePart = parts.first(where: { $0.contains(" to ") }) else { continue }
-        let timeParts = timePart.components(separatedBy: " to ")
-        let startTime = timeParts[0]
-        let endTime = timeParts.count > 1 ? timeParts[1] : ""
-
-        // Title = everything before the time part
-        let timeIdx = parts.firstIndex(where: { $0.contains(" to ") }) ?? 1
-        let title = parts[..<timeIdx].joined(separator: ", ")
-
-        // Date fields after time
-        let afterTime = Array(parts[(timeIdx+1)...])
-        // afterTime[0] = DayOfWeek, [1] = "Month Day", [2] = Year, [3...] = By/status/flags
-        var dateStr = ""
-        if afterTime.count >= 3 {
-            let monthDay = afterTime.count > 1 ? afterTime[1] : ""
-            let year = afterTime.count > 2 ? afterTime[2] : ""
-            dateStr = "\(monthDay) \(year)".trimmingCharacters(in: .whitespaces)
-        }
-
-        var organizer = ""
-        var status = ""
-        var flags: [String] = []
-        for part in afterTime.dropFirst(3) {
-            if part.hasPrefix("By ") { organizer = String(part.dropFirst(3)) }
-            else if ["Tentative", "Accepted", "Declined", "None"].contains(part) { status = part }
-            else if !part.isEmpty { flags.append(part) }
-        }
-
-        // Filter by date if requested
-        if let filterDate = date, !dateStr.isEmpty {
-            // Simple: check if year matches and rough date match
-            if !dateStr.contains(filterDate.suffix(4)) { continue }
-        }
-
-        var obj: JSONObject = [
-            "title": .string(title),
-            "start": .string(startTime),
-            "end": .string(endTime),
-            "date": .string(dateStr),
-        ]
-        if !organizer.isEmpty { obj["organizer"] = .string(organizer) }
-        if !status.isEmpty { obj["status"] = .string(status) }
-        if !flags.isEmpty { obj["flags"] = .array(flags.map { .string($0) }) }
-        results.append(.object(obj))
-    }
-
-    if results.isEmpty {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "No calendar events found — make sure the Calendar tab is open in Teams"])
-    }
-    return .array(results)
-}
-
-// Helper: first child with given role
-func axChildRole(_ el: AXUIElement, _ role: String) -> AXUIElement? {
-    var ref: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
-          let ch = ref as? [AXUIElement] else { return nil }
-    return ch.first { axStr($0, kAXRoleAttribute as String) == role }
-}
-
-extension Optional where Wrapped == AXUIElement {
-    func flatMap(_ fn: (AXUIElement) -> AXUIElement?) -> AXUIElement? {
-        guard let self else { return nil }
-        return fn(self)
-    }
-}
-
-// read_teams_chat: đọc messages từ chat panel đang mở trong Teams.
-// Path: WebArea → [0,0,0,6,0,0,0,0,0,0,0,2] → AXGroup children (message groups)
-// Mỗi message: AXGroup [AXApplicationGroup] với desc = "Sender text Date Time."
-func teamsReadChat(date: String?, limit: Int?) throws -> JSONValue {
-    let win = try teamsWindow0()
-    guard let webArea = findWebAreaMCP(win) else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams not found"])
-    }
-
-    // Navigate to message container: [0,0,0,6,0,0,0,0,0,0,0,2]
-    guard let msgContainer = axNav(webArea, [0,0,0,6,0,0,0,0,0,0,0,2]) else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first"])
-    }
-
-    let children = axChildren(msgContainer)
-    guard !children.isEmpty else {
-        throw NSError(domain: "", code: -32603,
-                      userInfo: [NSLocalizedDescriptionKey: "No messages visible in current chat"])
-    }
-
-    // Parse "today" filter — match against date header "Today" or the actual date
-    let filterToday = date?.lowercased() == "today" || date == nil
-    let filterDate = date  // e.g. "2026-11-30" or "30 November" or "today"
-
-    var messages: [JSONValue] = []
-    var currentDateHeader = ""
-    var inTargetSection = filterDate == nil  // nil = include all
-
-    for group in children {
-        let role = axStr(group, kAXRoleAttribute as String) ?? ""
-        let desc = axStr(group, kAXDescriptionAttribute as String) ?? ""
-        let subrole = axStr(group, kAXSubroleAttribute as String) ?? ""
-
-        // Date header: AXHeading with short desc like "Today", "23 November", "30 November 2026"
-        if role == "AXHeading" && subrole != "AXApplicationGroup" {
-            currentDateHeader = desc
-            if let fd = filterDate {
-                let fdLower = fd.lowercased()
-                inTargetSection = currentDateHeader.lowercased().contains(fdLower)
-                    || (fdLower == "today" && currentDateHeader.lowercased() == "today")
-            }
-            continue
-        }
-
-        guard inTargetSection else { continue }
-        guard subrole == "AXApplicationGroup", !desc.isEmpty else { continue }
-
-        // desc format: "Sender message text [reactions?] Date Time[. Edited?]"
-        // Parse by finding the timestamp pattern at the end
-        // Patterns: "23 November 2026 14:47." or "Today at 16:57." or "Today at 16:57. Edited"
-        var sender = ""
-        var text = ""
-        var timestamp = ""
-
-        // Try to extract timestamp from AXTimeGroup child
-        var timeFromAX = ""
-        let msgGroup = axChildren(group).first(where: {
-            axStr($0, kAXSubroleAttribute as String) == "AXApplicationGroup"
-        }) ?? group
-        // Walk children looking for AXTimeGroup
-        func findTime(_ el: AXUIElement) -> String {
-            for child in axChildren(el) {
-                if axStr(child, kAXSubroleAttribute as String) == "AXTimeGroup" {
-                    return axStr(child, kAXDescriptionAttribute as String) ?? ""
-                }
-                let found = findTime(child)
-                if !found.isEmpty { return found }
-            }
-            return ""
-        }
-        timeFromAX = findTime(group)
-
-        // Parse sender + text from desc
-        // desc starts with "Sender text [reactions] datetime."
-        // Find sender: first part before first space that could be a name (Lastname, Firstname pattern)
-        // Simpler: use AXStaticText children for sender name
-        func findSenderName(_ el: AXUIElement) -> String {
-            for child in axChildren(el) {
-                let r = axStr(child, kAXRoleAttribute as String) ?? ""
-                let v = axStr(child, kAXValueAttribute as String) ?? ""
-                if r == "AXStaticText" && !v.isEmpty && !v.contains(":") {
-                    // Sender name is typically "Lastname, Firstname" format
-                    return v
-                }
-                let found = findSenderName(child)
-                if !found.isEmpty { return found }
-            }
-            return ""
-        }
-        sender = findSenderName(group)
-
-        // Extract message text: AXGroup with desc=text title=text (last meaningful group)
-        func findMessageText(_ el: AXUIElement) -> String {
-            var result = ""
-            for child in axChildren(el) {
-                let r = axStr(child, kAXRoleAttribute as String) ?? ""
-                let d = axStr(child, kAXDescriptionAttribute as String) ?? ""
-                // Message content group: has desc that matches content (not empty, not a name, not a time)
-                if r == "AXGroup", !d.isEmpty, d != sender,
-                   !d.hasSuffix("."), d.count > 2 {
-                    result = d
-                }
-                let sub = findMessageText(child)
-                if !sub.isEmpty { result = sub }
-            }
-            return result
-        }
-        text = findMessageText(group)
-
-        // Fallback: parse from desc directly if AX traversal didn't find text
-        if text.isEmpty, !sender.isEmpty {
-            var stripped = desc
-            if stripped.hasPrefix(sender) {
-                stripped = String(stripped.dropFirst(sender.count)).trimmingCharacters(in: .whitespaces)
-            }
-            // Remove trailing timestamp and reactions
-            let tsPatterns = [" Today at ", " \\d{1,2} \\w+ \\d{4} \\d{2}:\\d{2}"]
-            for pattern in tsPatterns {
-                if let range = stripped.range(of: pattern, options: .regularExpression) {
-                    stripped = String(stripped[..<range.lowerBound])
-                    break
-                }
-            }
-            // Remove reaction counts at end: "X Like reactions." etc
-            stripped = stripped.replacingOccurrences(of: "\\d+ \\w+ reactions?\\.", with: "",
-                                                     options: .regularExpression)
-            text = stripped.trimmingCharacters(in: .whitespaces)
-        }
-
-        guard !sender.isEmpty, !text.isEmpty else { continue }
-        timestamp = timeFromAX.isEmpty ? currentDateHeader : timeFromAX
-
-        var obj: JSONObject = [
-            "sender": .string(sender),
-            "text": .string(text),
-            "timestamp": .string(timestamp),
-        ]
-        if !currentDateHeader.isEmpty { obj["date"] = .string(currentDateHeader) }
-        messages.append(.object(obj))
-
-        if let lim = limit, messages.count >= lim { break }
-    }
-
-    if messages.isEmpty {
-        return .string("No messages found for the specified date filter. Currently open chat may not have messages in that date range, or the date filter didn't match.")
-    }
-
-    // Also return chat title from heading
-    var chatTitle = ""
-    if let heading = axNav(webArea, [0,0,0,6,0,0,0,1,0,0,0]),
-       let h = axChildRole(heading, "AXHeading") {
-        chatTitle = axStr(h, kAXDescriptionAttribute as String) ?? ""
-    }
-
-    return .object([
-        "chat": .string(chatTitle),
-        "message_count": .int(messages.count),
-        "messages": .array(messages),
-    ])
 }
 
 // MARK: - Meetings SQLite
@@ -1333,28 +886,33 @@ private func formatTranscriptTS(_ iso: String) -> String {
 let inboxDBPath = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent(".deskbuddy/inbox.db").path
 
-func openInboxDB() throws -> OpaquePointer {
+/// Mở database duy nhất của app. Bảng do app tạo bằng migration (MeetingStore), MCP không CREATE.
+func openAppDB() throws -> OpaquePointer {
     var db: OpaquePointer?
     guard sqlite3_open(inboxDBPath, &db) == SQLITE_OK, let db else {
-        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Cannot open inbox.db"])
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "db_open_failed: Không mở được ~/.deskbuddy/inbox.db"])
     }
     sqlite3_exec(db, "PRAGMA journal_mode=WAL", nil, nil, nil)
     sqlite3_exec(db, "PRAGMA foreign_keys=ON", nil, nil, nil)
-    // Create FTS5 table if not exists
-    let sql = """
-    CREATE VIRTUAL TABLE IF NOT EXISTS inbox USING fts5(
-        id UNINDEXED,
-        date UNINDEXED,
-        category,
-        topic,
-        people,
-        tags,
-        action_items,
-        links,
-        content
-    );
-    """
-    sqlite3_exec(db, sql, nil, nil, nil)
+    sqlite3_busy_timeout(db, 2000)
+    return db
+}
+
+func tableExists(_ db: OpaquePointer, _ name: String) -> Bool {
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE name=?", -1, &stmt, nil) == SQLITE_OK else { return false }
+    defer { sqlite3_finalize(stmt) }
+    sqlite3_bind_text(stmt, 1, (name as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    return sqlite3_step(stmt) == SQLITE_ROW
+}
+
+func openInboxDB() throws -> OpaquePointer {
+    let db = try openAppDB()
+    guard tableExists(db, "inbox") else {
+        sqlite3_close(db)
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey:
+            "db_not_migrated: Database chưa có bảng inbox. Nhờ người dùng mở (hoặc mở lại) app DeskBuddy một lần."])
+    }
     return db
 }
 
@@ -1478,7 +1036,7 @@ func toolDefinitions() -> [JSONValue] {
         toolDef("complete_task", "Mark a task as done", [
             "id": ("string", "Task ID", true),
         ]),
-        toolDef("delete_task", "Permanently remove a task from tasks.json", [
+        toolDef("delete_task", "Permanently remove a task", [
             "id": ("string", "Task ID", true),
         ]),
         toolDef("read_ledger", "Read recent ledger entries (last 50 lines)", [:]),
@@ -1490,22 +1048,25 @@ func toolDefinitions() -> [JSONValue] {
             "query": ("string", "FTS5 keyword query (empty string returns all)", true),
             "filters": ("object", "Optional: {category?, topic? (substring match), date_from? (ISO8601), date_to? (ISO8601), people?}", false),
         ]),
-        toolDef("debug_teams_nav", "Debug: navigate Teams window step by step and report child counts", [:]),
-        toolDef("teams_find", "Debug: search Teams AX tree for text — returns path to matching elements. Use to find correct AX paths when other tools fail.", [
-            "query": ("string", "Text to search for in Teams AX tree", true),
-        ]),
-        toolDef("debug_teams", "Debug: list running apps and AX permission status", [:]),
-        toolDef("list_teams_chats", "List Teams chat conversations from the sidebar. After calling, use add_inbox to save any important unread chats to inbox.", [
+        toolDef("list_teams_chats", "List Teams chats from the sidebar. CALL IT RIGHT AWAY, do not ask the user first whether Teams is open. Only if it returns an error, tell the user the one-line fix in the error (code: teams_not_running | ax_permission_missing | window_not_found | wrong_tab | ax_timeout). Result is partial (only what Teams shows on screen). Afterwards you may use add_inbox to save important unread chats.", [
             "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),
             "limit": ("integer", "Max results", false),
         ]),
-        toolDef("list_teams_calendar", "List calendar events visible in Teams Calendar tab. After calling, use add_inbox to save today's meetings to inbox. Teams must be open on the Calendar tab.", [
-            "date": ("string", "Filter by year e.g. '2026' (optional)", false),
+        toolDef("list_teams_calendar", "List calendar events visible in Teams. CALL IT RIGHT AWAY, do not ask first. If it returns wrong_tab, ask the user to open the Calendar tab in Teams and offer to retry. Result is partial (only the visible week/day).", [
+            "date": ("string", "Optional filter, e.g. 'December 1' or '2026'", false),
         ]),
-        toolDef("read_teams_chat", "Read messages from the chat currently open in Teams. After calling, use add_inbox to save important info to inbox. Open the desired chat in Teams first.", [
+        toolDef("read_teams_chat", "Read the messages of the chat that is currently open in Teams. CALL IT RIGHT AWAY, never ask 'is the chat open?' first. Only if it returns an error code (no_chat_open, wrong_tab, teams_not_running, ax_permission_missing, ...) relay the one-line fix from the error and offer to retry. Result is partial (only visible messages). Afterwards you may use add_inbox to save important info.", [
             "date": ("string", "Filter: 'today' for today's messages only, or omit for all visible messages", false),
-            "limit": ("integer", "Max messages to return (default: all visible)", false),
+            "limit": ("integer", "Max messages to return, newest kept (default: all visible)", false),
         ]),
+        toolDef("teams_find", "Debug: search the Teams AX tree for text (bounded). Returns role/identifier/DOM class of matches. Use only when diagnosing why another Teams tool fails.", [
+            "query": ("string", "Text to search for", true),
+        ]),
+        toolDef("debug_teams", "Debug: AX permission, Teams running/version, windows (main / meeting candidates / has WebArea).", [:]),
+        toolDef("teams_snapshot", "Debug: save the Teams AX tree structure to ~/.deskbuddy/debug/ (text replaced by its length unless include_text=true; only set include_text when the user explicitly agrees). Returns the file path.", [
+            "include_text": ("boolean", "Include real text (contains chat/meeting content)", false),
+        ]),
+        toolDef("diagnose", "Run DeskBuddy self-checks (claude CLI, MCP socket, Accessibility, Teams, meeting window, caption pane, database, cloud-sync folder). Call this when the user says something does not work, then summarise the failing items and their fixes.", [:]),
         toolDef("list_meetings", "List recent meetings", [
             "since": ("string", "ISO8601 date filter (e.g. 2026-11-01)", false),
             "limit": ("integer", "Max results (default 20)", false),
@@ -1527,6 +1088,11 @@ func toolDefinitions() -> [JSONValue] {
             "meeting_id": ("integer", "Meeting ID", true),
             "markdown": ("string", "Summary in markdown format", true),
             "actions": ("array", "[{owner?, task, due_text?, is_mine?}]", false),
+        ]),
+        toolDef("permission_prompt", "Internal: asks the DeskBuddy user to approve a tool call (used by --permission-prompt-tool). Do not call directly.", [
+            "tool_name": ("string", "Tool that needs permission", true),
+            "input": ("object", "The tool input", true),
+            "tool_use_id": ("string", "Tool use id", false),
         ]),
         toolDef("get_version", "Get MCP binary version info (build time, path). Use to verify which binary is running.", [:]),
     ]
@@ -1550,199 +1116,11 @@ func toolDef(_ name: String, _ desc: String, _ props: [String: (String, String, 
     ])
 }
 
-// MARK: - AX Dump (CLI mode)
-
-struct AXDumpOptions {
-    var bundleId: String
-    var depth: Int
-    var outPath: String?
-    var findText: String?
-}
-
-func axDump(_ opts: AXDumpOptions) {
-    // Resolve running PID for the given bundle ID
-    let runningApps = NSWorkspace.shared.runningApplications
-    guard let app = runningApps.first(where: { $0.bundleIdentifier == opts.bundleId }) else {
-        fputs("Error: app '\(opts.bundleId)' is not running.\n", stderr)
-        exit(1)
-    }
-    let pid = app.processIdentifier
-    let appElement = AXUIElementCreateApplication(pid)
-
-    // Enable accessibility enhancements (best-effort)
-    AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, true as CFTypeRef)
-    AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-    AXUIElementSetMessagingTimeout(appElement, 0.5)
-    Thread.sleep(forTimeInterval: 1.0)
-
-    var lines: [String] = []
-    // For --find: store (path, matchElement, parentElement) so we can expand siblings
-    struct FoundMatch {
-        var path: [String]
-        var el: AXUIElement
-        var parent: AXUIElement?
-    }
-    var foundMatches: [FoundMatch] = []
-
-    func strAttr(_ el: AXUIElement, _ attr: String) -> String? {
-        var val: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &val) == .success,
-              let v = val else { return nil }
-        if CFGetTypeID(v) == CFStringGetTypeID() { return (v as? String) }
-        return nil
-    }
-
-    func describeEl(_ el: AXUIElement, indent: String) -> String {
-        let role   = strAttr(el, kAXRoleAttribute as String) ?? "?"
-        let sub    = strAttr(el, kAXSubroleAttribute as String).map { " [\($0)]" } ?? ""
-        let ident  = strAttr(el, "AXIdentifier").map { " id=\($0)" } ?? ""
-        let desc   = strAttr(el, kAXDescriptionAttribute as String).map { " desc=\($0)" } ?? ""
-        let title  = strAttr(el, kAXTitleAttribute as String).map { " title=\($0)" } ?? ""
-        var value  = strAttr(el, kAXValueAttribute as String) ?? ""
-        if value.count > 200 { value = String(value.prefix(200)) + "…" }
-        let valStr = value.isEmpty ? "" : " val=\(value)"
-        var frame = ""
-        var frameRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(el, "AXFrame" as CFString, &frameRef) == .success,
-           let fr = frameRef {
-            var rect = CGRect.zero
-            AXValueGetValue(fr as! AXValue, .cgRect, &rect)
-            frame = " frame=(\(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.size.width))x\(Int(rect.size.height)))"
-        }
-        return "\(indent)\(role)\(sub)\(ident)\(desc)\(title)\(valStr)\(frame)"
-    }
-
-    func dump(_ el: AXUIElement, depth: Int, pathSoFar: [String], parent: AXUIElement?) {
-        guard depth >= 0 else { return }
-        let indent = String(repeating: "  ", count: pathSoFar.count)
-        let line = describeEl(el, indent: indent)
-        lines.append(line)
-
-        // --find: check value/title/desc against search text
-        if let find = opts.findText?.lowercased() {
-            let role  = strAttr(el, kAXRoleAttribute as String) ?? "?"
-            let value = strAttr(el, kAXValueAttribute as String) ?? ""
-            let title = strAttr(el, kAXTitleAttribute as String) ?? ""
-            let desc  = strAttr(el, kAXDescriptionAttribute as String) ?? ""
-            let haystack = "\(value)\(title)\(desc)".lowercased()
-            if !find.isEmpty, haystack.contains(find) {
-                foundMatches.append(FoundMatch(path: pathSoFar + ["\(role)"], el: el, parent: parent))
-            }
-        }
-
-        // Recurse into children
-        var childrenRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as String as CFString, &childrenRef) == .success,
-              let children = childrenRef as? [AXUIElement] else { return }
-        for (i, child) in children.enumerated() {
-            let role = strAttr(el, kAXRoleAttribute as String) ?? "?"
-            dump(child, depth: depth - 1, pathSoFar: pathSoFar + ["\(role)[\(i)]"], parent: el)
-        }
-    }
-
-    dump(appElement, depth: opts.depth, pathSoFar: [], parent: nil)
-
-    if let find = opts.findText, !find.isEmpty {
-        if foundMatches.isEmpty {
-            print("No elements found matching '\(find)'")
-        } else {
-            for match in foundMatches {
-                print("--- Match ---")
-                print("  Path: \(match.path.joined(separator: " → "))")
-                // Print parent's children (siblings + match node) with 2-level expansion
-                if let parent = match.parent {
-                    print("  Parent children:")
-                    var sibRef: CFTypeRef?
-                    if AXUIElementCopyAttributeValue(parent, kAXChildrenAttribute as String as CFString, &sibRef) == .success,
-                       let sibs = sibRef as? [AXUIElement] {
-                        for (i, sib) in sibs.enumerated() {
-                            print("    [\(i)] \(describeEl(sib, indent: "").trimmingCharacters(in: .whitespaces))")
-                            // Expand children of each sibling (1 level)
-                            var cRef: CFTypeRef?
-                            if AXUIElementCopyAttributeValue(sib, kAXChildrenAttribute as String as CFString, &cRef) == .success,
-                               let cs = cRef as? [AXUIElement] {
-                                for (j, c) in cs.enumerated() {
-                                    print("      [\(i)][\(j)] \(describeEl(c, indent: "").trimmingCharacters(in: .whitespaces))")
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    print("  (no parent)")
-                }
-            }
-        }
-    } else {
-        let output = lines.joined(separator: "\n")
-        if let out = opts.outPath {
-            try? output.write(toFile: out, atomically: true, encoding: .utf8)
-            print("Wrote \(lines.count) lines to \(out)")
-        } else {
-            print(output)
-        }
-    }
-}
-
-func runCLI(_ args: [String]) {
-    guard args.count >= 2 else {
-        fputs("Usage: deskbuddy-mcp <command> [options]\n  ax-dump --bundle <id> [--depth N] [--out path] [--find text]\n  read-chat [--date today]\n", stderr)
-        exit(1)
-    }
-    switch args[1] {
-    case "ax-dump":
-        var bundleId = "com.microsoft.teams2"
-        var depth = 60
-        var outPath: String? = nil
-        var findText: String? = nil
-        var i = 2
-        while i < args.count {
-            switch args[i] {
-            case "--bundle": i += 1; if i < args.count { bundleId = args[i] }
-            case "--depth":  i += 1; if i < args.count { depth = Int(args[i]) ?? 60 }
-            case "--out":    i += 1; if i < args.count { outPath = (args[i] as NSString).expandingTildeInPath }
-            case "--find":   i += 1; if i < args.count { findText = args[i] }
-            default: break
-            }
-            i += 1
-        }
-        axDump(AXDumpOptions(bundleId: bundleId, depth: depth, outPath: outPath, findText: findText))
-        exit(0)
-
-    case "read-chat":
-        var date: String? = "today"
-        var i = 2
-        while i < args.count {
-            if args[i] == "--date", i + 1 < args.count { i += 1; date = args[i] }
-            i += 1
-        }
-        do {
-            let result = try teamsReadChat(date: date, limit: nil)
-            let enc = JSONEncoder(); enc.outputFormatting = .prettyPrinted
-            if let data = try? enc.encode(result), let str = String(data: data, encoding: .utf8) {
-                print(str)
-            }
-        } catch {
-            fputs("Error: \(error.localizedDescription)\n", stderr)
-            exit(1)
-        }
-        exit(0)
-
-    default:
-        fputs("Unknown command: \(args[1])\n", stderr)
-        exit(1)
-    }
-}
-
-// MARK: - Main: CLI or MCP server
-
-if CommandLine.arguments.count > 1 {
-    runCLI(CommandLine.arguments)
-}
-
 // MARK: - Main loop
 
 let enc = JSONEncoder()
 let dec = JSONDecoder()
+mcpLog("start \(CommandLine.arguments[0])")
 
 while let line = readLine(strippingNewline: true) {
     guard !line.isEmpty else { continue }
@@ -1750,11 +1128,15 @@ while let line = readLine(strippingNewline: true) {
           let req = try? dec.decode(Request.self, from: data) else { continue }
 
     var resp = Response(id: req.id)
+    let started = Date()
+    let toolName = req.method == "tools/call" ? (req.params?["name"]?.stringValue ?? "?") : nil
     do {
         resp.result = try handle(method: req.method, params: req.params)
+        if let t = toolName { mcpLog("tool \(t) ok \(Int(Date().timeIntervalSince(started) * 1000))ms") }
     } catch let e as NSError {
         resp.error = RPCError(code: e.code == 0 ? -32603 : e.code,
                               message: e.localizedDescription)
+        mcpLog("\(toolName.map { "tool \($0)" } ?? req.method) ERROR \(Int(Date().timeIntervalSince(started) * 1000))ms: \(e.localizedDescription)")
     }
 
     if let out = try? enc.encode(resp), let str = String(data: out, encoding: .utf8) {

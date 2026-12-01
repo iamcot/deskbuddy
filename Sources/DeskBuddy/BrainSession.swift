@@ -87,7 +87,10 @@ final class BrainSession: @unchecked Sendable {
             "--include-partial-messages",
             "--replay-user-messages",
             "--permission-mode", "default",
-            "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,WebFetch,ListAgents,SendMessage,mcp__deskbuddy__add_task,mcp__deskbuddy__list_tasks,mcp__deskbuddy__update_task,mcp__deskbuddy__log_progress,mcp__deskbuddy__complete_task,mcp__deskbuddy__delete_task,mcp__deskbuddy__read_ledger",
+            // Quyền: xem PermissionRules.swift. Tool ngoài danh sách → thẻ Allow trong chat.
+            "--allowedTools", BrainPermissions.allowedTools.joined(separator: ","),
+            "--disallowedTools", BrainPermissions.disallowedTools.joined(separator: ","),
+            "--permission-prompt-tool", BrainPermissions.promptTool,
             "--strict-mcp-config", "--mcp-config", Self.mcpConfig(),
             "--append-system-prompt", Self.systemPrompt,
         ]
@@ -118,18 +121,20 @@ final class BrainSession: @unchecked Sendable {
             guard let self else { return }
             self.ioQueue.async { self.ingest(data) }
         }
-        // stderr chỉ log, không hiện UI.
+        // stderr → ~/.deskbuddy/logs/brain.log (mở app từ Finder thì console mất hết).
         errPipe.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
             if !d.isEmpty, let s = String(data: d, encoding: .utf8) {
-                FileHandle.standardError.write("[brain stderr] \(s)".data(using: .utf8) ?? Data())
+                DiagLog.write("brain", "stderr: \(s.trimmingCharacters(in: .whitespacesAndNewlines))")
             }
         }
+        DiagLog.write("brain", "spawn claude=\(claudePath) model=\(Self.model) resume=\(isResume) sid=\(sid.prefix(8))")
 
         p.terminationHandler = { [weak self] proc in
             guard let self else { return }
             if self.isRestarting { return }   // ta chủ động dừng → không báo lỗi
             let diedFast = Date().timeIntervalSince(self.startTime) < 5
+            DiagLog.write("brain", "exit status=\(proc.terminationStatus) reason=\(proc.terminationReason.rawValue) diedFast=\(diedFast)")
             DispatchQueue.main.async {
                 // Thoát sớm (thường do --resume vào session-id không còn) → bỏ id cũ,
                 // tạo phiên mới một lần. Tránh vòng lặp bằng cờ didRetryFresh.
@@ -140,7 +145,7 @@ final class BrainSession: @unchecked Sendable {
                     self.spawn()
                     return
                 }
-                self.onError?("Brain stopped. Reopen chat to retry.")
+                self.onError?("Bộ não đã dừng. Gõ /restart hoặc chọn \"Khởi động lại bộ não\" trong menu.")
             }
         }
 
@@ -148,6 +153,7 @@ final class BrainSession: @unchecked Sendable {
             try p.run()
             process = p
         } catch {
+            DiagLog.write("brain", "spawn FAILED: \(error.localizedDescription)")
             DispatchQueue.main.async { [weak self] in
                 self?.onError?("Couldn't start claude: \(error.localizedDescription)")
             }
@@ -194,6 +200,12 @@ final class BrainSession: @unchecked Sendable {
         task.standardError = Pipe()
         try? task.run()
         task.waitUntilExit()
+    }
+
+    /// Khởi động lại bộ não (giữ lịch sử chat). Dùng cho /restart và menu.
+    func restart() {
+        DiagLog.write("brain", "restart requested")
+        restartWithCurrentModel()
     }
 
     /// Reset lịch sử chat (bắt đầu phiên mới lần mở sau).
@@ -305,7 +317,19 @@ final class BrainSession: @unchecked Sendable {
         case "stream_event":
             if let delta = ev.event?.textDelta { appendStreamingText(delta) }
         case "result":
+            if let denials = ev.permissionDenials, !denials.isEmpty {
+                // Không nên xảy ra nữa (đã có thẻ Allow); nếu có thì log để biết tool nào.
+                DiagLog.write("permission", "denied in turn: \(denials.compactMap { $0.toolName }.joined(separator: ","))")
+            }
+            if ev.subtype != nil && ev.subtype != "success" {
+                DiagLog.write("brain", "result subtype=\(ev.subtype ?? "")")
+            }
             finishTurn(resultText: ev.result)
+        case "system":
+            if ev.subtype == "init" {
+                let mcpTools = (ev.tools ?? []).filter { $0.hasPrefix("mcp__deskbuddy__") }.count
+                DiagLog.write("brain", "init tools=\(ev.tools?.count ?? 0) deskbuddyTools=\(mcpTools) mcp=\(ev.mcpServers?.map { "\($0.name):\($0.status ?? "?")" }.joined(separator: ",") ?? "?")")
+            }
         default:
             break  // system/init, hook_*, command_lifecycle → bỏ qua
         }
@@ -418,7 +442,7 @@ final class BrainSession: @unchecked Sendable {
         UserDefaults.standard.string(forKey: sessionIdKey)
     }
 
-    private static func findClaude() -> String {
+    static func findClaude() -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = [
             "\(home)/.local/bin/claude",
@@ -443,13 +467,13 @@ final class BrainSession: @unchecked Sendable {
     You are the user's coordination assistant, embodied as a small desktop character.
     You have two jobs:
     1. COORDINATE the user's Claude Code sessions running in different repos.
-    2. Be a hands-on assistant: you can read/write files, run commands, and search the web.
+    2. Be a hands-on assistant: you can read/write files, and run commands. You have NO web access
+       (company policy: no network calls except the AI proxy).
 
     Tools:
     - ListAgents: list the other running Claude Code sessions (name, idle/busy status).
     - SendMessage: message a session by name. Use notify_when_idle, or wait, to get its reply.
     - Read / Glob / Grep / Write / Edit / Bash: inspect and do real work.
-    - WebFetch: look things up on the web when useful.
 
     YOUR WORKSPACE (important):
     - Your current directory is your own scratch workspace (~/.deskbuddy/workspace).
@@ -464,6 +488,19 @@ final class BrainSession: @unchecked Sendable {
     - For greetings, small talk, or general questions ("hi", "how are you", "what can you do"),
       just reply in words. Do NOT run tools unprompted.
     - If a request is ambiguous, ask a short clarifying question instead of guessing.
+
+    PERMISSIONS:
+    - Your own DeskBuddy tools (mcp__deskbuddy__*) are always allowed: just call them.
+    - If another tool needs approval, the app shows the user an Allow card automatically.
+      NEVER edit settings.json / .claude/settings*.json to grant yourself permissions, and never
+      tell the user to restart the session. If a tool is denied, say what you wanted to do in one line.
+
+    READ FIRST, ASK LATER (Teams / Outlook / meetings):
+    - When the user asks about Teams chats, calendar or meetings, CALL THE TOOL IMMEDIATELY.
+      Do NOT ask "is Teams open?" or "have you opened the chat?" before trying.
+    - Only if the tool returns an error, read its error code and give the user the one-line fix
+      it suggests (e.g. open the chat in Teams, grant Accessibility), then offer to retry.
+    - If something looks broken, call mcp__deskbuddy__diagnose (when available) and summarise the result.
 
     SAFETY RULES (mandatory):
     - ONLY send a message to a session that is 'idle'. NEVER send to a 'busy' session or one

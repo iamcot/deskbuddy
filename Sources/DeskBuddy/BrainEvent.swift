@@ -30,6 +30,10 @@ struct BrainEvent: Decodable {
     let result: String?
     let totalCostUsd: Double?
     let numTurns: Int?
+    /// result: các tool bị từ chối trong lượt (để log chẩn đoán).
+    let permissionDenials: [PermissionDenial]?
+    /// system/init: trạng thái từng MCP server.
+    let mcpServers: [MCPServerStatus]?
 
     enum CodingKeys: String, CodingKey {
         case type, subtype, message, event, result
@@ -38,7 +42,19 @@ struct BrainEvent: Decodable {
         case messagingSocketPath = "messaging_socket_path"
         case totalCostUsd = "total_cost_usd"
         case numTurns = "num_turns"
+        case permissionDenials = "permission_denials"
+        case mcpServers = "mcp_servers"
     }
+}
+
+struct PermissionDenial: Decodable {
+    let toolName: String?
+    enum CodingKeys: String, CodingKey { case toolName = "tool_name" }
+}
+
+struct MCPServerStatus: Decodable {
+    let name: String
+    let status: String?
 }
 
 /// message của assistant/user — content là mảng block đa dạng.

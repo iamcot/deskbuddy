@@ -18,11 +18,14 @@ final class AppSocketServer: @unchecked Sendable {
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "vn.deskbuddy.socket", qos: .userInitiated)
     private let clientQueue = DispatchQueue(label: "vn.deskbuddy.socket.client", qos: .userInitiated, attributes: .concurrent)
-    // Serial queue for all AX operations — AX cannot handle concurrent calls to same app
-    let axQueue = DispatchQueue(label: "vn.deskbuddy.ax", qos: .userInitiated)
+    // Mọi lệnh AX chạy trên MỘT serial queue dùng chung với MeetingMonitor/CaptionReader.
+    var axQueue: DispatchQueue { AXService.shared.queue }
 
     // Dispatcher: method name → handler
     private var handlers: [String: ([String: Any]) throws -> Any] = [:]
+    // Handler không đụng AX, được phép chờ lâu (vd hỏi quyền user): chạy ngoài axQueue.
+    private var waitingHandlers: [String: (timeout: TimeInterval, fn: ([String: Any]) throws -> Any)] = [:]
+    private let waitQueue = DispatchQueue(label: "vn.deskbuddy.socket.wait", qos: .userInitiated, attributes: .concurrent)
 
     private init() {
         runDir = FileManager.default.homeDirectoryForCurrentUser
@@ -50,6 +53,12 @@ final class AppSocketServer: @unchecked Sendable {
 
     func register(_ method: String, handler: @escaping ([String: Any]) throws -> Any) {
         handlers[method] = handler
+    }
+
+    /// Handler KHÔNG dùng AX, có thể chặn tới `timeout` giây (không giữ axQueue).
+    func registerWaiting(_ method: String, timeout: TimeInterval,
+                         handler: @escaping ([String: Any]) throws -> Any) {
+        waitingHandlers[method] = (timeout, handler)
     }
 
     // MARK: - Setup
@@ -136,17 +145,26 @@ final class AppSocketServer: @unchecked Sendable {
             return
         }
 
-        guard let handler = handlers[method] else {
+        let handler: ([String: Any]) throws -> Any
+        let runQueue: DispatchQueue
+        let deadline: TimeInterval
+        if let h = handlers[method] {
+            handler = h; runQueue = axQueue; deadline = 8
+        } else if let w = waitingHandlers[method] {
+            handler = w.fn; runQueue = waitQueue; deadline = w.timeout
+        } else {
+            DiagLog.write("socket", "unknown method \(method)")
             sendResponse(fd: fd, id: reqId, ok: false, payload: .error("Unknown method: \(method)"))
             return
         }
 
         let params = json["params"] as? [String: Any] ?? [:]
+        let started = Date()
 
-        // Run handler on serial AX queue with 8s deadline
+        // AX handler chạy trên serial AX queue (deadline 8s); handler chờ chạy ở waitQueue.
         let sem = DispatchSemaphore(value: 0)
         var handlerResult: Result<Any, Error>?
-        axQueue.async {
+        runQueue.async {
             do {
                 let r = try handler(params)
                 handlerResult = .success(r)
@@ -155,11 +173,17 @@ final class AppSocketServer: @unchecked Sendable {
             }
             sem.signal()
         }
-        let timedOut = sem.wait(timeout: .now() + 8) == .timedOut
+        let timedOut = sem.wait(timeout: .now() + deadline) == .timedOut
+        let ms = Int(Date().timeIntervalSince(started) * 1000)
 
         if timedOut {
-            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("Handler timeout (8s)"))
+            DiagLog.write("socket", "\(method) TIMEOUT after \(Int(deadline))s")
+            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("ax_timeout: \(method) quá \(Int(deadline))s"))
             return
+        }
+        switch handlerResult {
+        case .failure(let err): DiagLog.write("socket", "\(method) ERROR \(ms)ms: \(err.localizedDescription)")
+        default: DiagLog.write("socket", "\(method) ok \(ms)ms")
         }
 
         switch handlerResult {

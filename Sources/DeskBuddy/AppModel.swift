@@ -41,6 +41,17 @@ final class AppModel: ObservableObject {
     @Published var isRecording: Bool = false
     /// State meeting bar: nil = ẩn
     @Published var meetingBar: MeetingBarState? = nil
+    /// Đang ghi: số dòng phụ đề đã lưu, và có đang thấy khung phụ đề không.
+    @Published var recordingLines: Int = 0
+    @Published var captionsVisible: Bool = false
+    /// Tạo gói chẩn đoán (AppDelegate gán).
+    var exportDiagnostics: (() -> Void)?
+    /// Chạy tự kiểm tra (AppDelegate gán). Dùng cho /diag.
+    var runSelfCheck: (() -> Void)?
+    /// Yêu cầu quyền của bộ não đang chờ user (thẻ Allow trong chat).
+    @Published var pendingPermissions: [PermissionAsk] = []
+    /// Khởi động lại bộ não (AppDelegate gán). Dùng cho /restart.
+    var restartBrain: (() -> Void)?
 
     init() {
         accessories = AccessoryManager()

@@ -134,8 +134,11 @@ struct GalleryView: View {
             Color(nsColor: .windowBackgroundColor)
 
             if let img = MascotSprites.frame(selectedState, frameIdx, skin: skin) {
-                MascotBody(spriteImage: img, items: items, size: displaySize)
-                    .scaleEffect(x: flipped ? -1 : 1, y: 1, anchor: .center)
+                // Cùng view với cửa sổ pet (MascotFigure), có badge mẫu để chỉnh anchor.
+                let raw = meta?.badgeAnchor(state: selectedState.rawValue, frame: frameIdx) ?? (0.574, 0.18)
+                MascotFigure(image: img, items: items, size: displaySize, flipped: flipped,
+                             badgeCount: 2, badgeColor: Color(red: 0.851, green: 0.467, blue: 0.337),
+                             badgeAnchor: NormPoint(CGFloat(raw.0), CGFloat(raw.1)))
                     .position(x: padding + displaySize / 2, y: padding + displaySize / 2)
             }
 

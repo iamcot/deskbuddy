@@ -1,18 +1,59 @@
 {
-  "_note": "Locator file for Teams AX navigation. Fill in after running teams.debug.",
+  "_note": "Locator cho Teams (DECISIONS §4). Không dùng path theo index. Ghi đè trên máy người dùng bằng ~/.deskbuddy/locators/teams_locators.json (chỉ cần các target muốn sửa), rồi Chẩn đoán > Nạp lại locator. Match: role/subrole/identifier/domId/domClass/title/description/value/text với equals|contains|regex (+ ignoreCase), minChildren, any (OR).",
   "bundleId": "com.microsoft.teams2",
-  "chatList": {
-    "_note": "Path from WebArea to AXOutline containing chat rows. TBD after debug.",
-    "webAreaToOutlinePath": [],
-    "outlineRole": "AXOutline",
-    "rowSubrole": "AXOutlineRow"
-  },
-  "chatContent": {
-    "_note": "Path from WebArea to message container. TBD after debug.",
-    "webAreaToContainerPath": [0,0,0,6,0,0,0,0,0,0,0,2]
-  },
-  "calendar": {
-    "_note": "Path from WebArea to inner calendar WebArea. TBD after debug.",
-    "webAreaToCalendarPath": [0,0,0,5,0,1,0]
+  "mainWindowTitle": { "regex": "^(Chat|Calendar|Activity|Teams|Calls|Files|Apps|OneDrive|Communities|Copilot|Planner|Assignments|Approvals|Search|Settings)( \\||$)" },
+  "targets": {
+    "webArea": {
+      "item": { "role": "AXWebArea" },
+      "search": { "maxDepth": 12, "maxNodes": 300, "maxSeconds": 2 }
+    },
+    "chatMessages": {
+      "item": { "any": [
+        { "role": "AXHeading", "title": { "contains": " by " } },
+        { "role": "AXHeading", "description": { "contains": " by " } },
+        { "subrole": "AXApplicationGroup" }
+      ] },
+      "minItems": 1,
+      "search": { "maxDepth": 40, "maxNodes": 4000, "maxSeconds": 4 },
+      "snapshot": { "maxDepth": 10, "maxNodes": 3000, "maxSeconds": 2 },
+      "prune": ["AXMenuBar", "AXToolbar", "AXOutline"]
+    },
+    "chatList": {
+      "item": { "any": [
+        { "subrole": "AXOutlineRow" },
+        { "role": "AXRow", "text": { "regex": "^(Chat|Group chat|Meeting chat) " } }
+      ] },
+      "minItems": 1,
+      "search": { "maxDepth": 30, "maxNodes": 3000, "maxSeconds": 3 },
+      "snapshot": { "maxDepth": 6, "maxNodes": 1500, "maxSeconds": 2 }
+    },
+    "calendarEvents": {
+      "item": { "role": "AXButton", "any": [
+        { "description": { "regex": " to .*\\d{4}" } },
+        { "title": { "regex": " to .*\\d{4}" } }
+      ] },
+      "search": { "maxDepth": 30, "maxNodes": 4000, "maxSeconds": 3 },
+      "prune": ["AXMenuBar", "AXToolbar"]
+    },
+    "captionContainer": {
+      "container": {
+        "role": { "regex": "^AX(Group|List)$" },
+        "minChildren": 1,
+        "any": [
+          { "description": { "regex": "caption", "ignoreCase": true } },
+          { "title": { "regex": "caption", "ignoreCase": true } },
+          { "identifier": { "regex": "caption", "ignoreCase": true } },
+          { "domId": { "regex": "caption", "ignoreCase": true } },
+          { "domClass": { "regex": "caption", "ignoreCase": true } }
+        ]
+      },
+      "item": { "any": [
+        { "domClass": { "regex": "(closed-)?caption.*(text|item|message)", "ignoreCase": true } },
+        { "identifier": { "regex": "caption.*(text|item)", "ignoreCase": true } }
+      ] },
+      "minItems": 2,
+      "search": { "maxDepth": 40, "maxNodes": 4000, "maxSeconds": 3 },
+      "snapshot": { "maxDepth": 6, "maxNodes": 600, "maxSeconds": 1 }
+    }
   }
 }
