@@ -102,4 +102,20 @@ final class TeamsParseTests: XCTestCase {
         XCTAssertEqual(TeamsParse.weekdayVi(TeamsParse.calendarDay("December 1, 2026", tz: tz)!, tz: tz), "Thứ 3")
         XCTAssertEqual(TeamsParse.weekdayVi(TeamsParse.calendarDay("December 6, 2026", tz: tz)!, tz: tz), "Chủ nhật")
     }
+
+    func testEventTime() {
+        let tz = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        let day = TeamsParse.calendarDay("December 3, 2026", tz: tz)!
+        let f = ISO8601DateFormatter(); f.timeZone = tz
+        XCTAssertEqual(TeamsParse.eventTime(day: day, time: "14:30", tz: tz).map(f.string), "2026-12-03T14:30:00+07:00")
+        XCTAssertEqual(TeamsParse.eventTime(day: day, time: "9:05 PM", tz: tz).map(f.string), "2026-12-03T21:05:00+07:00")
+        XCTAssertEqual(TeamsParse.eventTime(day: day, time: "12:00 AM", tz: tz).map(f.string), "2026-12-03T00:00:00+07:00")
+        XCTAssertNil(TeamsParse.eventTime(day: day, time: "all day", tz: tz))
+    }
+
+    func testSkippableEvents() {
+        XCTAssertTrue(TeamsParse.isSkippableEvent(title: "Sync", status: "Declined", flags: []))
+        XCTAssertTrue(TeamsParse.isSkippableEvent(title: "Canceled: Sync", status: nil, flags: []))
+        XCTAssertFalse(TeamsParse.isSkippableEvent(title: "Team Bún Sprint Retro", status: "Tentative", flags: []))
+    }
 }

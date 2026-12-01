@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastMood: MascotMood = .noSession
     private var previousSessionStates: [String: SessionState] = [:]
     private var meetingMonitor: MeetingMonitor!
+    private var calendarRefreshTimer: Timer?
 
     /// ⌥Space — toggle chat panel from any app.
     private var toggleHotkey: GlobalHotkey!
@@ -225,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.behaviorEngine.triggerFetch()
         }
         meetingMonitor.start()
+        startCalendarRefresh()
 
         // Global hotkeys (work from any app).
         // ⌥Space: toggle chat panel.
@@ -1018,5 +1020,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         rebuildMenu()
+    }
+
+    // MARK: - Lưu lịch Teams định kỳ
+
+    /// Mỗi 5 phút thử đọc lịch Teams (có giới hạn, trên AX queue). Chỉ đọc được khi tab
+    /// Calendar đang hiện; đọc được thì TeamsReader tự lưu vào calendar_events. Nhờ vậy chỉ cần
+    /// mở Calendar một lần là pet nhắc họp được cả tuần, kể cả khi đã đóng Teams Calendar.
+    private func startCalendarRefresh() {
+        let t = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
+            AXService.shared.queue.async {
+                guard AXService.shared.isTrusted, AXService.shared.runningTeams() != nil else { return }
+                _ = try? TeamsReader.listCalendar(date: nil)
+            }
+        }
+        t.tolerance = 30
+        calendarRefreshTimer = t
     }
 }

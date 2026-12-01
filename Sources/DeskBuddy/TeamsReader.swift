@@ -87,6 +87,8 @@ enum TeamsReader {
             return nil
         }()
         var events: [[String: Any]] = []
+        var toSave: [SavedCalendarEvent] = []
+        defer { MeetingStore.shared.saveCalendar(toSave) }   // lưu lại để nhắc khi Teams Calendar đóng
         for win in ax.windows(app) where !ax.isFloating(win) {
             guard let wa = ax.webArea(of: win) else { continue }
             let r = ax.search(from: wa, match: m, limits: t.search ?? .search, prune: Set(t.prune ?? []))
@@ -96,6 +98,13 @@ enum TeamsReader {
                 if let ev = TeamsParse.parseCalendarButton(raw) {
                     let day = TeamsParse.calendarDay(ev.date)
                     let iso = day.map { TeamsParse.isoDay($0) }
+                    if let day, let iso {
+                        toSave.append(SavedCalendarEvent(
+                            dateISO: iso, weekday: TeamsParse.weekdayVi(day), start: ev.start, end: ev.end,
+                            startAt: TeamsParse.eventTime(day: day, time: ev.start),
+                            endAt: TeamsParse.eventTime(day: day, time: ev.end),
+                            title: ev.title, organizer: ev.organizer, status: ev.status, flags: ev.flags))
+                    }
                     if let want = wantDay {
                         if let iso, iso != want { continue }
                         if iso == nil, !ev.date.contains(date ?? "") { continue }
@@ -115,7 +124,7 @@ enum TeamsReader {
             }
         }
         guard !events.isEmpty else {
-            throw TeamsError(code: .wrongTab, hint: "Không thấy sự kiện lịch. Nhờ người dùng mở tab Calendar trong Teams, rồi thử lại.")
+            throw TeamsError(code: .wrongTab, hint: "Tab Calendar của Teams không mở. Dùng get_saved_calendar (lịch đã lưu từ lần đọc trước, báo kèm saved_at); chỉ nhờ người dùng mở Calendar nếu lịch đã lưu trống hoặc quá cũ.")
         }
         return ["partial": true, "count": events.count, "events": events]
     }

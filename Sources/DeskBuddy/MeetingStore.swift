@@ -22,6 +22,21 @@ struct MeetingLine {
     var text: String
 }
 
+/// Sự kiện lịch đã đọc từ Teams, lưu lại để nhắc / trả lời mà không cần mở Teams Calendar.
+struct SavedCalendarEvent: Equatable {
+    var dateISO: String       // 2026-12-03 (giờ địa phương)
+    var weekday: String       // Thứ 5
+    var start: String         // như Teams hiện: "10:00" / "9:00 AM"
+    var end: String
+    var startAt: Date?
+    var endAt: Date?
+    var title: String
+    var organizer: String?
+    var status: String?
+    var flags: [String]
+    var key: String { "\(dateISO)|\(start)|\(title)" }
+}
+
 // MARK: - MeetingStore
 
 final class MeetingStore: @unchecked Sendable {
@@ -71,6 +86,11 @@ final class MeetingStore: @unchecked Sendable {
             exec("INSERT OR REPLACE INTO schema_version VALUES (2)")
             DiagLog.write("db", "migrated to schema 2 (tasks, inbox)")
         }
+        if version < 3 {
+            migrate3()
+            exec("INSERT OR REPLACE INTO schema_version VALUES (3)")
+            DiagLog.write("db", "migrated to schema 3 (calendar_events)")
+        }
     }
 
     /// v2: bảng tasks (thay tasks.json) + bảng inbox (trước do MCP tự CREATE ngoài migration).
@@ -102,6 +122,88 @@ final class MeetingStore: @unchecked Sendable {
 
     /// Xoá transcript cũ hơn N ngày (mặc định 30). Dòng phụ đề và action xoá theo cascade.
     /// Tóm tắt nằm ở ~/.deskbuddy/meetings/<id>_summary.md nên vẫn còn.
+    /// v3: lịch đã đọc từ Teams (một hàng một sự kiện, key = ngày|giờ|tiêu đề).
+    private func migrate3() {
+        exec("""
+        CREATE TABLE IF NOT EXISTS calendar_events (
+            key        TEXT PRIMARY KEY,
+            date_iso   TEXT NOT NULL,
+            weekday    TEXT,
+            start      TEXT,
+            end        TEXT,
+            start_at   TEXT,
+            end_at     TEXT,
+            title      TEXT NOT NULL,
+            organizer  TEXT,
+            status     TEXT,
+            flags      TEXT,
+            seen_at    TEXT NOT NULL
+        )
+        """)
+        exec("CREATE INDEX IF NOT EXISTS idx_calendar_start ON calendar_events(start_at)")
+    }
+
+    // MARK: - Calendar
+
+    /// Lưu các sự kiện vừa đọc. Với mỗi ngày có trong lần đọc này, thay toàn bộ sự kiện của
+    /// ngày đó (để sự kiện đã huỷ/dời biến mất). Ngày không có trong lần đọc giữ nguyên.
+    func saveCalendar(_ events: [SavedCalendarEvent]) {
+        guard !events.isEmpty else { return }
+        queue.sync {
+            let now = iso(Date())
+            exec("BEGIN")
+            for day in Set(events.map { $0.dateISO }) {
+                var del: OpaquePointer?
+                if sqlite3_prepare_v2(db, "DELETE FROM calendar_events WHERE date_iso = ?", -1, &del, nil) == SQLITE_OK {
+                    bind(del, 1, day); sqlite3_step(del)
+                }
+                sqlite3_finalize(del)
+            }
+            let sql = """
+            INSERT OR REPLACE INTO calendar_events
+              (key, date_iso, weekday, start, end, start_at, end_at, title, organizer, status, flags, seen_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            """
+            for e in events {
+                var st: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { continue }
+                let vals: [String?] = [e.key, e.dateISO, e.weekday, e.start, e.end,
+                                       e.startAt.map(iso), e.endAt.map(iso), e.title, e.organizer, e.status,
+                                       e.flags.isEmpty ? nil : e.flags.joined(separator: " | "), now]
+                for (i, v) in vals.enumerated() { bind(st, Int32(i + 1), v) }
+                sqlite3_step(st)
+                sqlite3_finalize(st)
+            }
+            exec("COMMIT")
+        }
+        DiagLog.write("db", "calendar saved events=\(events.count) days=\(Set(events.map { $0.dateISO }).count)")
+    }
+
+    /// Sự kiện bắt đầu trong [from, to), sắp theo giờ.
+    func calendarEvents(from: Date, to: Date) -> [SavedCalendarEvent] {
+        queue.sync {
+            var out: [SavedCalendarEvent] = []
+            var st: OpaquePointer?
+            let sql = """
+            SELECT date_iso, weekday, start, end, start_at, end_at, title, organizer, status, flags
+            FROM calendar_events WHERE start_at >= ? AND start_at < ? ORDER BY start_at
+            """
+            guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return out }
+            defer { sqlite3_finalize(st) }
+            bind(st, 1, iso(from)); bind(st, 2, iso(to))
+            let p = ISO8601DateFormatter(); p.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            func col(_ i: Int32) -> String? { sqlite3_column_text(st, i).map { String(cString: $0) } }
+            while sqlite3_step(st) == SQLITE_ROW {
+                out.append(SavedCalendarEvent(
+                    dateISO: col(0) ?? "", weekday: col(1) ?? "", start: col(2) ?? "", end: col(3) ?? "",
+                    startAt: col(4).flatMap { p.date(from: $0) }, endAt: col(5).flatMap { p.date(from: $0) },
+                    title: col(6) ?? "", organizer: col(7), status: col(8),
+                    flags: col(9)?.components(separatedBy: " | ") ?? []))
+            }
+            return out
+        }
+    }
+
     func purgeOldTranscripts() {
         let days = UserDefaults.standard.object(forKey: Self.retentionDaysKey) as? Int ?? 30
         guard days > 0 else { return }

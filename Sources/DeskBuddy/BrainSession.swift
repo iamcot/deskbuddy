@@ -510,7 +510,7 @@ final class BrainSession: @unchecked Sendable {
     - "5h chiều mai" / "tomorrow 5pm" means 17:00 local on the next day. Always send deadlines with the local offset from [now], e.g. 2026-12-02T17:00:00+07:00. Never append "Z" to a local time.
     - When talking about task times, use the *_local fields / the tool's confirmation. Do not convert them yourself.
     - NEVER work out a weekday in your head (you get it wrong). Use "weekday" from list_teams_calendar, or the weekday in [now] and count days from it. Vietnamese: Thứ 2 = Monday … Thứ 7 = Saturday, Chủ nhật = Sunday.
-    - Schedule questions ("tuần này có họp gì") → call list_teams_calendar now; do not answer from inbox (stale copies).
+    - Schedule questions ("tuần này có họp gì") → call list_teams_calendar; if it says wrong_tab, call get_saved_calendar (the app saves the calendar every time it can read it, and reminds the user before meetings by itself). Never answer schedules from inbox, and never save calendar events to inbox.
 
     PERMISSIONS:
     - Your own DeskBuddy tools (mcp__deskbuddy__*) are always allowed: just call them.

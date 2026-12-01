@@ -35,6 +35,8 @@ swift test               # unit test (parser Teams, phụ đề, quyền, hình 
 
 Lệnh khác: `/summary`, `/meetings`, `/actions`.
 
+**Lịch và nhắc họp:** mở tab Calendar trong Teams một lần (để hiện tuần cần nhắc). App tự đọc và lưu lại (thử mỗi 5 phút, và mỗi lần bot đọc lịch), sau đó nhắc trước giờ họp 10 phút kể cả khi Teams Calendar đã đóng. Bot trả lời câu hỏi về lịch từ lịch đã lưu nếu tab Calendar không mở.
+
 Khi bộ não cần quyền chạy một tool, thẻ **Cho phép / Luôn cho phép / Từ chối** hiện ngay trong chat. "Luôn cho phép" lưu ở `~/.deskbuddy/permissions.json`; xem hoặc xoá ở menu Cài đặt > Quyền đã cho phép.
 
 ## Khi có lỗi (gửi cho người phát triển)
@@ -70,7 +72,7 @@ DeskBuddy.app (giữ quyền AX)
 |---|---|
 | Task | `add_task`, `list_tasks`, `update_task`, `complete_task`, `delete_task`, `log_progress` |
 | Ghi nhớ | `read_ledger`, `add_inbox`, `search_inbox`, `delete_inbox` |
-| Teams | `read_teams_chat`, `list_teams_chats`, `list_teams_calendar` |
+| Teams | `read_teams_chat`, `list_teams_chats`, `list_teams_calendar`, `get_saved_calendar` |
 | Cuộc họp | `list_meetings`, `get_transcript`, `search_meetings`, `get_meeting_actions`, `save_meeting_summary` |
 | Chẩn đoán | `diagnose`, `debug_teams`, `teams_find`, `teams_snapshot`, `get_version` |
 | Nội bộ | `permission_prompt` (dùng cho `--permission-prompt-tool`) |
@@ -81,7 +83,7 @@ Tool Teams đọc ngay, lỗi trả mã rõ ràng (`teams_not_running`, `no_chat
 
 ```
 ~/.deskbuddy/
-  inbox.db            # SQLite: tasks, inbox (FTS5), meetings, meeting_lines, meeting_actions
+  inbox.db            # SQLite: tasks, inbox (FTS5), calendar_events, meetings, meeting_lines, meeting_actions
   permissions.json    # quy tắc "Luôn cho phép"
   ledger.jsonl        # nhật ký sự kiện dài hạn
   locators/           # locator Teams ghi đè (tuỳ chọn)

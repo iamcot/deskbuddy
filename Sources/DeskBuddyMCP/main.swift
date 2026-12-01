@@ -410,6 +410,51 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let category = extracted["category"]?.stringValue ?? "(uncategorized)"
         return .string("Saved to inbox: id=\(id), topic=\(topic), category=\(category)")
 
+    case "get_saved_calendar":
+        // Lịch app đã lưu mỗi khi đọc được Teams Calendar (bảng calendar_events, schema v3).
+        let db = try openAppDB()
+        defer { sqlite3_close(db) }
+        guard tableExists(db, "calendar_events") else {
+            throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey:
+                "db_not_migrated: chưa có bảng calendar_events. Nhờ người dùng mở lại app DeskBuddy."])
+        }
+        let tz = TimeZone.current
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let dayF = DateFormatter(); dayF.locale = Locale(identifier: "en_US_POSIX"); dayF.timeZone = tz; dayF.dateFormat = "yyyy-MM-dd"
+        let today = dayF.string(from: Date())
+        let from = args["from"]?.stringValue ?? today
+        let to = args["to"]?.stringValue ?? dayF.string(from: cal.date(byAdding: .day, value: 7, to: Date()) ?? Date())
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT date_iso, weekday, start, end, title, organizer, status, flags, seen_at
+        FROM calendar_events WHERE date_iso >= ? AND date_iso <= ? ORDER BY date_iso, start_at
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "prepare failed"])
+        }
+        defer { sqlite3_finalize(stmt) }
+        for (i, v) in [from, to].enumerated() {
+            sqlite3_bind_text(stmt, Int32(i + 1), (v as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        }
+        func col(_ i: Int32) -> String? { sqlite3_column_text(stmt, i).map { String(cString: $0) } }
+        var events: [JSONValue] = []
+        var newest = ""
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            var o: [String: JSONValue] = [
+                "date_iso": .string(col(0) ?? ""), "weekday": .string(col(1) ?? ""),
+                "start": .string(col(2) ?? ""), "end": .string(col(3) ?? ""), "title": .string(col(4) ?? ""),
+            ]
+            if let v = col(5) { o["organizer"] = .string(v) }
+            if let v = col(6) { o["status"] = .string(v) }
+            if let v = col(7) { o["flags"] = .string(v) }
+            if let s = col(8), s > newest { newest = s }
+            events.append(.object(o))
+        }
+        var res: [String: JSONValue] = ["from": .string(from), "to": .string(to), "count": .int(events.count), "events": .array(events)]
+        if let d = parseLocalOrISO(newest) { res["saved_at"] = .string(localString(d)) }
+        if events.isEmpty { res["note"] = .string("Chưa có lịch đã lưu cho khoảng này. Nhờ người dùng mở tab Calendar trong Teams một lần (app tự lưu), rồi gọi list_teams_calendar.") }
+        return .object(res)
+
     case "delete_inbox":
         guard let id = args["id"]?.stringValue, !id.isEmpty else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "id required"])
@@ -1107,6 +1152,10 @@ func toolDefinitions() -> [JSONValue] {
             "id": ("string", "Task ID", true),
         ]),
         toolDef("read_ledger", "Read recent ledger entries (last 50 lines)", [:]),
+        toolDef("get_saved_calendar", "Calendar events DeskBuddy saved the last time the Teams Calendar tab was visible (the app saves automatically every time it reads the calendar). Use when list_teams_calendar returns wrong_tab, or for days outside the visible week. Each event has date_iso and weekday: use as-is. Mention saved_at if it is not from today.", [
+            "from": ("string", "yyyy-MM-dd, default today", false),
+            "to": ("string", "yyyy-MM-dd inclusive, default today+7", false),
+        ]),
         toolDef("delete_inbox", "Delete an inbox item by id (from search_inbox). Use it to remove a wrong or duplicate item before saving a corrected one. This is NOT delete_task.", [
             "id": ("string", "Inbox item id", true),
         ]),
@@ -1122,7 +1171,7 @@ func toolDefinitions() -> [JSONValue] {
             "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),
             "limit": ("integer", "Max results", false),
         ]),
-        toolDef("list_teams_calendar", "List calendar events visible in Teams. CALL IT RIGHT AWAY for any schedule question (do not answer from inbox or memory, they go stale). If it returns wrong_tab, ask the user to open the Calendar tab in Teams and offer to retry. Result is partial (only the visible week/day). Each event has date_iso and weekday (Thứ 2…Chủ nhật): use them as-is, NEVER work out weekdays yourself.", [
+        toolDef("list_teams_calendar", "List calendar events visible in Teams. CALL IT RIGHT AWAY for any schedule question (do not answer from inbox or memory, they go stale). Results are saved automatically. If it returns wrong_tab (Calendar tab not open), use get_saved_calendar instead of asking the user. Result is partial (only the visible week/day). Each event has date_iso and weekday (Thứ 2…Chủ nhật): use them as-is, NEVER work out weekdays yourself.", [
             "date": ("string", "Optional filter: 'today', 'tomorrow', '2026-12-03', or a substring like 'December 3'", false),
         ]),
         toolDef("read_teams_chat", "Read the messages of the chat that is currently open in Teams. CALL IT RIGHT AWAY, never ask 'is the chat open?' first. Only if it returns an error code (no_chat_open, wrong_tab, teams_not_running, ax_permission_missing, ...) relay the one-line fix from the error and offer to retry. Result is partial (only visible messages). Afterwards you may use add_inbox to save important info.", [

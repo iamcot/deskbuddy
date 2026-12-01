@@ -243,6 +243,27 @@ enum TeamsParse {
         return w == 1 ? "Chủ nhật" : "Thứ \(w)"
     }
 
+    /// Ngày + "14:30" / "14.30" / "9:00 AM" → thời điểm (giờ địa phương).
+    static func eventTime(day: Date, time: String, tz: TimeZone = .current) -> Date? {
+        let t = time.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: ".", with: ":")
+        guard let m = t.range(of: #"^(\d{1,2}):(\d{2}) ?(AM|PM)?$"#, options: .regularExpression) else { return nil }
+        let s = String(t[m])
+        let digits = s.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        guard digits.count >= 2 else { return nil }
+        var h = digits[0]
+        if s.hasSuffix("PM"), h < 12 { h += 12 }
+        if s.hasSuffix("AM"), h == 12 { h = 0 }
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        return cal.date(bySettingHour: h, minute: digits[1], second: 0, of: day)
+    }
+
+    /// Sự kiện không cần nhắc: đã từ chối / huỷ.
+    static func isSkippableEvent(title: String, status: String?, flags: [String]) -> Bool {
+        if status == "Declined" { return true }
+        let l = (title + " " + flags.joined(separator: " ")).lowercased()
+        return l.hasPrefix("canceled") || l.hasPrefix("cancelled") || l.contains(" canceled") || l.contains(" cancelled")
+    }
+
     static func isCalendarFlag(_ p: String) -> Bool {
         let l = p.lowercased()
         return l.contains("recurring") || l.contains("meeting") || l.contains("event")

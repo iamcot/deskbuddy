@@ -22,6 +22,9 @@ final class ReminderScheduler {
     private var timer: DispatchSourceTimer?
     /// Lịch sử nhắc trong giờ hiện tại — dùng để enforce rate limit.
     private var nudgesThisHour: [Date] = []
+    /// Nhắc họp: số phút trước giờ bắt đầu (0 = tắt).
+    static let meetingLeadKey = "deskbuddy.meetingReminderMinutes"
+    private static let remindedKey = "deskbuddy.remindedCalendarKeys"
     /// Cờ morning brief: ngày cuối đã brief (format YYYY-MM-DD).
     private var lastBriefDate: String = ""
 
@@ -144,6 +147,8 @@ final class ReminderScheduler {
 
         // DND → im hoàn toàn.
         guard !model.isDND else { return }
+
+        checkCalendar(model: model, now: now)
 
         let tasks = TaskStore.shared.activeTasks()
         var pendingNudges: [NudgeItem] = []
@@ -323,6 +328,34 @@ final class ReminderScheduler {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         return f.string(from: date)
+    }
+}
+
+// MARK: - Nhắc họp từ lịch đã lưu (0 token)
+
+extension ReminderScheduler {
+    /// Sự kiện lịch đã lưu (MeetingStore.calendar_events) sắp bắt đầu trong N phút → bubble.
+    /// Mỗi sự kiện nhắc một lần (key lưu UserDefaults, giữ 2 ngày, nên mở lại app không nhắc lại).
+    fileprivate func checkCalendar(model: AppModel, now: Date) {
+        let lead = UserDefaults.standard.object(forKey: Self.meetingLeadKey) as? Int ?? 10
+        guard lead > 0 else { return }
+        let events = MeetingStore.shared.calendarEvents(from: now, to: now.addingTimeInterval(Double(lead) * 60 + 30))
+        guard !events.isEmpty else { return }
+        var reminded = UserDefaults.standard.dictionary(forKey: Self.remindedKey) as? [String: Double] ?? [:]
+        reminded = reminded.filter { now.timeIntervalSince1970 - $0.value < 2 * 86_400 }
+        var lines: [String] = []
+        for e in events where reminded[e.key] == nil {
+            guard !TeamsParse.isSkippableEvent(title: e.title, status: e.status, flags: e.flags) else { continue }
+            let mins = max(0, Int(((e.startAt ?? now).timeIntervalSince(now) / 60).rounded()))
+            lines.append("📅 \(e.start) \(e.title)" + (mins > 0 ? " (còn \(mins) phút)" : " (bắt đầu rồi)"))
+            reminded[e.key] = now.timeIntervalSince1970
+        }
+        UserDefaults.standard.set(reminded, forKey: Self.remindedKey)
+        guard !lines.isEmpty else { return }
+        let text = "Sắp họp: " + lines.joined(separator: " · ")
+        model.showBubble(text, actions: [], sticky: false)
+        model.chat.append(ChatMessage(role: .assistant, text: text))
+        DiagLog.write("meeting", "calendar reminder events=\(lines.count)")
     }
 }
 
