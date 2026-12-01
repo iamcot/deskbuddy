@@ -31,7 +31,15 @@ final class CaptionReader: @unchecked Sendable {
     // MARK: - Start / Stop
 
     func start() {
-        queue.async { self.setup() }
+        // Lấy PID trên main thread (NSWorkspace là MainActor)
+        let pid = NSWorkspace.shared.runningApplications
+            .first(where: { $0.bundleIdentifier == bundleId })?.processIdentifier
+        guard let pid else {
+            NSLog("[CaptionReader] start: Teams not found")
+            onStopped?()
+            return
+        }
+        queue.async { self.setup(pid: pid) }
     }
 
     func stop() {
@@ -40,12 +48,7 @@ final class CaptionReader: @unchecked Sendable {
 
     // MARK: - Setup
 
-    private func setup() {
-        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleId }) else {
-            onStopped?()
-            return
-        }
-        let pid = app.processIdentifier
+    private func setup(pid: pid_t) {
         let el = AXUIElementCreateApplication(pid)
         AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
         AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
@@ -81,6 +84,7 @@ final class CaptionReader: @unchecked Sendable {
         }
         axObserver = nil
         flushAllOpen()
+        NSLog("[CaptionReader] teardown called, stack: %@", Thread.callStackSymbols.prefix(5).joined(separator: "\n"))
         DispatchQueue.main.async { [weak self] in self?.onStopped?() }
     }
 
