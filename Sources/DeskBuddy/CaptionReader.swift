@@ -96,7 +96,7 @@ final class CaptionReader: @unchecked Sendable {
 
         guard let container = containerElement else {
             containerMissingCount += 1
-            if containerMissingCount >= 120 { // 60s
+            if containerMissingCount >= 360 { // 3 phút không tìm lại được → stop
                 teardown()
             }
             return
@@ -105,9 +105,13 @@ final class CaptionReader: @unchecked Sendable {
 
         // Read caption rows
         var childrenRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(container, kAXChildrenAttribute as CFString, &childrenRef) == .success,
-              let rows = childrenRef as? [AXUIElement] else {
-            containerElement = nil
+        let axResult = AXUIElementCopyAttributeValue(container, kAXChildrenAttribute as CFString, &childrenRef)
+        guard axResult == .success, let rows = childrenRef as? [AXUIElement] else {
+            if axResult == .invalidUIElement {
+                // Container truly gone — reset to re-find
+                containerElement = nil
+            }
+            // Nếu lỗi khác (timeout, busy) → giữ container, thử lại lần sau
             return
         }
 
