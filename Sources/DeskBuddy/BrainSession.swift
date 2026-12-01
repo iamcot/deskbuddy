@@ -107,6 +107,9 @@ final class BrainSession: @unchecked Sendable {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let extras = ["\(home)/.local/bin", "/usr/local/bin", "/opt/homebrew/bin"]
         env["PATH"] = extras.joined(separator: ":") + ":" + (env["PATH"] ?? "/usr/bin:/bin")
+        // Tắt tool search: tool deskbuddy mới bị "deferred" (phải ToolSearch mới gọi được) nên bộ
+        // não bỏ qua và trả lời theo trí nhớ. ~60 tool vẫn nhỏ, nạp hết luôn.
+        env["ENABLE_TOOL_SEARCH"] = "false"
         p.environment = env
 
         let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
@@ -529,6 +532,10 @@ final class BrainSession: @unchecked Sendable {
     - Only if the tool returns an error, read its error code and give the user the one-line fix
       it suggests (e.g. open the chat in Teams, grant Accessibility), then offer to retry.
     - If something looks broken, call mcp__deskbuddy__diagnose (when available) and summarise the result.
+    - NEVER answer a question about Teams chats, calendar or meetings from earlier turns of this conversation:
+      that data is stale. Every such question = a fresh tool call (read_teams_today / read_teams_chat /
+      list_teams_calendar, or get_saved_* if Teams cannot be read). Never ask which chat is open: read it.
+    - If a deskbuddy tool you need is not loaded, load it (ToolSearch select:mcp__deskbuddy__<name>) and call it.
 
     SAFETY RULES (mandatory):
     - ONLY send a message to a session that is 'idle'. NEVER send to a 'busy' session or one
