@@ -103,3 +103,8 @@
 - Menu: mục dùng hằng ngày ở trên, "Cài đặt" và "Chẩn đoán" là menu con, "Developer" ẩn mặc định (bật trong Chẩn đoán).
 - "Kiểm tra hệ thống" (menu Chẩn đoán, `/diag`, tool MCP `diagnose`) chạy các bước: claude CLI, socket, DB, thư mục cloud, hook, quyền AX, locator, Teams, đọc thử chat, cửa sổ họp, khung phụ đề. Mỗi bước có cách sửa.
 - "Tạo gói chẩn đoán" → `~/Desktop/deskbuddy-diag-<thời gian>.zip` (phiên bản + git SHA, kết quả kiểm tra, log, cấu hình, cây AX Teams **đã che chữ**). Chỉ kèm chữ khi người dùng tự tick. Đồng nghiệp gặp lỗi thì gửi file này.
+
+## Xoá chat giữ ngữ cảnh bằng [handoff] (2026-12-01)
+- Khi xoá chat / sang ngày mới, bot chỉ trả lời bản tóm tắt + `[SUMMARY_DONE]`; **app tự ghi** `~/.deskbuddy/daily/YYYY-MM-DD.md` (nối thêm nếu đã có). Không nhờ bộ não dùng tool Write (hay bị chặn quyền nên file không có).
+- Sau `clearSession()`, app gửi tin `[handoff] … [/handoff]` vào phiên mới để bot nhớ ngữ cảnh. UI hiện tin này thành thẻ "📋" của bot, không phải bong bóng người dùng; TranscriptLoader cũng hiện lại như vậy khi mở lại app.
+- Tin handoff không kèm app-hint tool.

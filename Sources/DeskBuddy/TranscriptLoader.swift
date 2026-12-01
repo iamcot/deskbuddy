@@ -44,6 +44,10 @@ enum TranscriptLoader {
                 guard let rawText = msg.plainUserText, !rawText.isEmpty else { continue }
                 let userText = BrainSession.stripNowStamp(rawText)
                 if isSystemInjected(userText) { continue }
+                if let h = BrainSession.handoffDisplay(userText) {
+                    messages.append(ChatMessage(role: .assistant, text: h))
+                    continue
+                }
                 // Tách path ảnh từ marker "[Image: source: /path]" mà Claude chèn vào,
                 // để render lại thành ảnh thật thay vì text thô.
                 let (cleanText, imgs) = Self.extractImages(userText)

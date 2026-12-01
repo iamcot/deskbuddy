@@ -62,7 +62,7 @@ final class ReminderScheduler {
             - Hôm qua đã làm gì (dùng read_ledger để bổ sung)
             - Quyết định / thay đổi quan trọng
             - Việc còn dở
-            Ghi vào file ~/.deskbuddy/daily/\(yesterday).md rồi kết thúc bằng [SUMMARY_DONE].
+            Chỉ trả lời bằng bản tóm tắt (app tự lưu), kết thúc bằng [SUMMARY_DONE].
             """
             brainSession?.send(summaryPrompt, imagePaths: [])
             // Đợi summary xong rồi tiếp tục
@@ -79,6 +79,8 @@ final class ReminderScheduler {
             attempts += 1
             let lastMsg = appModel?.chat.last
             if let text = lastMsg?.text, text.contains("[SUMMARY_DONE]"), lastMsg?.streaming == false {
+                DailySummary.save(DailySummary.extract(from: text),
+                                  day: self.dayString(Date(timeIntervalSinceNow: -86400)))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     self.doClearAndBrief(markDate: markDate)
                 }
@@ -102,8 +104,7 @@ final class ReminderScheduler {
         // 2. Inject yesterday's daily summary nếu có
         if let summary = loadYesterdaySummary() {
             let yesterday = dayString(Date(timeIntervalSinceNow: -86400))
-            let contextMsg = "[context] Daily summary từ \(yesterday):\n\(summary)"
-            brainSession?.send(contextMsg, imagePaths: [])
+            brainSession?.sendHandoff(summary, label: "ngày \(yesterday)")
         }
 
         // 3. Gửi morning-brief prompt

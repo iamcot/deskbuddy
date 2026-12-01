@@ -226,7 +226,32 @@ final class BrainSession: @unchecked Sendable {
     // MARK: - Gửi
 
     /// Gửi một message của người dùng vào bộ não.
-    func send(_ text: String, imagePaths: [String] = []) {
+    /// Tin nạp ngữ cảnh cho phiên mới. Hiện trong chat như một thẻ tóm tắt (không phải bong bóng
+    /// người dùng); khi nạp lại lịch sử, TranscriptLoader cũng hiện lại như vậy.
+    static let handoffPrefix = "[handoff]"
+    static let handoffEnd = "[/handoff]"
+
+    func sendHandoff(_ summary: String, label: String) {
+        let body = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        let text = """
+        \(Self.handoffPrefix) Tóm tắt phiên trước (\(label)):
+        \(body)
+        \(Self.handoffEnd)
+        Đây là ngữ cảnh để làm tiếp (task/lịch/chat thì vẫn đọc lại bằng tool). Chỉ trả lời đúng một câu: "Đã nạp tóm tắt phiên trước."
+        """
+        send(text, imagePaths: [], display: ChatMessage(role: .assistant, text: Self.handoffDisplay(text) ?? body))
+    }
+
+    /// "[handoff] …[/handoff]…" → nội dung hiển thị "📋 …". nil nếu không phải tin handoff.
+    static func handoffDisplay(_ s: String) -> String? {
+        guard s.hasPrefix(handoffPrefix) else { return nil }
+        var body = String(s.dropFirst(handoffPrefix.count))
+        if let r = body.range(of: handoffEnd) { body = String(body[..<r.lowerBound]) }
+        return "📋 " + body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func send(_ text: String, imagePaths: [String] = [], display: ChatMessage? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Cho phép gửi khi chỉ có ảnh (text rỗng).
         guard !trimmed.isEmpty || !imagePaths.isEmpty else { return }
@@ -234,7 +259,7 @@ final class BrainSession: @unchecked Sendable {
         // Hiện ngay bong bóng user (kèm ảnh nếu có).
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.messages.append(ChatMessage(role: .user, text: trimmed, imagePaths: imagePaths))
+            self.messages.append(display ?? ChatMessage(role: .user, text: trimmed, imagePaths: imagePaths))
             self.messages.append(ChatMessage(role: .assistant, streaming: true))
             self.currentAssistantIndex = self.messages.count - 1
             self.onMessagesChanged?(self.messages)
@@ -245,7 +270,7 @@ final class BrainSession: @unchecked Sendable {
         // Mỗi tin kèm một dòng giờ địa phương; TranscriptLoader bỏ dòng này khi hiện lại.
         // Gợi ý tool theo ý định (app quyết định, không phụ thuộc model nhớ quy tắc): Sonnet hay
         // trả lời Teams từ trí nhớ hoặc hỏi "đang mở chat nào" thay vì gọi tool.
-        let hint = Self.toolHint(for: trimmed)
+        let hint = trimmed.hasPrefix(Self.handoffPrefix) ? nil : Self.toolHint(for: trimmed)
         let stamped = Self.nowStamp(hint: hint) + "\n" + trimmed
         let content: Any
         if imagePaths.isEmpty {

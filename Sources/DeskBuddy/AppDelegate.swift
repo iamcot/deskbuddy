@@ -660,7 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         - Quyết định / thay đổi quan trọng
         - Việc còn dở, cần làm tiếp
         - Note quan trọng khác
-        Ghi tóm tắt vào ledger bằng tool write (tạo file ~/.deskbuddy/daily/YYYY-MM-DD.md), rồi trả lời tóm tắt cho user thấy. Sau đó kết thúc bằng dòng [SUMMARY_DONE].
+        Chỉ trả lời bằng bản tóm tắt (app tự lưu và nạp lại vào phiên mới, không cần ghi file), kết thúc bằng dòng [SUMMARY_DONE].
         """
         brain.send(summaryPrompt, imagePaths: [])
         model.showBubble("Đang tổng kết ngày…")
@@ -676,22 +676,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             attempts += 1
             let lastMsg = model.chat.last
             if let text = lastMsg?.text, text.contains("[SUMMARY_DONE]"), lastMsg?.streaming == false {
-                // Brain xong → clear
+                // Brain xong → app tự lưu tóm tắt, clear, rồi nạp lại tóm tắt vào phiên mới.
+                let summary = DailySummary.extract(from: text)
+                DailySummary.save(summary)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     self.model.chat.removeAll()
                     self.brain.clearSession()
-                    self.model.showBubble("Chat cleared. Tóm tắt đã ghi vào ledger.")
+                    self.brain.sendHandoff(summary, label: "trước khi xoá chat")
+                    self.model.showBubble("Đã xoá chat. Tóm tắt được giữ lại ở đầu phiên mới.")
                     self.rebuildMenu()
                 }
                 return
             }
-            if attempts < 60 {
+            if attempts < 90 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { check() }
             } else {
-                // Timeout → clear luôn
+                // Timeout → clear, dùng tóm tắt đã lưu gần nhất (nếu có)
                 self.model.chat.removeAll()
                 self.brain.clearSession()
-                self.model.showBubble("Chat cleared.")
+                if let s = DailySummary.load(DailySummary.day()) { self.brain.sendHandoff(s, label: "tóm tắt đã lưu hôm nay") }
+                self.model.showBubble("Đã xoá chat (bot tóm tắt quá lâu).")
                 self.rebuildMenu()
             }
         }
