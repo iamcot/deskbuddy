@@ -95,10 +95,11 @@ struct TextMatch: Codable, Equatable, Sendable {
             return
         }
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        equals = try c.decodeIfPresent(String.self, forKey: .equals)
-        contains = try c.decodeIfPresent(String.self, forKey: .contains)
-        regex = try c.decodeIfPresent(String.self, forKey: .regex)
-        ignoreCase = try c.decodeIfPresent(Bool.self, forKey: .ignoreCase)
+        // Đã có nhánh gọi self.init nên mọi nhánh đều phải đi qua self.init.
+        self.init(equals: try c.decodeIfPresent(String.self, forKey: .equals),
+                  contains: try c.decodeIfPresent(String.self, forKey: .contains),
+                  regex: try c.decodeIfPresent(String.self, forKey: .regex),
+                  ignoreCase: try c.decodeIfPresent(Bool.self, forKey: .ignoreCase))
     }
 
     func matches(_ s: String) -> Bool {

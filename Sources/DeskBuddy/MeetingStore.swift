@@ -287,7 +287,7 @@ final class MeetingStore: @unchecked Sendable {
     }
 
     func reopenStaleRecordings() {
-        queue.sync {
+        _ = queue.sync {
             exec("UPDATE meetings SET status='ended' WHERE status='recording'")
         }
     }

@@ -79,9 +79,9 @@ final class MeetingMonitor {
 
     private func poll() {
         let searchCaptions = !isRecording   // khi đang ghi, CaptionReader tự theo dõi khung
-        AXService.shared.queue.async {
+        AXService.shared.queue.async { [weak self] in
             let p = Self.probe(searchCaptions: searchCaptions)
-            Task { @MainActor [weak self] in self?.apply(p) }
+            Task { @MainActor in self?.apply(p) }
         }
     }
 
