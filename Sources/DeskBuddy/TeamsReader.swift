@@ -269,7 +269,7 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
 
     var messages: [[String: String]] = []
     var currentDateHeader = ""
-    var inTargetSection = true  // always collect all, filter after
+    var inTargetSection = (date == nil || date!.isEmpty || date == "debug" || date == "debug_channel")
 
     for group in children {
         let role    = axStrEl(group, kAXRoleAttribute as String) ?? ""
@@ -378,19 +378,23 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         guard subrole == "AXApplicationGroup" else { continue }
         guard inTargetSection else { continue }
 
+        // Debug: log all attrs of first AXApplicationGroup (before effectiveDesc check)
+        if date == "debug_channel" {
+            let allAttrs = ["AXTitle", kAXTitleAttribute as String, kAXDescriptionAttribute as String,
+                            kAXValueAttribute as String, "AXLabel", "AXHelp"].map { attr -> String in
+                let v = axStrEl(group, attr) ?? "nil"
+                return "\(attr)='\(v.prefix(50))'"
+            }.joined(separator: " | ")
+            return ["subrole": subrole, "desc": desc, "attrs": allAttrs,
+                    "children_count": axChildrenEl(group).count] as [String: Any]
+        }
+
         // Channel AXApplicationGroup: title = "Sender, Name text", desc is empty
         // Chat AXApplicationGroup: desc/title = "text by Sender, Name"
         let effectiveDesc = desc.isEmpty
             ? (axStrEl(group, "AXTitle") ?? axStrEl(group, kAXTitleAttribute as String) ?? "")
             : desc
         guard !effectiveDesc.isEmpty else { continue }
-
-        // Debug: log first AXApplicationGroup for channel
-        if date == "debug_channel" {
-            return ["subrole": subrole, "desc": desc, "effective_desc": effectiveDesc,
-                    "contains_by": effectiveDesc.contains(" by "),
-                    "contains_comma": effectiveDesc.contains(", ")] as [String: Any]
-        }
 
         // Remap for channel format "Sender, Name text" (no " by ")
         if !effectiveDesc.contains(" by ") && effectiveDesc.contains(", ") {
