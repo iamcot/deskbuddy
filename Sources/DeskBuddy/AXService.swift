@@ -173,6 +173,25 @@ final class AXService: @unchecked Sendable {
     }
 
     /// Phần tử còn sống không (1 call).
+    // MARK: Hành động (chỉ dùng cho mở chat + Mark as unread; người dùng đồng ý 2026-12-01)
+
+    @discardableResult
+    func perform(_ el: AXUIElement, _ action: String) -> Bool {
+        AXUIElementPerformAction(el, action as CFString) == .success
+    }
+
+    @discardableResult
+    func setSelected(_ el: AXUIElement) -> Bool {
+        AXUIElementSetAttributeValue(el, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success
+    }
+
+    func children(_ el: AXUIElement) -> [AXUIElement] {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
+              let arr = ref as? [AXUIElement] else { return [] }
+        return arr
+    }
+
     func isAlive(_ el: AXUIElement) -> Bool {
         var ref: CFTypeRef?
         return AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &ref) == .success

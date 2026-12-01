@@ -13,7 +13,7 @@
 ## 2. Bảo mật và dữ liệu
 
 - **Không kết nối mạng ra ngoài nào khác ngoài proxy AI công ty.** Không analytics, không crash reporting, không auto-update, không tải font/asset từ mạng. Tính năng nào buộc phải gọi ra ngoài (ví dụ `gh`) thì mặc định TẮT và có cảnh báo.
-- **Chỉ đọc** Outlook/Teams: không click, không gõ, không gửi, không tự cuộn màn hình của người dùng.
+- **Chỉ đọc** Outlook/Teams: không gõ, không gửi, không xoá, không tự cuộn màn hình của người dùng. Ngoại lệ duy nhất (người dùng đồng ý 2026-12-01): `read_teams_chat(chat:)` được AXPress mở một chat ở sidebar để đọc, nếu chat đó đang unread thì AXShowMenu trên tin cuối → "Mark as unread", rồi mở lại chat người dùng đang xem. Người gửi vẫn có thể thấy "Seen". Menu item và dòng chat định vị bằng locator `chatRow`, `markUnreadMenuItem`.
 - Không thu âm thanh cuộc họp, chỉ lưu chữ phụ đề. Luôn có dấu hiệu "đang ghi" (pet đeo tai nghe + chấm CC), bấm vào là dừng. Có thời hạn tự xoá transcript.
 - Thư mục `~/.deskbuddy/` không được nằm trong thư mục đồng bộ cloud. App cảnh báo bằng bubble lúc khởi động nếu phát hiện (`Diagnostics.cloudSyncProvider`).
 - Dữ liệu có cấu trúc nằm trong **một** SQLite `~/.deskbuddy/inbox.db`, schema do app migrate (`MeetingStore.migrate`). Task cũng ở đây (bảng `tasks`, thay `tasks.json`; file cũ được nhập một lần rồi đổi tên `.imported`). App và MCP mỗi thao tác chỉ ghi đúng một hàng, không ghi đè cả danh sách. MCP không tự CREATE bảng; thiếu bảng thì báo `db_not_migrated`.
@@ -33,7 +33,7 @@
 - Mỗi tin gửi bộ não có dòng đầu `[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]` (`BrainSession.nowStamp`); `TranscriptLoader` bỏ dòng này khi hiện lại chat.
 - MCP chỉ đưa giờ địa phương có offset cho bộ não (`localISO`, `*_local`); giờ không có offset được hiểu là giờ địa phương; deadline sai định dạng thì trả lỗi thay vì âm thầm bỏ. add/update_task trả lại deadline địa phương để bộ não nói đúng.
 - Lịch Teams: mỗi lần đọc được (bộ não gọi, hoặc app tự thử mỗi 5 phút) thì lưu vào bảng `calendar_events` (schema v3), thay trọn các ngày vừa đọc. App nhắc trước giờ họp 10 phút từ bảng này (0 token, `deskbuddy.meetingReminderMinutes`, 0 = tắt), bỏ qua sự kiện Declined/Canceled. Bộ não dùng `get_saved_calendar` khi tab Calendar không mở. Không lưu lịch vào inbox.
-- Chat Teams: mỗi lần `read_teams_chat` đọc được thì lưu các tin đang hiện vào `teams_messages` (schema v4, key = chat + ngày + giờ + người + chữ; "Today" đổi thành ngày thật). Bộ não dùng `get_saved_chat` khi hỏi về chat không đang mở. Xoá theo cùng hạn với transcript (30 ngày). Vẫn chỉ đọc, không click mở chat.
+- Chat Teams: mỗi lần `read_teams_chat` đọc được (kể cả khi bot tự mở chat) thì lưu các tin đang hiện vào `teams_messages` (schema v4, key = chat + ngày + giờ + người + chữ; "Today" đổi thành ngày thật). Bộ não dùng `get_saved_chat` khi hỏi về chat không đang mở. Xoá theo cùng hạn với transcript (30 ngày). 
 - Bộ não tự tính thứ trong tuần hay sai (1/12/2026 là thứ 3 mà nói thứ 2). `list_teams_calendar` trả sẵn `date_iso` + `weekday`; prompt cấm tự tính thứ và bắt đọc lịch trực tiếp thay vì trả lời từ inbox.
 
 ### Quyền của bộ não (claude -p)

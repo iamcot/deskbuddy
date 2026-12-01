@@ -43,8 +43,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = AXIsProcessTrustedWithOptions(opts)
 
         // Unix socket server — MCP gọi app (DECISIONS §3). Handler AX chạy trên AXService.queue.
-        AppSocketServer.shared.register("teams.readChat") { params in
-            try TeamsReader.readChat(date: params["date"] as? String, limit: params["limit"] as? Int)
+        AppSocketServer.shared.register("teams.readChat", deadline: 15) { params in
+            if let chat = params["chat"] as? String, !chat.isEmpty {
+                return try TeamsReader.openAndReadChat(chat, date: params["date"] as? String, limit: params["limit"] as? Int,
+                                                       keepUnread: params["keep_unread"] as? Bool ?? true)
+            }
+            return try TeamsReader.readChat(date: params["date"] as? String, limit: params["limit"] as? Int)
         }
         AppSocketServer.shared.register("teams.listChats") { params in
             try TeamsReader.listChats(filter: params["filter"] as? String, limit: params["limit"] as? Int)

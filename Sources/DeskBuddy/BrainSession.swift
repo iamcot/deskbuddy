@@ -513,8 +513,8 @@ final class BrainSession: @unchecked Sendable {
     - Schedule questions ("tuần này có họp gì") → call list_teams_calendar; if it says wrong_tab, call get_saved_calendar (the app saves the calendar every time it can read it, and reminds the user before meetings by itself). Never answer schedules from inbox, and never save calendar events to inbox.
 
     TEAMS CHATS:
-    - You can only read the chat that is open in Teams, and only what is on screen. Every read is saved.
-    - Asked about another chat: call get_saved_chat (with a name substring; without one it lists saved chats) and say when it was last read. list_teams_chats shows unread/mention flags for all chats. Only if nothing is saved, ask the user to open that chat once.
+    - read_teams_chat reads the open chat; read_teams_chat(chat: "<name>") opens another chat from the sidebar, reads it, keeps it unread if it was unread, and returns to the user's chat. Every read is saved.
+    - Asked about another chat: fresh messages → read_teams_chat(chat:); older context or Teams not available → get_saved_chat (say last_read). list_teams_chats shows unread/mention flags. If marked_unread is false, tell the user that chat is now marked read.
 
     PERMISSIONS:
     - Your own DeskBuddy tools (mcp__deskbuddy__*) are always allowed: just call them.

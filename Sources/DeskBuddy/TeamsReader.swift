@@ -50,6 +50,122 @@ enum TeamsReader {
         ]
     }
 
+    // MARK: Mở chat khác, đọc, trả lại trạng thái
+
+    /// Người dùng đồng ý (2026-12-01) cho bot tự mở chat để đọc. Các bước:
+    /// 1. Tìm dòng chat ở sidebar khớp `query` (chỉ các dòng đang hiện).
+    /// 2. AXPress dòng đó (Teams ở nền vẫn được, không chiếm chuột/bàn phím), chờ tiêu đề cửa sổ đổi.
+    /// 3. Đọc như readChat (tự lưu vào teams_messages).
+    /// 4. Nếu chat đó đang unread: AXShowMenu trên tin cuối → menu item "Mark as unread".
+    /// 5. Mở lại chat người dùng đang xem trước đó.
+    /// Không gõ, không gửi, không xoá. Người gửi vẫn có thể thấy "Seen" (Teams gửi khi mở chat).
+    static func openAndReadChat(_ query: String, date: String?, limit: Int?, keepUnread: Bool) throws -> [String: Any] {
+        let (app, _) = try ax.teamsApp()
+        guard let win = ax.mainWindow(app), let wa = ax.webArea(of: win) else {
+            throw TeamsError(code: .windowNotFound, hint: "Không thấy cửa sổ Teams. Nhờ người dùng mở cửa sổ Teams (không thu nhỏ).")
+        }
+        let prevChat = TeamsParse.chatTitle(fromWindowTitle: ax.title(win))
+        let rows = chatRows(under: wa)
+        guard !rows.isEmpty else {
+            throw TeamsError(code: .wrongTab, hint: "Không thấy danh sách chat. Nhờ người dùng chọn tab Chat ở thanh bên trái Teams.")
+        }
+        let q = query.lowercased()
+        let exact = rows.filter { $0.item.title.lowercased() == q }
+        let matches = exact.isEmpty ? rows.filter { $0.item.title.lowercased().contains(q) } : exact
+        guard let target = matches.first else {
+            throw TeamsError(code: .nothingVisible,
+                             hint: "Không thấy chat '\(query)' trong danh sách đang hiện. Thử get_saved_chat, hoặc nhờ người dùng cuộn/ghim chat đó.",
+                             detail: "visible=\(rows.prefix(15).map { $0.item.title }.joined(separator: "; "))")
+        }
+        if matches.count > 1, exact.isEmpty {
+            throw TeamsError(code: .nothingVisible,
+                             hint: "Có nhiều chat khớp '\(query)': \(matches.prefix(6).map { $0.item.title }.joined(separator: " | ")). Hỏi người dùng chọn một rồi gọi lại với tên đầy đủ.")
+        }
+        let title = target.item.title
+        let wasUnread = target.item.flags.contains("Unread message")
+
+        // Đang mở sẵn chat đó → đọc luôn.
+        if prevChat == title { return try readChat(date: date, limit: limit) }
+
+        DiagLog.write("teams", "open chat for reading unread=\(wasUnread)")
+        guard press(target.element), waitForChat(title, win: win) else {
+            throw TeamsError(code: .nothingVisible, hint: "Không mở được chat '\(title)'. Thử lại; nếu vẫn lỗi, chạy diagnose.")
+        }
+        ax.forget("chatMessages")
+        Thread.sleep(forTimeInterval: 0.6)   // chờ Teams vẽ tin
+        var result: [String: Any]
+        do { result = try readChat(date: date, limit: limit) }
+        catch {
+            Thread.sleep(forTimeInterval: 0.8)
+            ax.forget("chatMessages")
+            result = try readChat(date: date, limit: limit)
+        }
+
+        if wasUnread && keepUnread {
+            let ok = markLastMessageUnread(win: win, wa: wa)
+            result["marked_unread"] = ok
+            DiagLog.write("teams", "mark unread ok=\(ok)")
+            if !ok { result["note_unread"] = "Không đánh dấu lại chưa đọc được; chat này giờ đã thành đã đọc. Báo người dùng." }
+        }
+        // Trả về chat người dùng đang xem.
+        if !prevChat.isEmpty, prevChat != title,
+           let back = chatRows(under: wa).first(where: { $0.item.title == prevChat }) {
+            let ok = press(back.element) && waitForChat(prevChat, win: win)
+            result["restored_previous_chat"] = ok
+            ax.forget("chatMessages")
+        }
+        result["opened_by_bot"] = true
+        return result
+    }
+
+    private static func chatRows(under wa: AXUIElement) -> [(item: TeamsParse.ChatListItem, element: AXUIElement)] {
+        guard let t = ax.target("chatRow"), let m = t.item else { return [] }
+        let root = ax.locate("chatList", under: wa) ?? wa
+        let r = ax.search(from: root, match: m, limits: t.search ?? .search, prune: Set(t.prune ?? []))
+        return r.hits.compactMap { h in
+            guard let it = TeamsParse.parseChatRow(h.attrs.text) else { return nil }
+            return (it, h.element)
+        }
+    }
+
+    private static func press(_ el: AXUIElement) -> Bool {
+        if ax.perform(el, kAXPressAction as String) { return true }
+        if ax.setSelected(el) { return true }
+        for c in ax.children(el) where ax.perform(c, kAXPressAction as String) { return true }
+        return false
+    }
+
+    private static func waitForChat(_ title: String, win: AXUIElement, timeout: TimeInterval = 3) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if TeamsParse.chatTitle(fromWindowTitle: ax.title(win)) == title { return true }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        return false
+    }
+
+    /// Mở menu ngữ cảnh của tin cuối (AXShowMenu = chuột phải) rồi bấm "Mark as unread".
+    private static func markLastMessageUnread(win: AXUIElement, wa: AXUIElement) -> Bool {
+        guard let t = ax.target("chatMessages"), let m = t.item,
+              let container = ax.locate("chatMessages", under: wa) else { return false }
+        let hits = ax.search(from: container, match: m, limits: t.search ?? .search, prune: Set(t.prune ?? [])).hits
+        guard let last = hits.last else { return false }
+        guard ax.perform(last.element, kAXShowMenuAction as String) else {
+            DiagLog.write("teams", "AXShowMenu failed")
+            return false
+        }
+        guard let mt = ax.target("markUnreadMenuItem"), let mm = mt.item else { return false }
+        let end = Date().addingTimeInterval(2)
+        while Date() < end {
+            Thread.sleep(forTimeInterval: 0.25)
+            if let item = ax.search(from: win, match: mm, limits: mt.search ?? .search, stopAfter: 1).hits.first {
+                return ax.perform(item.element, kAXPressAction as String)
+            }
+        }
+        DiagLog.write("teams", "Mark as unread menu item not found")
+        return false
+    }
+
     // MARK: list chats
 
     static func listChats(filter: String?, limit: Int?) throws -> [String: Any] {

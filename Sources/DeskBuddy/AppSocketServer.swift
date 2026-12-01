@@ -51,9 +51,11 @@ final class AppSocketServer: @unchecked Sendable {
 
     // MARK: - Register handlers
 
-    func register(_ method: String, handler: @escaping ([String: Any]) throws -> Any) {
+    func register(_ method: String, deadline: TimeInterval = 8, handler: @escaping ([String: Any]) throws -> Any) {
         handlers[method] = handler
+        if deadline != 8 { axDeadlines[method] = deadline }
     }
+    private var axDeadlines: [String: TimeInterval] = [:]
 
     /// Handler KHÔNG dùng AX, có thể chặn tới `timeout` giây (không giữ axQueue).
     func registerWaiting(_ method: String, timeout: TimeInterval,
@@ -149,7 +151,7 @@ final class AppSocketServer: @unchecked Sendable {
         let runQueue: DispatchQueue
         let deadline: TimeInterval
         if let h = handlers[method] {
-            handler = h; runQueue = axQueue; deadline = 8
+            handler = h; runQueue = axQueue; deadline = axDeadlines[method] ?? 8
         } else if let w = waitingHandlers[method] {
             handler = w.fn; runQueue = waitQueue; deadline = w.timeout
         } else {
