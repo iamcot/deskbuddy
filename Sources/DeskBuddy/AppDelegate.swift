@@ -50,6 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return try TeamsReader.readChat(date: params["date"] as? String, limit: params["limit"] as? Int)
         }
+        AppSocketServer.shared.register("teams.readToday", deadline: 60) { params in
+            try TeamsReader.readTodayChats(maxChats: params["max_chats"] as? Int ?? 8,
+                                           includeMuted: params["include_muted"] as? Bool ?? false)
+        }
         AppSocketServer.shared.register("teams.listChats") { params in
             try TeamsReader.listChats(filter: params["filter"] as? String, limit: params["limit"] as? Int)
         }

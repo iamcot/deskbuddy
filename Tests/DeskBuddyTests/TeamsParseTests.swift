@@ -127,4 +127,12 @@ final class TeamsParseTests: XCTestCase {
         XCTAssertEqual(TeamsParse.resolveDayHeader("Yesterday", now: now, tz: tz), "2026-11-30")
         XCTAssertEqual(TeamsParse.resolveDayHeader("November 28", now: now, tz: tz), "November 28")
     }
+
+    func testTodayChatTime() {
+        XCTAssertTrue(TeamsParse.isTodayChatTime("15:51"))
+        XCTAssertTrue(TeamsParse.isTodayChatTime("3:51 PM"))
+        XCTAssertFalse(TeamsParse.isTodayChatTime("Yesterday"))
+        XCTAssertFalse(TeamsParse.isTodayChatTime("30/11"))
+        XCTAssertFalse(TeamsParse.isTodayChatTime(""))
+    }
 }

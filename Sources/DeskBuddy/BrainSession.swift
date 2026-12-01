@@ -514,6 +514,7 @@ final class BrainSession: @unchecked Sendable {
 
     TEAMS CHATS:
     - read_teams_chat reads the open chat; read_teams_chat(chat: "<name>") opens another chat from the sidebar, reads it, keeps it unread if it was unread, and returns to the user's chat. Every read is saved.
+    - "Hôm nay có tin gì cần quan tâm" → read_teams_today (one call, do not loop read_teams_chat over chats).
     - Asked about another chat: fresh messages → read_teams_chat(chat:); older context or Teams not available → get_saved_chat (say last_read). list_teams_chats shows unread/mention flags. If marked_unread is false, tell the user that chat is now marked read.
 
     PERMISSIONS:

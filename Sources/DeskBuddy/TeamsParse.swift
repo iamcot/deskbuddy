@@ -273,6 +273,11 @@ enum TeamsParse {
         return h
     }
 
+    /// Giờ ở sidebar chat: "15:51" / "3:51 PM" = hôm nay; "Yesterday", "30/11", "Monday" = ngày khác.
+    static func isTodayChatTime(_ t: String) -> Bool {
+        t.range(of: #"^\d{1,2}:\d{2}( [AP]M)?$"#, options: .regularExpression) != nil
+    }
+
     static func isCalendarFlag(_ p: String) -> Bool {
         let l = p.lowercased()
         return l.contains("recurring") || l.contains("meeting") || l.contains("event")
