@@ -26,6 +26,8 @@ struct ChatInputView: NSViewRepresentable {
     var onSend: () -> Void = {}
     var onLongPaste: ((String) -> Void)?
     var onSlashQuery: ((String?) -> Void)?  // nil = ẩn menu, String = query sau "/"
+    /// Tin người dùng đã gửi, cũ → mới. ↑ khi ô trống gọi lại tin trước, ↓ đi tới / về bản nháp.
+    var history: [String] = []
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -118,6 +120,9 @@ struct ChatInputView: NSViewRepresentable {
         var parent: ChatInputView
         let textView: ChatTextView
         private var placeholderLabel: NSTextField?
+        private var historyIndex: Int?
+        private var draft = ""
+        private var settingFromHistory = false
 
         override init() { fatalError() }
         init(_ parent: ChatInputView) {
@@ -133,6 +138,7 @@ struct ChatInputView: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
+            if !settingFromHistory { historyIndex = nil }   // người dùng sửa → thôi duyệt lịch sử
             parent.text = tv.string
             updatePlaceholder(tv)
             updateHeight(tv)
@@ -160,8 +166,48 @@ struct ChatInputView: NSViewRepresentable {
                 parent.onSend()
                 return true
             }
+            if selector == #selector(NSResponder.moveUp(_:)) { return recallHistory(textView, older: true) }
+            if selector == #selector(NSResponder.moveDown(_:)) { return recallHistory(textView, older: false) }
             // ↑↓ while slash menu is open → let ChatView handle via onSlashQuery
             return false
+        }
+
+        /// ↑: chỉ khi ô trống hoặc đang duyệt lịch sử, và con trỏ ở dòng đầu (để ↑ trong tin
+        /// nhiều dòng vẫn di chuyển con trỏ bình thường). ↓: chỉ khi đang duyệt, con trỏ ở dòng cuối.
+        func recallHistory(_ tv: NSTextView, older: Bool) -> Bool {
+            let str = tv.string
+            if str.hasPrefix("/") { return false }
+            let history = parent.history
+            guard !history.isEmpty else { return false }
+            let caret = min(tv.selectedRange().location, (str as NSString).length)
+            let ns = str as NSString
+            if older {
+                guard historyIndex != nil || str.isEmpty else { return false }
+                guard ns.range(of: "\n", range: NSRange(location: 0, length: caret)).location == NSNotFound else { return false }
+                let next: Int
+                if let i = historyIndex { next = max(0, i - 1) } else { draft = str; next = history.count - 1 }
+                setText(tv, history[next]); historyIndex = next
+                return true
+            } else {
+                guard let i = historyIndex else { return false }
+                guard ns.range(of: "\n", range: NSRange(location: caret, length: ns.length - caret)).location == NSNotFound else { return false }
+                if i + 1 < history.count {
+                    setText(tv, history[i + 1]); historyIndex = i + 1
+                } else {
+                    setText(tv, draft); historyIndex = nil
+                }
+                return true
+            }
+        }
+
+        private func setText(_ tv: NSTextView, _ s: String) {
+            settingFromHistory = true
+            tv.string = s
+            tv.setSelectedRange(NSRange(location: (s as NSString).length, length: 0))
+            parent.text = s
+            updatePlaceholder(tv)
+            updateHeight(tv)
+            settingFromHistory = false
         }
 
         func updatePlaceholder(_ tv: NSTextView) {

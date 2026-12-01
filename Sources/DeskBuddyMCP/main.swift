@@ -410,6 +410,26 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let category = extracted["category"]?.stringValue ?? "(uncategorized)"
         return .string("Saved to inbox: id=\(id), topic=\(topic), category=\(category)")
 
+    case "delete_inbox":
+        guard let id = args["id"]?.stringValue, !id.isEmpty else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "id required"])
+        }
+        let db = try openInboxDB()
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM inbox WHERE id = ?", -1, &stmt, nil) == SQLITE_OK else {
+            throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "prepare failed"])
+        }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "delete failed"])
+        }
+        guard sqlite3_changes(db) > 0 else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "inbox item not found: \(id) (ids come from search_inbox)"])
+        }
+        return .string("Deleted inbox item \(id)")
+
     case "search_inbox":
         let query = args["query"]?.stringValue ?? ""
         let filters = args["filters"]?.objectValue
@@ -1087,7 +1107,10 @@ func toolDefinitions() -> [JSONValue] {
             "id": ("string", "Task ID", true),
         ]),
         toolDef("read_ledger", "Read recent ledger entries (last 50 lines)", [:]),
-        toolDef("add_inbox", "Save an item to the inbox (notes, links, tasks, images, etc.) with extracted metadata", [
+        toolDef("delete_inbox", "Delete an inbox item by id (from search_inbox). Use it to remove a wrong or duplicate item before saving a corrected one. This is NOT delete_task.", [
+            "id": ("string", "Inbox item id", true),
+        ]),
+        toolDef("add_inbox", "Save an item to the inbox (notes, links, decisions, images, etc.) with extracted metadata. Do not save calendar events here (read the calendar live instead). To fix a saved item: delete_inbox then add_inbox.", [
             "content": ("string", "Raw text or description of the item", true),
             "extracted": ("object", "Extracted fields: {topic, people:[], tags:[], action_items:[], links:[], date (ISO8601), category}", true),
         ]),
@@ -1099,8 +1122,8 @@ func toolDefinitions() -> [JSONValue] {
             "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),
             "limit": ("integer", "Max results", false),
         ]),
-        toolDef("list_teams_calendar", "List calendar events visible in Teams. CALL IT RIGHT AWAY, do not ask first. If it returns wrong_tab, ask the user to open the Calendar tab in Teams and offer to retry. Result is partial (only the visible week/day).", [
-            "date": ("string", "Optional filter, e.g. 'December 1' or '2026'", false),
+        toolDef("list_teams_calendar", "List calendar events visible in Teams. CALL IT RIGHT AWAY for any schedule question (do not answer from inbox or memory, they go stale). If it returns wrong_tab, ask the user to open the Calendar tab in Teams and offer to retry. Result is partial (only the visible week/day). Each event has date_iso and weekday (Thứ 2…Chủ nhật): use them as-is, NEVER work out weekdays yourself.", [
+            "date": ("string", "Optional filter: 'today', 'tomorrow', '2026-12-03', or a substring like 'December 3'", false),
         ]),
         toolDef("read_teams_chat", "Read the messages of the chat that is currently open in Teams. CALL IT RIGHT AWAY, never ask 'is the chat open?' first. Only if it returns an error code (no_chat_open, wrong_tab, teams_not_running, ax_permission_missing, ...) relay the one-line fix from the error and offer to retry. Result is partial (only visible messages). Afterwards you may use add_inbox to save important info.", [
             "date": ("string", "Filter: 'today' for today's messages only, or omit for all visible messages", false),

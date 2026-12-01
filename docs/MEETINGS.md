@@ -45,8 +45,8 @@ Dựa trên kết quả dump, viết file `Resources/Meetings/teams_captions.jso
 (Các giá trị trên chỉ là ví dụ: thay bằng giá trị thật từ dump.) Teams cập nhật làm đổi cấu trúc thì chỉ cần sửa json, không sửa code. Locator hỗ trợ match theo `role`, `subrole`, `identifier`, `description`, `title`, với `equals` / `contains` / `regex`.
 
 ### Tiêu chí xong Phase A
-- [ ] `--find` tìm ra đường đi tới chữ phụ đề trong cuộc họp thật.
-- [ ] Có `teams_captions.json` với locator chạy đúng.
+- [x] Tìm được khung phụ đề trong cuộc họp thật (2026-12-01: target `captionContainer`, 9–13 ms). Không dùng path; dò bằng `teams_find` / `teams_snapshot`.
+- [x] Locator nằm trong `teams_locators.json` (đã bỏ `teams_captions.json`), ghi đè được ở `~/.deskbuddy/locators/`.
 
 ## Phase B — Đọc phụ đề qua Accessibility
 

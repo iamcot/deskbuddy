@@ -32,6 +32,7 @@
 - Bộ não resume một phiên nhiều ngày và không biết giờ máy, nên trước đây hay đặt deadline sai múi giờ (dùng UTC hoặc thêm "Z" vào giờ địa phương).
 - Mỗi tin gửi bộ não có dòng đầu `[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]` (`BrainSession.nowStamp`); `TranscriptLoader` bỏ dòng này khi hiện lại chat.
 - MCP chỉ đưa giờ địa phương có offset cho bộ não (`localISO`, `*_local`); giờ không có offset được hiểu là giờ địa phương; deadline sai định dạng thì trả lỗi thay vì âm thầm bỏ. add/update_task trả lại deadline địa phương để bộ não nói đúng.
+- Bộ não tự tính thứ trong tuần hay sai (1/12/2026 là thứ 3 mà nói thứ 2). `list_teams_calendar` trả sẵn `date_iso` + `weekday`; prompt cấm tự tính thứ và bắt đọc lịch trực tiếp thay vì trả lời từ inbox.
 
 ### Quyền của bộ não (claude -p)
 
@@ -94,6 +95,7 @@
 ## 8. Chẩn đoán
 
 - Mọi phần ghi log qua `DiagLog.write(category, msg)` → `~/.deskbuddy/logs/<category>.log` (MCP ghi `mcp.log` cùng thư mục). Xoay vòng 2 MB, xoá sau 7 ngày. **Không ghi nội dung chat/phụ đề**, chỉ sự kiện, thời gian, mã lỗi.
+- Chat: chữ trong bong bóng chọn được (`.textSelection`), không gắn `.contextMenu` lên chữ (nó thay mất Copy gốc). ⌘C/V/A/X/Z trong panel gửi qua responder chain vì app không có menu Edit.
 - Menu: mục dùng hằng ngày ở trên, "Cài đặt" và "Chẩn đoán" là menu con, "Developer" ẩn mặc định (bật trong Chẩn đoán).
 - "Kiểm tra hệ thống" (menu Chẩn đoán, `/diag`, tool MCP `diagnose`) chạy các bước: claude CLI, socket, DB, thư mục cloud, hook, quyền AX, locator, Teams, đọc thử chat, cửa sổ họp, khung phụ đề. Mỗi bước có cách sửa.
 - "Tạo gói chẩn đoán" → `~/Desktop/deskbuddy-diag-<thời gian>.zip` (phiên bản + git SHA, kết quả kiểm tra, log, cấu hình, cây AX Teams **đã che chữ**). Chỉ kèm chữ khi người dùng tự tick. Đồng nghiệp gặp lỗi thì gửi file này.

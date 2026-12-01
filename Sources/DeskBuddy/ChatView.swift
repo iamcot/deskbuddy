@@ -374,7 +374,8 @@ struct ChatView: View {
                         withAnimation(.easeInOut(duration: 0.15)) {
                             slashQuery = query
                         }
-                    }
+                    },
+                    history: InputHistory.load()
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 Button(action: sendNow) {
@@ -541,6 +542,7 @@ struct ChatView: View {
         }
         if !t.isEmpty { parts.append(t) }
         let full = parts.joined(separator: "\n\n")
+        if !t.isEmpty { InputHistory.append(t) }
         onSend(full, model.pendingImages)
         input = ""
         model.pendingImages = []
@@ -610,5 +612,24 @@ struct ChatView: View {
         .padding(.vertical, 5)
         .background(ChatTheme.headerBackground)
         .overlay(alignment: .top) { Rectangle().fill(ChatTheme.divider).frame(height: 1) }
+    }
+}
+
+
+/// Lịch sử ô nhập (chỉ phần người dùng gõ, tối đa 50, lưu UserDefaults để còn sau khi mở lại app).
+enum InputHistory {
+    static let key = "deskbuddy.inputHistory"
+    static let limit = 50
+
+    static func load() -> [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+
+    static func append(_ text: String) {
+        var h = load()
+        if h.last == text { return }
+        h.append(text)
+        if h.count > limit { h.removeFirst(h.count - limit) }
+        UserDefaults.standard.set(h, forKey: key)
     }
 }

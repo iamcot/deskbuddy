@@ -115,17 +115,20 @@ final class ChatPanel: NSPanel {
             toggleExpand()
             return true
         }
-        // Forward Cmd+C/V/A/Z/X xuống firstResponder (NSTextView).
-        if event.modifierFlags.contains(.command),
-           let fr = firstResponder as? NSTextView {
+        // Forward Cmd+C/V/A/Z/X theo responder chain. Không chỉ NSTextView: chữ bôi đen trong
+        // bong bóng chat (SwiftUI .textSelection) không phải NSTextView, và app không có menu
+        // Edit nên trước đây ⌘C ở đó không làm gì.
+        if event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command {
+            let sel: Selector?
             switch event.keyCode {
-            case 8:  fr.copy(nil);              return true  // C
-            case 9:  fr.paste(nil);             return true  // V
-            case 0:  fr.selectAll(nil);         return true  // A
-            case 6:  fr.undoManager?.undo();    return true  // Z
-            case 7:  fr.cut(nil);               return true  // X
-            default: break
+            case 8:  sel = #selector(NSText.copy(_:))       // C
+            case 9:  sel = #selector(NSText.paste(_:))      // V
+            case 0:  sel = #selector(NSText.selectAll(_:))  // A
+            case 6:  sel = Selector(("undo:"))              // Z
+            case 7:  sel = #selector(NSText.cut(_:))        // X
+            default: sel = nil
             }
+            if let sel, NSApp.sendAction(sel, to: nil, from: self) { return true }
         }
         return super.performKeyEquivalent(with: event)
     }

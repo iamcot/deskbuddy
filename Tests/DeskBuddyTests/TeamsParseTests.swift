@@ -93,4 +93,13 @@ final class TeamsParseTests: XCTestCase {
         XCTAssertEqual(TeamsParse.chatTitle(fromWindowTitle: "Chat | La, Vy | Microsoft Teams"), "La, Vy")
         XCTAssertEqual(TeamsParse.meetingTitle(fromWindowTitle: "Sprint review | Microsoft Teams"), "Sprint review")
     }
+
+    func testCalendarWeekday() {
+        let tz = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        let d = TeamsParse.calendarDay("December 3, 2026", tz: tz)!
+        XCTAssertEqual(TeamsParse.isoDay(d, tz: tz), "2026-12-03")
+        XCTAssertEqual(TeamsParse.weekdayVi(d, tz: tz), "Thứ 5")
+        XCTAssertEqual(TeamsParse.weekdayVi(TeamsParse.calendarDay("December 1, 2026", tz: tz)!, tz: tz), "Thứ 3")
+        XCTAssertEqual(TeamsParse.weekdayVi(TeamsParse.calendarDay("December 6, 2026", tz: tz)!, tz: tz), "Chủ nhật")
+    }
 }

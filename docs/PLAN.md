@@ -11,6 +11,21 @@
 >
 > Các mô tả bên dưới về hook đầy đủ và tmux giữ lại để tham khảo, nhưng **ưu tiên theo 4 điểm trên**.
 
+## Tiến độ (cập nhật 2026-12-01)
+
+| Phần | Trạng thái |
+|---|---|
+| Phase 1 (nhân vật + theo dõi session) | Xong |
+| Phase 1.5 (nhắn session, bộ não) | Xong |
+| Phase 2 (task, nhắc chủ động) | Đang dùng thử; tiêu chí 4.9 chưa tick hết |
+| Teams: đọc chat, danh sách chat, lịch | Chạy trên máy thật (đọc 42 tin trong 30 ms, có `weekday`/`date_iso` cho lịch) |
+| Teams: ghi phụ đề | Đã ghi được một cuộc họp thật; còn chờ kiểm tra chất lượng transcript (MEETINGS B) |
+| Quyền của bộ não | Thẻ Cho phép / Luôn cho phép trong chat, `/restart` |
+| Chẩn đoán | `/diag`, Tạo gói chẩn đoán (kèm chat với bot khi tick), log theo nhóm |
+| Outlook | Hoãn (mục 5) |
+
+Đợt sửa 2026-12-01 sau khi phát cho đồng nghiệp: vòng lặp xin quyền MCP, phụ đề không có nút ghi, bot hỏi trước khi đọc chat Teams, 26 điểm lệch `DECISIONS.md`, bot sai múi giờ và sai thứ trong tuần. Chi tiết quyết định ở `DECISIONS.md`.
+
 ## 0. Bối cảnh & mục tiêu
 
 - Máy: **macOS**, máy công ty. Người dùng có quyền admin.
@@ -211,7 +226,7 @@ Nguyên tắc cốt lõi: **đa số lời nhắc KHÔNG gọi AI.**
 - **Tầng brain (tốn token, vài lần/ngày)** — chỉ dùng khi cần tổng hợp/suy luận: morning brief, gom+ưu tiên nhiều việc thành một câu khôn, draft standup. Đi qua **brain chính** (xem 4.5), không phải session rời.
 
 ### 4.3 Task store (nền tảng)
-- Lưu JSON tại `~/.deskbuddy/tasks.json` (app chưa có DB; dùng JSON cho khớp pattern hiện tại — không thêm SwiftData/SQLite). `~/.deskbuddy/` không nằm trong thư mục sync cloud.
+- ~~Lưu JSON tại `~/.deskbuddy/tasks.json`~~ **Đổi 2026-12-01:** task nằm ở bảng `tasks` trong `~/.deskbuddy/inbox.db` (app và MCP ghi từng hàng, không ghi đè nhau; `tasks.json` cũ được nhập một lần). Xem DECISIONS §2. `~/.deskbuddy/` không nằm trong thư mục sync cloud.
 - Mỗi task: `{ id, title, note, deadline?, priority, kind: task|project|incident, status, progressLog[], reminderRule, lastNudgedAt?, createdAt }`.
   - `reminderRule`: khi nào nhắc + nhắc kiểu gì (vd `{ offsets: ["-1h","-15m"], template: "...", needsBrain: false }`). `needsBrain=false` → tầng app dựng câu; `true` → đánh thức brain.
   - `recurrence?`: lịch lặp (xem 4.3a). Null = task một lần.

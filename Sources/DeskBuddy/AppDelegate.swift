@@ -843,7 +843,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         alert.messageText = "Tạo gói chẩn đoán"
         alert.informativeText = "Gói gồm phiên bản, kết quả kiểm tra, log sự kiện và cấu trúc cây Accessibility của Teams. Mặc định KHÔNG chứa nội dung chat hay phụ đề. File được lưu trên Desktop để bạn tự gửi, app không gửi đi đâu cả."
-        let box = NSButton(checkboxWithTitle: "Kèm nội dung chữ (chat/phụ đề đang hiện) để dễ dò lỗi hơn", target: nil, action: nil)
+        let box = NSButton(checkboxWithTitle: "Kèm nội dung chữ (chat với bot gần đây + chat/phụ đề Teams đang hiện) để dễ dò lỗi hơn", target: nil, action: nil)
         box.state = .off
         alert.accessoryView = box
         alert.addButton(withTitle: "Tạo")

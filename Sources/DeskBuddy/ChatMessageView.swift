@@ -37,11 +37,13 @@ struct ChatMessageView: View {
         let isDiff: Bool
     }
     @State private var cached: [CachedSeg] = []
+    @State private var hovering = false
 
     var body: some View {
         Group {
             if message.role == .user { userBubble } else { assistantBubble }
         }
+        .onHover { hovering = $0 }
         .onAppear { rebuild() }
         .onChange(of: message.text) { _, _ in rebuild() }
         .onChange(of: message.toolCalls.count) { _, _ in rebuild() }
@@ -69,10 +71,14 @@ struct ChatMessageView: View {
                     }
                 }
                 if !message.text.isEmpty {
+                    // Bôi đen để copy một phần (⌘C / chuột phải > Copy). Không gắn .contextMenu
+                    // vì nó thay mất menu Copy gốc của vùng chọn.
                     Text(message.text)
                         .font(.system(size: 13))
+                        .textSelection(.enabled)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 12).fill(ChatTheme.userBubble))
+                    CopyButton(text: message.text).opacity(hovering ? 1 : 0)
                 }
             }
         }
@@ -91,19 +97,18 @@ struct ChatMessageView: View {
                     case .text:
                         Markdown(seg.content)
                             .markdownTheme(.cotlet)
+                            .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .contextMenu {
-                                Button("Copy") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(seg.content, forType: .string)
-                                }
-                            }
                     case .code:
                         CodeBlock(code: seg.content, isDiff: seg.isDiff)
                     }
                 }
             } else if message.streaming && message.toolCalls.isEmpty {
                 Text("…").foregroundColor(.secondary)
+            }
+            // Copy cả tin (markdown gốc) — hiện khi rê chuột, không chiếm chỗ khi đang stream.
+            if !message.text.isEmpty && !message.streaming {
+                CopyButton(text: message.text).opacity(hovering ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -255,6 +260,7 @@ struct CodeBlock: View {
                 }
             }
             .padding(.vertical, 6)
+            .textSelection(.enabled)
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(ChatTheme.codeBackground))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatTheme.divider, lineWidth: 1))

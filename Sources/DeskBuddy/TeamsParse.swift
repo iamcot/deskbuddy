@@ -218,6 +218,31 @@ enum TeamsParse {
         return ev
     }
 
+    /// "November 30, 2026" → ngày (giờ địa phương). Bộ não hay tự tính thứ sai, nên tool
+    /// trả sẵn ngày ISO + thứ.
+    static func calendarDay(_ date: String, tz: TimeZone = .current) -> Date? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = tz
+        f.dateFormat = "MMMM d, yyyy"
+        return f.date(from: date)
+    }
+
+    static func isoDay(_ d: Date, tz: TimeZone = .current) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = tz
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+
+    /// Thứ kiểu Việt: "Thứ 2"…"Thứ 7", "Chủ nhật".
+    static func weekdayVi(_ d: Date, tz: TimeZone = .current) -> String {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let w = cal.component(.weekday, from: d)   // 1 = CN
+        return w == 1 ? "Chủ nhật" : "Thứ \(w)"
+    }
+
     static func isCalendarFlag(_ p: String) -> Bool {
         let l = p.lowercased()
         return l.contains("recurring") || l.contains("meeting") || l.contains("event")

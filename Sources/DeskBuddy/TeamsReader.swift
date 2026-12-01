@@ -77,6 +77,15 @@ enum TeamsReader {
         }
         // Lịch có thể nằm ở cửa sổ chính hoặc cửa sổ riêng → tìm ở mọi cửa sổ, có giới hạn.
         var seen = Set<String>()
+        // date: "today" / "tomorrow" / "yyyy-MM-dd" → so theo ngày ISO; khác → chuỗi con của "November 30, 2026".
+        // (Trước đây "today" không lọc gì cả.)
+        let wantDay: String? = {
+            guard let d = date?.trimmingCharacters(in: .whitespaces).lowercased(), !d.isEmpty else { return nil }
+            if d == "today" { return TeamsParse.isoDay(Date()) }
+            if d == "tomorrow" { return TeamsParse.isoDay(Date().addingTimeInterval(86_400)) }
+            if d.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil { return d }
+            return nil
+        }()
         var events: [[String: Any]] = []
         for win in ax.windows(app) where !ax.isFloating(win) {
             guard let wa = ax.webArea(of: win) else { continue }
@@ -85,8 +94,17 @@ enum TeamsReader {
                 let raw = h.attrs.desc.isEmpty ? h.attrs.text : h.attrs.desc
                 guard seen.insert(raw).inserted else { continue }
                 if let ev = TeamsParse.parseCalendarButton(raw) {
-                    if let d = date, !d.isEmpty, !ev.date.contains(d), d.lowercased() != "today" { continue }
+                    let day = TeamsParse.calendarDay(ev.date)
+                    let iso = day.map { TeamsParse.isoDay($0) }
+                    if let want = wantDay {
+                        if let iso, iso != want { continue }
+                        if iso == nil, !ev.date.contains(date ?? "") { continue }
+                    } else if let d = date, !d.isEmpty, !ev.date.contains(d) { continue }
                     var o: [String: Any] = ["title": ev.title, "start": ev.start, "end": ev.end, "date": ev.date]
+                    if let day, let iso {
+                        o["date_iso"] = iso
+                        o["weekday"] = TeamsParse.weekdayVi(day)
+                    }
                     if let org = ev.organizer { o["organizer"] = org }
                     if let st = ev.status { o["status"] = st }
                     if !ev.flags.isEmpty { o["flags"] = ev.flags }

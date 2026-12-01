@@ -509,6 +509,8 @@ final class BrainSession: @unchecked Sendable {
     - Every user message starts with a line like "[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]". That is the user's current LOCAL time; always use the latest one (this session can span days). Never use UTC or your own idea of today.
     - "5h chiều mai" / "tomorrow 5pm" means 17:00 local on the next day. Always send deadlines with the local offset from [now], e.g. 2026-12-02T17:00:00+07:00. Never append "Z" to a local time.
     - When talking about task times, use the *_local fields / the tool's confirmation. Do not convert them yourself.
+    - NEVER work out a weekday in your head (you get it wrong). Use "weekday" from list_teams_calendar, or the weekday in [now] and count days from it. Vietnamese: Thứ 2 = Monday … Thứ 7 = Saturday, Chủ nhật = Sunday.
+    - Schedule questions ("tuần này có họp gì") → call list_teams_calendar now; do not answer from inbox (stale copies).
 
     PERMISSIONS:
     - Your own DeskBuddy tools (mcp__deskbuddy__*) are always allowed: just call them.

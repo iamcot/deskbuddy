@@ -256,6 +256,20 @@ enum Diagnostics {
             try? fm.copyItem(at: URL(fileURLWithPath: path), to: work.appendingPathComponent("teams-ax.json"))
         }
 
+        // Chat với bot (chỉ khi người dùng tick "kèm nội dung"): ~300 dòng cuối transcript của
+        // phiên hiện tại, gồm cả tool call/kết quả. Dòng quá dài (ảnh base64) bị cắt.
+        if includeText, let sid = UserDefaults.standard.string(forKey: "deskbuddy.brain.sessionId") {
+            let ws = home.appendingPathComponent(".deskbuddy/workspace")
+            let url = TranscriptLoader.transcriptURL(sessionId: sid, workspace: ws)
+            if let text = try? String(contentsOf: url, encoding: .utf8) {
+                let lines = text.split(separator: "\n", omittingEmptySubsequences: true).suffix(300).map { line -> String in
+                    line.count > 20_000 ? String(line.prefix(2_000)) + "…[cắt \(line.count) ký tự]" : String(line)
+                }
+                try? lines.joined(separator: "\n").write(to: work.appendingPathComponent("chat-transcript.jsonl"),
+                                                         atomically: true, encoding: .utf8)
+            }
+        }
+
         let desktop = fm.urls(for: .desktopDirectory, in: .userDomainMask).first ?? home
         let zip = desktop.appendingPathComponent("deskbuddy-diag-\(stamp).zip")
         let p = Process()
