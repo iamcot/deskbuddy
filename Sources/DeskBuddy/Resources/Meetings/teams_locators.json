@@ -1,0 +1,18 @@
+{
+  "_note": "Locator file for Teams AX navigation. Fill in after running teams.debug.",
+  "bundleId": "com.microsoft.teams2",
+  "chatList": {
+    "_note": "Path from WebArea to AXOutline containing chat rows. TBD after debug.",
+    "webAreaToOutlinePath": [],
+    "outlineRole": "AXOutline",
+    "rowSubrole": "AXOutlineRow"
+  },
+  "chatContent": {
+    "_note": "Path from WebArea to message container. TBD after debug.",
+    "webAreaToContainerPath": [0,0,0,6,0,0,0,0,0,0,0,2]
+  },
+  "calendar": {
+    "_note": "Path from WebArea to inner calendar WebArea. TBD after debug.",
+    "webAreaToCalendarPath": [0,0,0,5,0,1,0]
+  }
+}

@@ -42,40 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try teamsListCalendarAX(date: params["date"] as? String)
         }
         AppSocketServer.shared.register("teams.debug") { _ in
-            var info: [String: Any] = [
-                "ax_trusted": AXIsProcessTrustedWithOptions(nil),
-                "pid": ProcessInfo.processInfo.processIdentifier,
-            ]
-            // Try to get Teams window info
-            if let app = NSWorkspace.shared.runningApplications
-                .first(where: { $0.bundleIdentifier == "com.microsoft.teams2" }) {
-                let el = AXUIElementCreateApplication(app.processIdentifier)
-                AXUIElementSetMessagingTimeout(el, 1.0)
-                var ref: CFTypeRef?
-                let winResult = AXUIElementCopyAttributeValue(el, kAXWindowsAttribute as CFString, &ref)
-                let wins = ref as? [AXUIElement] ?? []
-                info["teams_pid"] = Int(app.processIdentifier)
-                info["win_ax_result"] = Int(winResult.rawValue)
-                info["win_count"] = wins.count
-                if let win = wins.first {
-                    // Try each path and log result
-                    var pathResults: [[String: Any]] = []
-                    let paths: [[Int]] = [[0,0,0,0,0,0],[0,0,0,0,0],[0,0,0,0],[0,0,0],[0,0],[0]]
-                    for path in paths {
-                        if let node = axNavEl(win, path) {
-                            let role = axStrEl(node, kAXRoleAttribute as String) ?? "?"
-                            let childCount = axChildrenEl(node).count
-                            pathResults.append(["path": path.map { "\($0)" }.joined(separator: ","),
-                                                "role": role, "children": childCount])
-                        } else {
-                            pathResults.append(["path": path.map { "\($0)" }.joined(separator: ","),
-                                                "role": "FAIL"])
-                        }
-                    }
-                    info["paths"] = pathResults
-                }
-            }
-            return info
+            teamsDebugProbe()
+        }
+        AppSocketServer.shared.register("teams.find") { params in
+            let query = params["query"] as? String ?? ""
+            return teamsAxFind(query: query)
         }
         AppSocketServer.shared.start()
 

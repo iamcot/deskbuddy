@@ -17,6 +17,9 @@ final class AppSocketServer: @unchecked Sendable {
     private let token: String
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "vn.deskbuddy.socket", qos: .userInitiated)
+    private let clientQueue = DispatchQueue(label: "vn.deskbuddy.socket.client", qos: .userInitiated, attributes: .concurrent)
+    // Serial queue for all AX operations — AX cannot handle concurrent calls to same app
+    let axQueue = DispatchQueue(label: "vn.deskbuddy.ax", qos: .userInitiated)
 
     // Dispatcher: method name → handler
     private var handlers: [String: ([String: Any]) throws -> Any] = [:]
@@ -68,9 +71,7 @@ final class AppSocketServer: @unchecked Sendable {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenPath)
     }
 
-
     private func runBSDServer() {
-        // Create unix domain socket
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return }
 
@@ -91,16 +92,13 @@ final class AppSocketServer: @unchecked Sendable {
             }
         }
         guard bindResult == 0 else { close(fd); return }
-
-        // chmod 0600
         chmod(sockPath, 0o600)
-
         guard listen(fd, 10) == 0 else { close(fd); return }
 
         while true {
             let clientFd = accept(fd, nil, nil)
             guard clientFd >= 0 else { continue }
-            queue.async { self.handleClient(clientFd) }
+            clientQueue.async { self.handleClient(clientFd) }
         }
     }
 
@@ -109,11 +107,9 @@ final class AppSocketServer: @unchecked Sendable {
     private func handleClient(_ fd: Int32) {
         defer { close(fd) }
 
-        // Set timeout 15s
         var tv = timeval(tv_sec: 15, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
-        // Read until newline
         var buf = Data()
         var tmp = [UInt8](repeating: 0, count: 1024)
         while !buf.contains(UInt8(ascii: "\n")) {
@@ -130,7 +126,6 @@ final class AppSocketServer: @unchecked Sendable {
             return
         }
 
-        // Token check
         guard let reqToken = json["token"] as? String, reqToken == token else {
             sendResponse(fd: fd, id: reqId, ok: false, payload: .error("Unauthorized"))
             return
@@ -148,10 +143,10 @@ final class AppSocketServer: @unchecked Sendable {
 
         let params = json["params"] as? [String: Any] ?? [:]
 
-        // Run handler with 10s timeout
+        // Run handler on serial AX queue with 8s deadline
         let sem = DispatchSemaphore(value: 0)
         var handlerResult: Result<Any, Error>?
-        DispatchQueue.global(qos: .userInitiated).async {
+        axQueue.async {
             do {
                 let r = try handler(params)
                 handlerResult = .success(r)
@@ -160,10 +155,10 @@ final class AppSocketServer: @unchecked Sendable {
             }
             sem.signal()
         }
-        let timedOut = sem.wait(timeout: .now() + 10) == .timedOut
+        let timedOut = sem.wait(timeout: .now() + 8) == .timedOut
 
         if timedOut {
-            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("Handler timeout"))
+            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("Handler timeout (8s)"))
             return
         }
 
@@ -196,8 +191,6 @@ final class AppSocketServer: @unchecked Sendable {
             _ = write(fd, ptr, strlen(ptr))
         }
     }
-
-    // MARK: - Helpers
 
     private static func generateToken() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)

@@ -1,156 +1,7 @@
 import AppKit
 import ApplicationServices
 
-// Shared AX navigation helpers (dùng trong DeskBuddy app, có AX permission)
-
-func teamsReadChatAX(date: String?) throws -> [String: Any] {
-    let apps = NSWorkspace.shared.runningApplications
-    guard let app = apps.first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
-                 ?? apps.first(where: { $0.localizedName?.lowercased().contains("teams") == true })
-    else {
-        throw NSError(domain: "vn.deskbuddy", code: 1,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams is not running"])
-    }
-    let pid = app.processIdentifier
-    let appEl = AXUIElementCreateApplication(pid)
-    AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
-    AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-    AXUIElementSetMessagingTimeout(appEl, 2.0)
-    Thread.sleep(forTimeInterval: 1.0)
-
-    // Debug: check AX permission
-    let trusted = AXIsProcessTrustedWithOptions(nil)
-    NSLog("[TeamsReader] AXTrusted=\(trusted) pid=\(pid)")
-
-    // AXWindow[0] → [0,1,0,0,0,0] → WebArea
-    // Try kAXWindowsAttribute first, then kAXFocusedWindowAttribute
-    var windowsRef: CFTypeRef?
-    var windows: [AXUIElement] = []
-    if AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-       let wins = windowsRef as? [AXUIElement], !wins.isEmpty {
-        windows = wins
-    } else {
-        // Fallback: focused window
-        var focusedRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedRef) == .success,
-           let win = focusedRef {
-            windows = [win as! AXUIElement]
-        }
-    }
-    guard !windows.isEmpty else {
-        throw NSError(domain: "vn.deskbuddy", code: 2,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
-    }
-
-    // Find main window (most children)
-    let win = windows.max(by: { axChildCount($0) < axChildCount($1) }) ?? windows[0]
-
-    guard let webArea = axNavEl(win, [0,1,0,0,0,0]) else {
-        throw NSError(domain: "vn.deskbuddy", code: 3,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
-    }
-
-    guard let msgContainer = axNavEl(webArea, [0,0,0,6,0,0,0,0,0,0,0,2]) else {
-        throw NSError(domain: "vn.deskbuddy", code: 4,
-                      userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first"])
-    }
-
-    let children = axChildrenEl(msgContainer)
-    guard !children.isEmpty else {
-        throw NSError(domain: "vn.deskbuddy", code: 5,
-                      userInfo: [NSLocalizedDescriptionKey: "No messages visible"])
-    }
-
-    var messages: [[String: String]] = []
-    var currentDateHeader = ""
-    var inTargetSection = true
-
-    for group in children {
-        let role    = axStrEl(group, kAXRoleAttribute as String) ?? ""
-        let desc    = axStrEl(group, kAXDescriptionAttribute as String) ?? ""
-        let subrole = axStrEl(group, kAXSubroleAttribute as String) ?? ""
-
-        if role == "AXHeading" && subrole != "AXApplicationGroup" {
-            currentDateHeader = desc
-            if let d = date, !d.isEmpty {
-                inTargetSection = d.lowercased() == "today"
-                    ? currentDateHeader.lowercased() == "today"
-                    : currentDateHeader.lowercased().contains(d.lowercased())
-            }
-            continue
-        }
-        guard inTargetSection, subrole == "AXApplicationGroup", !desc.isEmpty else { continue }
-
-        // Find sender name via AXStaticText child
-        var sender = ""
-        func findSender(_ el: AXUIElement) {
-            for child in axChildrenEl(el) {
-                let r = axStrEl(child, kAXRoleAttribute as String) ?? ""
-                let v = axStrEl(child, kAXValueAttribute as String) ?? ""
-                if r == "AXStaticText", !v.isEmpty { sender = v; return }
-                findSender(child)
-                if !sender.isEmpty { return }
-            }
-        }
-        findSender(group)
-
-        // Find timestamp
-        var timestamp = ""
-        func findTime(_ el: AXUIElement) {
-            for child in axChildrenEl(el) {
-                if axStrEl(child, kAXSubroleAttribute as String) == "AXTimeGroup" {
-                    timestamp = axStrEl(child, kAXDescriptionAttribute as String) ?? ""
-                    return
-                }
-                findTime(child)
-                if !timestamp.isEmpty { return }
-            }
-        }
-        findTime(group)
-
-        // Parse message text from desc: strip sender + timestamp patterns
-        var text = desc
-        if !sender.isEmpty, text.hasPrefix(sender) {
-            text = String(text.dropFirst(sender.count)).trimmingCharacters(in: .whitespaces)
-        }
-        // Strip "Guest" badge
-        if text.hasPrefix("Guest ") { text = String(text.dropFirst(6)) }
-        // Strip timestamp at end: "Today at HH:mm." or "DD Month YYYY HH:mm."
-        for pattern in [" Today at \\d{1,2}:\\d{2}\\. ?.*$", " \\d{1,2} \\w+ \\d{4} \\d{2}:\\d{2}\\. ?.*$"] {
-            if let range = text.range(of: pattern, options: .regularExpression) {
-                text = String(text[..<range.lowerBound])
-            }
-        }
-        // Strip reactions: "N Word reactions."
-        text = text.replacingOccurrences(of: "\\d+ \\w+ reactions?\\.", with: "",
-                                         options: .regularExpression)
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !sender.isEmpty, !text.isEmpty else { continue }
-
-        messages.append([
-            "sender": sender,
-            "text": text,
-            "timestamp": timestamp,
-            "date": currentDateHeader,
-        ])
-    }
-
-    // Chat title from heading
-    var chatTitle = ""
-    if let h = axNavEl(webArea, [0,0,0,6,0,0,0,1,0,0,0]) {
-        for child in axChildrenEl(h) {
-            if axStrEl(child, kAXRoleAttribute as String) == "AXHeading" {
-                chatTitle = axStrEl(child, kAXDescriptionAttribute as String) ?? ""
-                break
-            }
-        }
-    }
-
-    return ["chat": chatTitle, "message_count": messages.count, "messages": messages]
-}
-
-// MARK: - AX helpers (DeskBuddy app)
+// MARK: - AX helpers
 
 func axNavEl(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
     var cur = el
@@ -184,18 +35,18 @@ func axChildCount(_ el: AXUIElement) -> Int {
     return ch.count
 }
 
-private func findWebArea(_ el: AXUIElement, maxDepth: Int) -> AXUIElement? {
-    guard maxDepth > 0 else { return nil }
-    if axStrEl(el, kAXRoleAttribute as String) == "AXWebArea" { return el }
-    for child in axChildrenEl(el) {
-        if let found = findWebArea(child, maxDepth: maxDepth - 1) { return found }
-    }
-    return nil
+// Fetch role+subrole+children+identifier in one IPC call
+private func axMultiAttr(_ el: AXUIElement) -> (role: String, subrole: String, children: [AXUIElement], identifier: String) {
+    let role       = axStrEl(el, kAXRoleAttribute as String) ?? ""
+    let subrole    = axStrEl(el, kAXSubroleAttribute as String) ?? ""
+    let children   = axChildrenEl(el)
+    let identifier = axStrEl(el, "AXIdentifier") ?? ""
+    return (role, subrole, children, identifier)
 }
 
-// MARK: - Shared Teams app element
+// MARK: - Teams app element
 
-private func teamsAppEl() throws -> AXUIElement {
+func teamsAppElement() throws -> AXUIElement {
     let apps = NSWorkspace.shared.runningApplications
     guard let app = apps.first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
                  ?? apps.first(where: { $0.localizedName?.lowercased().contains("teams") == true })
@@ -206,88 +57,256 @@ private func teamsAppEl() throws -> AXUIElement {
     let el = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
     AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-    AXUIElementSetMessagingTimeout(el, 2.0)
+    AXUIElementSetMessagingTimeout(el, 1.0)
+    Thread.sleep(forTimeInterval: 1.0)  // allow Teams to populate AX tree
     return el
 }
 
-private func teamsMainWindow() throws -> AXUIElement {
-    let app = try teamsAppEl()
-    Thread.sleep(forTimeInterval: 0.3)
+// MARK: - Window selection
+
+func teamsMainWindowEl() throws -> AXUIElement {
+    let app = try teamsAppElement()
+
+    // Prefer kAXMainWindowAttribute
+    var mainRef: CFTypeRef?
+    if AXUIElementCopyAttributeValue(app, kAXMainWindowAttribute as CFString, &mainRef) == .success,
+       let win = mainRef,
+       CFGetTypeID(win) == AXUIElementGetTypeID(),
+       axStrEl(win as! AXUIElement, kAXRoleAttribute as String) == "AXWindow" {
+        return win as! AXUIElement
+    }
+
+    // Fall back to windows list — skip toasts/dialogs/small windows
     var ref: CFTypeRef?
     guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref) == .success,
           let wins = ref as? [AXUIElement], !wins.isEmpty else {
         throw NSError(domain: "vn.deskbuddy", code: 2,
                       userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
     }
-    // Window[0] = AXGroup (main), Window[1,2,3] = buttons — pick the AXGroup
-    return wins.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXWindow" }) ?? wins[0]
+
+    let skipSubroles: Set<String> = ["AXSystemDialog", "AXFloatingWindow", "AXSystemFloatingWindow"]
+    let candidates = wins.filter { win in
+        let sub = axStrEl(win, kAXSubroleAttribute as String) ?? ""
+        if skipSubroles.contains(sub) { return false }
+        var frameRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(win, "AXFrame" as CFString, &frameRef) == .success,
+           let fr = frameRef {
+            var rect = CGRect.zero
+            AXValueGetValue(fr as! AXValue, .cgRect, &rect)
+            if rect.width < 200 { return false }
+        }
+        return true
+    }
+    guard let win = candidates.first else {
+        throw NSError(domain: "vn.deskbuddy", code: 2,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams main window not found"])
+    }
+    return win
 }
 
-private func teamsWebAreaEl() throws -> AXUIElement {
-    let win = try teamsMainWindow()
-    // Fixed path from ax-dump: Window → [0] AXGroup → [0] AXGroup → [0] AXGroup → [0] AXGroup → [0] AXScrollArea → [0] AXWebArea
-    // Try several known paths
-    let paths: [[Int]] = [
-        [0,0,0,0,0,0],  // most likely based on ax-dump
-        [0,0,0,0,0],
-        [0,0,0,0],
-        [0,0,0],
-        [0,0],
-    ]
-    for path in paths {
-        if let node = axNavEl(win, path),
-           axStrEl(node, kAXRoleAttribute as String) == "AXWebArea" {
-            return node
+// MARK: - WebArea cache
+
+private struct CachedWebArea {
+    let element: AXUIElement
+    let windowPID: pid_t
+}
+nonisolated(unsafe) private var webAreaCache: CachedWebArea?
+
+func teamsWebAreaEl() throws -> AXUIElement {
+    // Revalidate cache
+    if let cached = webAreaCache {
+        if axStrEl(cached.element, kAXRoleAttribute as String) == "AXWebArea" {
+            return cached.element
         }
+        webAreaCache = nil
     }
-    // Last resort: check direct children roles to find ScrollArea → WebArea
-    var cur = win
-    for _ in 0..<8 {
-        let children = axChildrenEl(cur)
-        // Find ScrollArea or WebArea
-        if let wa = children.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXWebArea" }) {
+
+    let win = try teamsMainWindowEl()
+
+    // Try known fixed paths (from BFS probe data)
+    for path in [[0,0,1,0,0,0], [0,1,0,0,0,0], [0,0,0,0,0,0]] {
+        if let wa = axNavEl(win, path),
+           axStrEl(wa, kAXRoleAttribute as String) == "AXWebArea" {
+            webAreaCache = CachedWebArea(element: wa, windowPID: 0)
             return wa
         }
-        if let sa = children.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXScrollArea" }) {
-            let saChildren = axChildrenEl(sa)
-            if let wa = saChildren.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXWebArea" }) {
-                return wa
-            }
-        }
-        // Go deeper via first AXGroup child
-        guard let next = children.first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXGroup" }) else { break }
-        cur = next
     }
+
+    // BFS fallback (depth ≤ 8, ≤ 50 nodes)
+    let deadline = Date().addingTimeInterval(2.0)
+    var nodeCount = 0
+    struct BFSItem { let el: AXUIElement; let depth: Int }
+    var queue: [BFSItem] = [BFSItem(el: win, depth: 0)]
+    var idx = 0
+    while idx < queue.count, Date() < deadline, nodeCount < 50 {
+        let item = queue[idx]; idx += 1; nodeCount += 1
+        let role = axStrEl(item.el, kAXRoleAttribute as String) ?? ""
+        if role == "AXWebArea" {
+            webAreaCache = CachedWebArea(element: item.el, windowPID: 0)
+            return item.el
+        }
+        guard item.depth < 8, role != "AXMenuBar", role != "AXToolbar" else { continue }
+        for child in axChildrenEl(item.el) {
+            queue.append(BFSItem(el: child, depth: item.depth + 1))
+        }
+    }
+
     throw NSError(domain: "vn.deskbuddy", code: 3,
                   userInfo: [NSLocalizedDescriptionKey: "Teams WebArea not found"])
+}
+
+// MARK: - read chat
+
+func teamsReadChatAX(date: String?) throws -> [String: Any] {
+    let webArea = try teamsWebAreaEl()
+
+    guard let msgContainer = axNavEl(webArea, [0,0,0,6,0,0,0,0,0,0,0,2]) else {
+        throw NSError(domain: "vn.deskbuddy", code: 4,
+                      userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first"])
+    }
+
+    let children = axChildrenEl(msgContainer)
+    guard !children.isEmpty else {
+        throw NSError(domain: "vn.deskbuddy", code: 5,
+                      userInfo: [NSLocalizedDescriptionKey: "No messages visible"])
+    }
+
+    var messages: [[String: String]] = []
+    var currentDateHeader = ""
+    var inTargetSection = true
+
+    for group in children {
+        let role    = axStrEl(group, kAXRoleAttribute as String) ?? ""
+        let desc    = axStrEl(group, kAXDescriptionAttribute as String) ?? ""
+        let subrole = axStrEl(group, kAXSubroleAttribute as String) ?? ""
+
+        if role == "AXHeading" && subrole != "AXApplicationGroup" {
+            currentDateHeader = desc
+            if let d = date, !d.isEmpty {
+                inTargetSection = d.lowercased() == "today"
+                    ? currentDateHeader.lowercased() == "today"
+                    : currentDateHeader.lowercased().contains(d.lowercased())
+            }
+            continue
+        }
+        guard inTargetSection, subrole == "AXApplicationGroup", !desc.isEmpty else { continue }
+
+        var sender = ""
+        func findSender(_ el: AXUIElement) {
+            for child in axChildrenEl(el) {
+                let r = axStrEl(child, kAXRoleAttribute as String) ?? ""
+                let v = axStrEl(child, kAXValueAttribute as String) ?? ""
+                if r == "AXStaticText", !v.isEmpty { sender = v; return }
+                findSender(child)
+                if !sender.isEmpty { return }
+            }
+        }
+        findSender(group)
+
+        var timestamp = ""
+        func findTime(_ el: AXUIElement) {
+            for child in axChildrenEl(el) {
+                if axStrEl(child, kAXSubroleAttribute as String) == "AXTimeGroup" {
+                    timestamp = axStrEl(child, kAXDescriptionAttribute as String) ?? ""
+                    return
+                }
+                findTime(child)
+                if !timestamp.isEmpty { return }
+            }
+        }
+        findTime(group)
+
+        var text = desc
+        if !sender.isEmpty, text.hasPrefix(sender) {
+            text = String(text.dropFirst(sender.count)).trimmingCharacters(in: .whitespaces)
+        }
+        if text.hasPrefix("Guest ") { text = String(text.dropFirst(6)) }
+        for pattern in [" Today at \\d{1,2}:\\d{2}\\. ?.*$", " \\d{1,2} \\w+ \\d{4} \\d{2}:\\d{2}\\. ?.*$"] {
+            if let range = text.range(of: pattern, options: .regularExpression) {
+                text = String(text[..<range.lowerBound])
+            }
+        }
+        text = text.replacingOccurrences(of: "\\d+ \\w+ reactions?\\.", with: "", options: .regularExpression)
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !sender.isEmpty, !text.isEmpty else { continue }
+        messages.append(["sender": sender, "text": text, "timestamp": timestamp, "date": currentDateHeader])
+    }
+
+    var chatTitle = ""
+    if let h = axNavEl(webArea, [0,0,0,6,0,0,0,1,0,0,0]) {
+        for child in axChildrenEl(h) {
+            if axStrEl(child, kAXRoleAttribute as String) == "AXHeading" {
+                chatTitle = axStrEl(child, kAXDescriptionAttribute as String) ?? ""
+                break
+            }
+        }
+    }
+
+    return ["chat": chatTitle, "message_count": messages.count, "messages": messages]
 }
 
 // MARK: - list chats
 
 func teamsListChatsAX(filter: String?, limit: Int?) throws -> [[String: Any]] {
+    webAreaCache = nil  // always fresh for listChats
     let webArea = try teamsWebAreaEl()
 
-    // Find AXOutline containing chat rows via BFS
-    func findOutline(_ el: AXUIElement, depth: Int) -> AXUIElement? {
-        guard depth > 0 else { return nil }
-        if axStrEl(el, kAXRoleAttribute as String) == "AXOutline" {
-            // Verify it has AXOutlineRow children
-            let rows = axChildrenEl(el).filter { axStrEl($0, kAXSubroleAttribute as String) == "AXOutlineRow" }
-            if !rows.isEmpty { return el }
+    // Fixed path: WebArea → [0,0,0,0,3,0,0,3] = AXOutline
+    var outline: AXUIElement?
+    var debugInfo = ""
+    for path in [[0,0,0,0,3,0,0,3], [0,0,0,0,3,0,0,3,1], [0,0,0,0,3,0,0,3,2], [0,0,0,3,0,0,3]] {
+        if let node = axNavEl(webArea, path) {
+            let nodeRole = axStrEl(node, kAXRoleAttribute as String) ?? "?"
+            debugInfo = "path=\(path) role=\(nodeRole)"
+            if nodeRole == "AXOutline" {
+                outline = node; break
+            }
+            if let o = axChildrenEl(node).first(where: { axStrEl($0, kAXRoleAttribute as String) == "AXOutline" }) {
+                outline = o; break
+            }
         }
-        for child in axChildrenEl(el) {
-            if let found = findOutline(child, depth: depth - 1) { return found }
-        }
-        return nil
-    }
-    guard let outline = findOutline(webArea, depth: 15) else {
-        throw NSError(domain: "vn.deskbuddy", code: 4,
-                      userInfo: [NSLocalizedDescriptionKey: "Teams chat outline not found"])
     }
 
-    let rows = axChildrenEl(outline).filter {
-        axStrEl($0, kAXSubroleAttribute as String) == "AXOutlineRow"
+    // BFS fallback: depth ≤ 15, ≤ 2000 nodes, ≤ 5s
+    if outline == nil {
+        let deadline = Date().addingTimeInterval(5.0)
+        var nodeCount = 0
+        struct BFSItem { let el: AXUIElement; let depth: Int }
+        var bfsQueue: [BFSItem] = [BFSItem(el: webArea, depth: 0)]
+        var bfsIdx = 0
+
+        while bfsIdx < bfsQueue.count, outline == nil {
+            guard Date() < deadline, nodeCount < 2000 else { break }
+            let item = bfsQueue[bfsIdx]; bfsIdx += 1; nodeCount += 1
+            let role = axStrEl(item.el, kAXRoleAttribute as String) ?? ""
+            if role == "AXOutline" {
+                let rows = axChildrenEl(item.el).filter { axStrEl($0, kAXSubroleAttribute as String) == "AXOutlineRow" }
+                if !rows.isEmpty { outline = item.el; break }
+            }
+            guard item.depth < 15 else { continue }
+            for child in axChildrenEl(item.el) {
+                bfsQueue.append(BFSItem(el: child, depth: item.depth + 1))
+            }
+        }
     }
+
+    guard let outline else {
+        throw NSError(domain: "vn.deskbuddy", code: 4,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams chat outline not found [\(debugInfo)] — open Teams chat tab"])
+    }
+
+    // Collect AXRow descendants (rows can be nested inside AXOutline)
+    var rows: [AXUIElement] = []
+    func collectRows(_ el: AXUIElement, depth: Int) {
+        guard depth >= 0 else { return }
+        let role = axStrEl(el, kAXRoleAttribute as String) ?? ""
+        if role == "AXRow" {
+            rows.append(el)
+        }
+        for child in axChildrenEl(el) { collectRows(child, depth: depth - 1) }
+    }
+    collectRows(outline, depth: 5)
 
     let knownFlags = ["Muted", "Has pinned messages", "Unread message", "Everyone at mention",
                       "In a meeting", "Meeting in progress"]
@@ -297,8 +316,10 @@ func teamsListChatsAX(filter: String?, limit: Int?) throws -> [[String: Any]] {
 
     var results: [[String: Any]] = []
     for row in rows {
-        guard let desc = axStrEl(row, kAXDescriptionAttribute as String), !desc.isEmpty,
-              desc != "See more" else { continue }
+        // Teams uses title attribute (description is empty)
+        let desc = axStrEl(row, kAXTitleAttribute as String)
+            ?? axStrEl(row, kAXDescriptionAttribute as String) ?? ""
+        guard !desc.isEmpty, desc != "See more" else { continue }
         var chatType = "unknown"
         var rest = desc
         for t in typePrefix {
@@ -364,7 +385,7 @@ func teamsListCalendarAX(date: String?) throws -> [[String: Any]] {
         let timeIdx = parts.firstIndex(where: { $0.contains(" to ") }) ?? 1
         let title = parts[..<timeIdx].joined(separator: ", ")
         let afterTime = Array(parts[(timeIdx+1)...])
-        var dateStr = afterTime.count > 2 ? "\(afterTime[1]) \(afterTime[2])" : ""
+        let dateStr = afterTime.count > 2 ? "\(afterTime[1]) \(afterTime[2])" : ""
         if let fd = date, !dateStr.isEmpty, !dateStr.contains(fd.suffix(4)) { continue }
         var organizer = ""; var status = ""; var flags: [String] = []
         for part in afterTime.dropFirst(3) {
@@ -379,4 +400,161 @@ func teamsListCalendarAX(date: String?) throws -> [[String: Any]] {
         results.append(obj)
     }
     return results
+}
+
+// MARK: - debug probe
+
+func teamsDebugProbe() -> String {
+    var out = ""
+
+    guard let app = NSWorkspace.shared.runningApplications
+        .first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
+        ?? NSWorkspace.shared.runningApplications
+            .first(where: { $0.localizedName?.lowercased().contains("teams") == true })
+    else {
+        return "Teams not running\n"
+    }
+
+    let el = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
+    AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+    AXUIElementSetMessagingTimeout(el, 1.0)
+
+    let trusted = AXIsProcessTrustedWithOptions(nil)
+    out += "ax_trusted: \(trusted)  pid: \(app.processIdentifier)\n\n"
+
+    // Window list
+    var winRef: CFTypeRef?
+    AXUIElementCopyAttributeValue(el, kAXWindowsAttribute as CFString, &winRef)
+    let wins = winRef as? [AXUIElement] ?? []
+
+    var mainWinRef: CFTypeRef?
+    AXUIElementCopyAttributeValue(el, kAXMainWindowAttribute as CFString, &mainWinRef)
+    var focusedRef: CFTypeRef?
+    AXUIElementCopyAttributeValue(el, kAXFocusedWindowAttribute as CFString, &focusedRef)
+
+    out += "Windows (\(wins.count)):\n"
+    var mainWinIdx = -1
+    for (i, win) in wins.enumerated() {
+        let title = axStrEl(win, kAXTitleAttribute as String) ?? axStrEl(win, kAXDescriptionAttribute as String) ?? ""
+        let role = axStrEl(win, kAXRoleAttribute as String) ?? "?"
+        let sub = axStrEl(win, kAXSubroleAttribute as String) ?? ""
+        var frameStr = ""
+        var frameRef2: CFTypeRef?
+        if AXUIElementCopyAttributeValue(win, "AXFrame" as CFString, &frameRef2) == .success,
+           let fr = frameRef2 {
+            var rect = CGRect.zero
+            AXValueGetValue(fr as! AXValue, .cgRect, &rect)
+            frameStr = " frame=(\(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.size.width))x\(Int(rect.size.height)))"
+        }
+        let children = axChildrenEl(win)
+        var tags = ""
+        if let m = mainWinRef, CFEqual(m, win) { tags += " [MAIN]"; mainWinIdx = i }
+        if let f = focusedRef, CFEqual(f, win) { tags += " [FOCUSED]" }
+        out += "  [\(i)] \(role)/\(sub) \"\(title)\"\(frameStr) children=\(children.count)\(tags)\n"
+    }
+
+    // BFS probe on main window
+    let probeWin = mainWinIdx >= 0 ? wins[mainWinIdx] : wins.first
+    guard let probeWin else {
+        out += "\nNo window to probe\n"
+        return out
+    }
+
+    out += "\nBFS probe on window[\(mainWinIdx >= 0 ? mainWinIdx : 0)] (depth≤12, ≤400 nodes, ≤3s):\n"
+    let deadline = Date().addingTimeInterval(3.0)
+    var nodeCount = 0
+    var slowCalls: [String] = []
+
+    struct BFSNode { let el: AXUIElement; let path: String; let depth: Int }
+    var bfsQ: [BFSNode] = [BFSNode(el: probeWin, path: "", depth: 0)]
+    var bfsI = 0
+
+    while bfsI < bfsQ.count, nodeCount < 400, Date() < deadline {
+        let node = bfsQ[bfsI]; bfsI += 1
+        nodeCount += 1
+
+        let t0 = Date()
+        // Lấy role/subrole riêng (nhanh), children riêng
+        let role    = axStrEl(node.el, kAXRoleAttribute as String) ?? "?"
+        let subrole = axStrEl(node.el, kAXSubroleAttribute as String) ?? ""
+        let identifier = axStrEl(node.el, "AXIdentifier") ?? ""
+        let domId   = axStrEl(node.el, "AXDOMIdentifier") ?? ""
+        let children = axChildrenEl(node.el)
+        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+
+        let isWebArea = role == "AXWebArea"
+        let marker = isWebArea ? " *** AXWebArea ***" : ""
+        let pathStr = node.path.isEmpty ? "root" : node.path
+        let idStr = identifier.isEmpty ? "" : " id=\(identifier)"
+        let domStr = domId.isEmpty ? "" : " domId=\(domId)"
+        let subStr = subrole.isEmpty ? "" : "/\(subrole)"
+        out += "  \(pathStr): \(role)\(subStr)\(idStr)\(domStr) children=\(children.count) \(ms)ms\(marker)\n"
+
+        if ms > 200 { slowCalls.append("\(pathStr): \(ms)ms") }
+
+        guard node.depth < 12 else { continue }
+        let skipRoles: Set<String> = ["AXMenuBar", "AXToolbar"]
+        if skipRoles.contains(role) { continue }
+        for (ci, child) in children.enumerated() {
+            let childPath = node.path.isEmpty ? "\(ci)" : "\(node.path),\(ci)"
+            bfsQ.append(BFSNode(el: child, path: childPath, depth: node.depth + 1))
+        }
+    }
+
+    let elapsed = String(format: "%.2f", Date().timeIntervalSince(deadline) + 3.0)
+    out += "\nProbed \(nodeCount) nodes in \(elapsed)s\n"
+    if !slowCalls.isEmpty {
+        out += "Slow calls (>200ms): \(slowCalls.joined(separator: ", "))\n"
+    }
+
+    return out
+}
+
+// MARK: - ax find (run inside app to use AX permission)
+
+func teamsAxFind(query: String) -> String {
+    guard let app = NSWorkspace.shared.runningApplications
+        .first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
+        ?? NSWorkspace.shared.runningApplications
+            .first(where: { $0.localizedName?.lowercased().contains("teams") == true })
+    else { return "Teams not running\n" }
+
+    let el = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
+    AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+    AXUIElementSetMessagingTimeout(el, 1.0)
+    Thread.sleep(forTimeInterval: 1.0)
+
+    var winRef: CFTypeRef?
+    AXUIElementCopyAttributeValue(el, kAXWindowsAttribute as CFString, &winRef)
+    let wins = winRef as? [AXUIElement] ?? []
+    guard let win = wins.first else { return "No window\n" }
+
+    var out = ""
+    let lowerQ = query.lowercased()
+    let deadline = Date().addingTimeInterval(5.0)
+    var count = 0
+
+    struct Node { let el: AXUIElement; let path: String; let depth: Int }
+    var queue: [Node] = [Node(el: win, path: "win", depth: 0)]
+    var i = 0
+
+    while i < queue.count, Date() < deadline, count < 3000 {
+        let node = queue[i]; i += 1; count += 1
+        let role = axStrEl(node.el, kAXRoleAttribute as String) ?? "?"
+        let title = axStrEl(node.el, kAXTitleAttribute as String) ?? ""
+        let desc = axStrEl(node.el, kAXDescriptionAttribute as String) ?? ""
+        let val = axStrEl(node.el, kAXValueAttribute as String) ?? ""
+        let haystack = "\(role) \(title) \(desc) \(val)".lowercased()
+        if haystack.contains(lowerQ) {
+            out += "PATH: \(node.path)\n  role=\(role) title='\(title.prefix(80))' desc='\(desc.prefix(80))'\n\n"
+        }
+        guard node.depth < 20 else { continue }
+        for (ci, child) in axChildrenEl(node.el).enumerated() {
+            queue.append(Node(el: child, path: "\(node.path),\(ci)", depth: node.depth + 1))
+        }
+    }
+    out += "Searched \(count) nodes\n"
+    return out.isEmpty ? "Not found\n" : out
 }
