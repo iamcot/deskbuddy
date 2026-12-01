@@ -243,7 +243,10 @@ final class BrainSession: @unchecked Sendable {
         // Content: chuỗi thuần nếu không ảnh; nếu có ảnh → mảng block (image base64 + text).
         // Bộ não resume phiên nhiều ngày và không biết giờ/múi giờ máy → hay đặt deadline sai.
         // Mỗi tin kèm một dòng giờ địa phương; TranscriptLoader bỏ dòng này khi hiện lại.
-        let stamped = Self.nowStamp() + "\n" + trimmed
+        // Gợi ý tool theo ý định (app quyết định, không phụ thuộc model nhớ quy tắc): Sonnet hay
+        // trả lời Teams từ trí nhớ hoặc hỏi "đang mở chat nào" thay vì gọi tool.
+        let hint = Self.toolHint(for: trimmed)
+        let stamped = Self.nowStamp(hint: hint) + "\n" + trimmed
         let content: Any
         if imagePaths.isEmpty {
             content = stamped
@@ -466,13 +469,34 @@ final class BrainSession: @unchecked Sendable {
         try? FileManager.default.removeItem(at: staleClaudeMd)  // dọn bản cũ nếu còn
     }
 
-    /// "[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]"
-    static func nowStamp(_ date: Date = Date(), tz: TimeZone = .current) -> String {
+    /// "[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]" (+ " | app-hint: …" nếu có).
+    static func nowStamp(_ date: Date = Date(), tz: TimeZone = .current, hint: String? = nil) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = tz
         f.dateFormat = "yyyy-MM-dd'T'HH:mm:ssxxx EEE"
-        return "[now \(f.string(from: date)) \(tz.identifier)]"
+        let h = hint.map { " | app-hint: \($0)" } ?? ""
+        return "[now \(f.string(from: date)) \(tz.identifier)\(h)]"
+    }
+
+    /// Nhận ý định hỏi về Teams → câu lệnh gọi tool cụ thể. nil = không gợi ý.
+    static func toolHint(for text: String) -> String? {
+        let t = text.lowercased()
+        func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
+        let chatWords = ["chat", "tin nhắn", "nhắn", "message", "teams", "team"]
+        let calWords = ["lịch", "meeting", "cuộc họp", "họp", "calendar", "schedule"]
+        let since: String? = has(["tuần", "week"]) ? "week" : has(["hôm qua", "yesterday"]) ? "yesterday"
+            : has(["hôm nay", "today", "trong ngày", "cần quan tâm", "mới", "chưa đọc", "unread"]) ? "today" : nil
+        if has(calWords), !has(["transcript", "tóm tắt cuộc họp", "biên bản"]) {
+            return "call mcp__deskbuddy__list_teams_calendar now (fallback get_saved_calendar on wrong_tab); do not answer from earlier turns or inbox"
+        }
+        if has(chatWords), let s = since {
+            return "call mcp__deskbuddy__read_teams_today(since: \"\(s)\") now and summarise; do not ask which chat is open, do not answer from earlier turns"
+        }
+        if has(chatWords), has(["đọc", "read", "xem", "check"]) {
+            return "call mcp__deskbuddy__read_teams_chat now (pass chat: <name> if the user named a chat); do not ask first"
+        }
+        return nil
     }
 
     /// Bỏ dòng `[now …]` ở đầu tin (khi nạp lại lịch sử chat).

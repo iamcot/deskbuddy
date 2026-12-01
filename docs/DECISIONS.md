@@ -39,6 +39,7 @@
 ### Quyền của bộ não (claude -p)
 
 - Bộ não chạy headless nên không có nút Allow của terminal. **Không** bảo Claude tự sửa `settings.json` để cấp quyền (settings chỉ nạp lúc khởi động, sinh vòng lặp "restart session").
+- App tự nhận ý định (từ khoá chat/lịch + hôm nay/tuần…) và gắn `app-hint: call …` vào dòng `[now …]` (`BrainSession.toolHint`), vì chỉ dặn trong system prompt thì Sonnet vẫn hỏi "đang mở chat nào". Có `/today` cho tóm tắt chat hôm nay.
 - Bộ não chạy với `ENABLE_TOOL_SEARCH=false`: khi bật, tool deskbuddy mới bị "deferred" và bộ não (Sonnet) không ToolSearch mà trả lời từ trí nhớ cuộc chat cũ (gặp 2026-12-01 với `read_teams_today`). Prompt cũng cấm trả lời về Teams từ lượt chat trước.
 - Cho phép sẵn cả server `mcp__deskbuddy` (tool của chính app) + vài tool cơ bản; danh sách nằm ở một chỗ (`BrainPermissions`).
 - Tool khác đi qua `--permission-prompt-tool mcp__deskbuddy__permission_prompt` → socket `permission.ask` → thẻ Cho phép / Luôn cho phép / Từ chối trong chat. "Luôn cho phép" lưu ở `~/.deskbuddy/permissions.json`, có hiệu lực ngay. Bash chỉ khớp theo từ đầu tiên và không bao giờ tự khớp lệnh ghép (`;`, `&&`, `|`, `$(`…).

@@ -558,6 +558,8 @@ struct ChatView: View {
             onStartRecording?()
         case "stop":
             onStopRecording?()
+        case "today":
+            onSend("Hôm nay có chat Teams nào tôi cần quan tâm? Đọc hết các chat có tin hôm nay rồi tóm tắt.", [])
         case "catchup":
             if let bar = model.meetingBar, case .recording(_, let mid, _) = bar {
                 onSend("[catchup] Tóm tắt nhanh 10 phút gần nhất cuộc họp #\(mid).", [])

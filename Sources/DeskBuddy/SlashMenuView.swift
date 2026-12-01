@@ -14,6 +14,7 @@ let allSlashCommands: [SlashCommand] = [
     SlashCommand(id: "summary",  label: "/summary",         description: "Tóm tắt cuộc họp vừa xong",          usesAI: true),
     SlashCommand(id: "meetings", label: "/meetings",        description: "Danh sách cuộc họp gần đây",          usesAI: false),
     SlashCommand(id: "actions",  label: "/actions",         description: "Action items chưa xong từ meetings",  usesAI: false),
+    SlashCommand(id: "today",    label: "/today",           description: "Tóm tắt chat Teams hôm nay cần quan tâm", usesAI: true),
     SlashCommand(id: "diag",     label: "/diag",            description: "Kiểm tra hệ thống, tạo gói chẩn đoán", usesAI: false),
     SlashCommand(id: "restart",  label: "/restart",         description: "Khởi động lại bộ não (giữ lịch sử chat)", usesAI: false),
 ]
