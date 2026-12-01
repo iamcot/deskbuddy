@@ -312,7 +312,7 @@ func teamsListChatsAX(filter: String?, limit: Int?) throws -> [[String: Any]] {
                       "In a meeting", "Meeting in progress"]
     let presenceWords = ["Away", "Available", "Offline", "In a meeting", "Busy", "Do not disturb"]
     let typePrefix = ["Meeting chat", "Group chat", "Chat"]
-    let timeRegex = try? NSRegularExpression(pattern: " (\\d{1,2}[:/]\\d{2})$")
+    let timeRegex = try? NSRegularExpression(pattern: " (\\d{1,2}[:/]\\d{2}|\\d{1,2}/\\d{2})$")
 
     var results: [[String: Any]] = []
     for row in rows {
@@ -330,9 +330,10 @@ func teamsListChatsAX(filter: String?, limit: Int?) throws -> [[String: Any]] {
 
         var time = ""
         if let m = timeRegex?.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)),
+           let matchRange = Range(m.range, in: rest),
            let r = Range(m.range(at: 1), in: rest) {
             time = String(rest[r])
-            rest = String(rest[..<rest.index(rest.startIndex, offsetBy: m.range.location)])
+            rest = String(rest[..<matchRange.lowerBound])
         }
         var flags: [String] = []
         var presence: String? = nil
