@@ -126,11 +126,23 @@ final class MascotPanel: NSPanel {
 
     override func mouseUp(with event: NSEvent) {
         if didDrag {
-            savePosition()   // vừa bứng mèo đi → nhớ chỗ mới
+            savePosition()
         } else {
-            onTap()          // click thật (không kéo) → mở/đóng chat
+            onTap()
         }
         didDrag = false
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        let menu = NSMenu()
+        let hide = NSMenuItem(title: "Ẩn Cotlet", action: #selector(hidePet), keyEquivalent: "")
+        hide.target = self
+        menu.addItem(hide)
+        NSMenu.popUpContextMenu(menu, with: event, for: contentView!)
+    }
+
+    @objc private func hidePet() {
+        orderOut(nil)
     }
 
     // MARK: - Nhớ vị trí
