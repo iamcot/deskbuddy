@@ -62,8 +62,8 @@ enum TeamsReader {
     // MARK: trả lại focus
     //
     // AXPress/AXShowMenu trên Teams (Chromium) làm Teams tự nhảy lên trước và lấy bàn phím.
-    // Ghi nhớ app người dùng đang dùng lúc bắt đầu, sau mỗi thao tác kéo nó lên lại, để
-    // phím người dùng gõ không lọt vào ô soạn tin của Teams.
+    // Người dùng chọn (2026-12-01): để Teams ở trên suốt lúc đọc (kéo lên/hạ xuống mỗi chat
+    // khó chịu hơn), chỉ trả lại app đang dùng một lần khi đọc xong.
     // Chỉ dùng trên hàng đợi AX tuần tự của socket server.
     nonisolated(unsafe) private static var userApp: NSRunningApplication?
 
@@ -149,8 +149,8 @@ enum TeamsReader {
     /// đa ~30 s (giữ AX queue không quá lâu); còn chat chưa đọc thì trả `done: false` + `remaining`,
     /// bộ não gọi lại với `skip` = các chat đã đọc. Chỉ mở lại chat người dùng ở lượt cuối.
     static func readChatsSince(_ since: String?, skip: Set<String>, includeMuted: Bool) throws -> [String: Any] {
-        rememberUserApp()
-        defer { giveBackFocus() }
+        // Lượt đầu (skip rỗng) ghi nhớ app đang dùng; chỉ trả lại khi đọc xong hết (out["done"]).
+        if skip.isEmpty { rememberUserApp() }
         let (app, _) = try ax.teamsApp()
         guard let win = ax.mainWindow(app), let wa = ax.webArea(of: win) else {
             throw TeamsError(code: .windowNotFound, hint: "Không thấy cửa sổ Teams. Nhờ người dùng mở cửa sổ Teams (không thu nhỏ).")
@@ -223,6 +223,7 @@ enum TeamsReader {
                 ax.forget("chatMessages")
             }
             out["done"] = true
+            giveBackFocus()
         } else {
             out["done"] = false
             out["remaining"] = remaining
@@ -252,7 +253,6 @@ enum TeamsReader {
     }
 
     private static func press(_ el: AXUIElement) -> Bool {
-        defer { giveBackFocus() }
         if ax.perform(el, kAXPressAction as String) { return true }
         if ax.setSelected(el) { return true }
         for c in ax.children(el) where ax.perform(c, kAXPressAction as String) { return true }
@@ -289,9 +289,7 @@ enum TeamsReader {
         while Date() < end {
             Thread.sleep(forTimeInterval: 0.25)
             if let item = ax.search(from: win, match: mm, limits: mt.search ?? .search, stopAfter: 1).hits.first {
-                let ok = ax.perform(item.element, kAXPressAction as String)
-                giveBackFocus()
-                return ok
+                return ax.perform(item.element, kAXPressAction as String)
             }
         }
         DiagLog.write("teams", "Mark as unread menu item not found")
