@@ -213,18 +213,23 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
                 "children": "\(axChildrenEl(el).count)",
             ]
         }
-        return ["debug": true, "container_children": children.count, "sample": sample] as [String: Any]
+        let headingCount = children.filter {
+            axStrEl($0, kAXRoleAttribute as String) == "AXHeading" &&
+            (axStrEl($0, kAXTitleAttribute as String) ?? "").contains(" by ")
+        }.count
+        return ["debug": true, "container_children": children.count,
+                "heading_with_by": headingCount, "sample": sample] as [String: Any]
     }
 
     var messages: [[String: String]] = []
     var currentDateHeader = ""
-    // If filtering by date, start in false state until we hit matching header
-    var inTargetSection = (date == nil || date!.isEmpty)
+    var inTargetSection = true  // always collect all, filter after
 
     for group in children {
         let role    = axStrEl(group, kAXRoleAttribute as String) ?? ""
-        // Teams uses title, description is empty
-        let desc    = axStrEl(group, kAXTitleAttribute as String)
+        // Teams stores message text in AXTitle, not AXDescription
+        let desc    = axStrEl(group, "AXTitle")
+            ?? axStrEl(group, kAXTitleAttribute as String)
             ?? axStrEl(group, kAXDescriptionAttribute as String) ?? ""
         let subrole = axStrEl(group, kAXSubroleAttribute as String) ?? ""
 
@@ -299,6 +304,22 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         messages.append(["sender": sender, "text": text, "timestamp": timestamp, "date": currentDateHeader])
     }
 
+    // Post-filter by date if requested
+    let filteredMessages: [[String: String]]
+    if let d = date, !d.isEmpty, d != "debug" {
+        let dLower = d.lowercased()
+        filteredMessages = messages.filter { msg in
+            let msgDate = (msg["date"] ?? "").lowercased()
+            if dLower == "today" {
+                // Include messages with "today" date OR empty date (Teams doesn't set header for recent msgs)
+                return msgDate == "today" || msgDate.isEmpty
+            }
+            return msgDate.contains(dLower)
+        }
+    } else {
+        filteredMessages = messages
+    }
+
     var chatTitle = ""
     if let h = axNavEl(webArea, [0,0,0,6,0,0,0,1,0,0,0]) {
         for child in axChildrenEl(h) {
@@ -309,7 +330,7 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         }
     }
 
-    return ["chat": chatTitle, "message_count": messages.count, "messages": messages]
+    return ["chat": chatTitle, "message_count": filteredMessages.count, "messages": filteredMessages]
 }
 
 // MARK: - list chats

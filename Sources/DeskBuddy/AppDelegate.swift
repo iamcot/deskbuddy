@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Unix socket server — AX proxy cho MCP
         AppSocketServer.shared.register("teams.readChat") { params in
-            try teamsReadChatAX(date: params["date"] as? String ?? "today")
+            try teamsReadChatAX(date: params["date"] as? String)
         }
         AppSocketServer.shared.register("teams.listChats") { params in
             try teamsListChatsAX(filter: params["filter"] as? String,
