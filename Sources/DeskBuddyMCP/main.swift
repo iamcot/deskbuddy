@@ -485,6 +485,17 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let actions: [[String: JSONValue]] = { if case .array(let a) = args["actions"] { return a.compactMap { $0.objectValue } }; return [] }()
         return try saveMeetingSummary(meetingId: mid, markdown: markdown, actions: actions)
 
+    case "get_version":
+        let binPath = CommandLine.arguments[0]
+        var buildTime = "unknown"
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: binPath),
+           let mtime = attrs[.modificationDate] as? Date {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd HH:mm:ss Z"
+            buildTime = f.string(from: mtime)
+        }
+        return .string("DeskBuddyMCP | path: \(binPath) | built: \(buildTime) | pid: \(ProcessInfo.processInfo.processIdentifier)")
+
     default:
         throw NSError(domain: "", code: -32601, userInfo: [NSLocalizedDescriptionKey: "Unknown tool \(name)"])
     }
@@ -1517,6 +1528,7 @@ func toolDefinitions() -> [JSONValue] {
             "markdown": ("string", "Summary in markdown format", true),
             "actions": ("array", "[{owner?, task, due_text?, is_mine?}]", false),
         ]),
+        toolDef("get_version", "Get MCP binary version info (build time, path). Use to verify which binary is running.", [:]),
     ]
 }
 

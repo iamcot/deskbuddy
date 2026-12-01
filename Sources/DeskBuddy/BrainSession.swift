@@ -180,7 +180,20 @@ final class BrainSession: @unchecked Sendable {
         buffer.removeAll()
         isRestarting = false
         didRetryFresh = false
+        killStaleMCPProcesses()
         spawn()
+    }
+
+    private func killStaleMCPProcesses() {
+        // Kill any lingering DeskBuddyMCP processes from previous brain sessions
+        // so the new spawn picks up the latest binary.
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        task.arguments = ["-x", "DeskBuddyMCP"]
+        task.standardOutput = Pipe()
+        task.standardError = Pipe()
+        try? task.run()
+        task.waitUntilExit()
     }
 
     /// Reset lịch sử chat (bắt đầu phiên mới lần mở sau).
