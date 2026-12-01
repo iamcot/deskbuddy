@@ -96,7 +96,7 @@
 ## 8. Chẩn đoán
 
 - Mọi phần ghi log qua `DiagLog.write(category, msg)` → `~/.deskbuddy/logs/<category>.log` (MCP ghi `mcp.log` cùng thư mục). Xoay vòng 2 MB, xoá sau 7 ngày. **Không ghi nội dung chat/phụ đề**, chỉ sự kiện, thời gian, mã lỗi.
-- Chat: chữ trong bong bóng chọn được (`.textSelection`), không gắn `.contextMenu` lên chữ (nó thay mất Copy gốc). ⌘C/V/A/X/Z trong panel gửi qua responder chain vì app không có menu Edit.
+- Chat: **không dùng SwiftUI `.textSelection`** trong bong bóng (chữ nhấp nháy khi bấm, Markdown có lúc mất hẳn chữ). Chọn chữ bằng `SelectableText` (NSTextView chỉ đọc): bong bóng người dùng luôn chọn được; tin của bot hiện Markdown, bấm nút "Chọn chữ" khi rê chuột để đổi sang SelectableText. Nút copy cả tin luôn có. Không gắn `.contextMenu` lên chữ (nó thay mất Copy gốc). ⌘C/V/A/X/Z trong panel gửi qua responder chain vì app không có menu Edit.
 - Menu: mục dùng hằng ngày ở trên, "Cài đặt" và "Chẩn đoán" là menu con, "Developer" ẩn mặc định (bật trong Chẩn đoán).
 - "Kiểm tra hệ thống" (menu Chẩn đoán, `/diag`, tool MCP `diagnose`) chạy các bước: claude CLI, socket, DB, thư mục cloud, hook, quyền AX, locator, Teams, đọc thử chat, cửa sổ họp, khung phụ đề. Mỗi bước có cách sửa.
 - "Tạo gói chẩn đoán" → `~/Desktop/deskbuddy-diag-<thời gian>.zip` (phiên bản + git SHA, kết quả kiểm tra, log, cấu hình, cây AX Teams **đã che chữ**). Chỉ kèm chữ khi người dùng tự tick. Đồng nghiệp gặp lỗi thì gửi file này.

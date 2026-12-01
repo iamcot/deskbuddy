@@ -38,6 +38,9 @@ struct ChatMessageView: View {
     }
     @State private var cached: [CachedSeg] = []
     @State private var hovering = false
+    /// Bấm "Chọn chữ" → đổi Markdown sang SelectableText để bôi đen (Markdown không chọn được
+    /// mà không nhấp nháy). Bấm lại hoặc copy xong thì về như cũ.
+    @State private var selecting = false
 
     var body: some View {
         Group {
@@ -71,11 +74,9 @@ struct ChatMessageView: View {
                     }
                 }
                 if !message.text.isEmpty {
-                    // Bôi đen để copy một phần (⌘C / chuột phải > Copy). Không gắn .contextMenu
-                    // vì nó thay mất menu Copy gốc của vùng chọn.
-                    Text(message.text)
-                        .font(.system(size: 13))
-                        .textSelection(.enabled)
+                    // Bôi đen để copy một phần (⌘C / chuột phải > Copy). NSTextView chỉ đọc,
+                    // không dùng .textSelection (nhấp nháy, có lúc mất chữ).
+                    SelectableText(text: message.text)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 12).fill(ChatTheme.userBubble))
                     CopyButton(text: message.text).opacity(hovering ? 1 : 0)
@@ -95,10 +96,14 @@ struct ChatMessageView: View {
                 ForEach(cached) { seg in
                     switch seg.kind {
                     case .text:
-                        Markdown(seg.content)
-                            .markdownTheme(.cotlet)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if selecting {
+                            SelectableText(text: seg.content, markdown: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Markdown(seg.content)
+                                .markdownTheme(.cotlet)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     case .code:
                         CodeBlock(code: seg.content, isDiff: seg.isDiff)
                     }
@@ -108,7 +113,19 @@ struct ChatMessageView: View {
             }
             // Copy cả tin (markdown gốc) — hiện khi rê chuột, không chiếm chỗ khi đang stream.
             if !message.text.isEmpty && !message.streaming {
-                CopyButton(text: message.text).opacity(hovering ? 1 : 0)
+                HStack(spacing: 10) {
+                    CopyButton(text: message.text)
+                    Button {
+                        selecting.toggle()
+                    } label: {
+                        Image(systemName: selecting ? "text.badge.checkmark" : "selection.pin.in.out")
+                            .font(.system(size: 11))
+                            .foregroundColor(selecting ? .accentColor : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(selecting ? "Xong (về hiển thị đẹp)" : "Chọn chữ để copy một phần")
+                }
+                .opacity(hovering || selecting ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -260,7 +277,6 @@ struct CodeBlock: View {
                 }
             }
             .padding(.vertical, 6)
-            .textSelection(.enabled)
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(ChatTheme.codeBackground))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatTheme.divider, lineWidth: 1))
