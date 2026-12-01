@@ -113,26 +113,19 @@ private struct CachedWebArea {
 nonisolated(unsafe) private var webAreaCache: CachedWebArea?
 
 func teamsWebAreaEl() throws -> AXUIElement {
-    // Revalidate cache
-    if let cached = webAreaCache {
-        if axStrEl(cached.element, kAXRoleAttribute as String) == "AXWebArea" {
-            return cached.element
-        }
-        webAreaCache = nil
-    }
+    webAreaCache = nil  // always fresh for channel support
 
     let win = try teamsMainWindowEl()
 
-    // Try known fixed paths (from BFS probe data)
+    // Try known fixed paths — [0,0,1,0,0,0] confirmed from ax-dump for both chat and channel
     for path in [[0,0,1,0,0,0], [0,1,0,0,0,0], [0,0,0,0,0,0]] {
         if let wa = axNavEl(win, path),
            axStrEl(wa, kAXRoleAttribute as String) == "AXWebArea" {
-            webAreaCache = CachedWebArea(element: wa, windowPID: 0)
             return wa
         }
     }
 
-    // BFS fallback (depth ≤ 8, ≤ 50 nodes)
+    // BFS fallback
     let deadline = Date().addingTimeInterval(2.0)
     var nodeCount = 0
     struct BFSItem { let el: AXUIElement; let depth: Int }
@@ -141,10 +134,7 @@ func teamsWebAreaEl() throws -> AXUIElement {
     while idx < queue.count, Date() < deadline, nodeCount < 50 {
         let item = queue[idx]; idx += 1; nodeCount += 1
         let role = axStrEl(item.el, kAXRoleAttribute as String) ?? ""
-        if role == "AXWebArea" {
-            webAreaCache = CachedWebArea(element: item.el, windowPID: 0)
-            return item.el
-        }
+        if role == "AXWebArea" { return item.el }
         guard item.depth < 8, role != "AXMenuBar", role != "AXToolbar" else { continue }
         for child in axChildrenEl(item.el) {
             queue.append(BFSItem(el: child, depth: item.depth + 1))
