@@ -389,6 +389,12 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         }
         return .array(result)
 
+    case "teams_find":
+        guard let query = args["query"]?.stringValue else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "query required"])
+        }
+        return try appSocketCall("teams.find", params: ["query": query])
+
     case "debug_teams":
         let trusted = AXIsProcessTrustedWithOptions(nil)
         let apps = NSWorkspace.shared.runningApplications
@@ -1474,6 +1480,9 @@ func toolDefinitions() -> [JSONValue] {
             "filters": ("object", "Optional: {category?, topic? (substring match), date_from? (ISO8601), date_to? (ISO8601), people?}", false),
         ]),
         toolDef("debug_teams_nav", "Debug: navigate Teams window step by step and report child counts", [:]),
+        toolDef("teams_find", "Debug: search Teams AX tree for text — returns path to matching elements. Use to find correct AX paths when other tools fail.", [
+            "query": ("string", "Text to search for in Teams AX tree", true),
+        ]),
         toolDef("debug_teams", "Debug: list running apps and AX permission status", [:]),
         toolDef("list_teams_chats", "List Teams chat conversations from the sidebar. After calling, use add_inbox to save any important unread chats to inbox.", [
             "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),
