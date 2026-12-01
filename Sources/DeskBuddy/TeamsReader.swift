@@ -441,30 +441,45 @@ func teamsListChatsAX(filter: String?, limit: Int?) throws -> [[String: Any]] {
 // MARK: - list calendar
 
 func teamsListCalendarAX(date: String?) throws -> [[String: Any]] {
+    webAreaCache = nil
     let webArea = try teamsWebAreaEl()
 
-    guard let calGroup = axNavEl(webArea, [0,0,0,5,0,1,0]),
-          let innerWeb = axChildrenEl(calGroup).first(where: {
-              axStrEl($0, kAXRoleAttribute as String) == "AXWebArea"
-          })
-    else {
-        throw NSError(domain: "vn.deskbuddy", code: 5,
-                      userInfo: [NSLocalizedDescriptionKey: "Calendar panel not found — open Calendar tab in Teams"])
+    // BFS to find AXButton elements with calendar event format "Title, HH:mm to HH:mm, ..."
+    // depth ≤ 20, ≤ 3000 nodes, ≤ 5s
+    var buttons: [AXUIElement] = []
+    let deadline = Date().addingTimeInterval(5.0)
+    var nodeCount = 0
+    struct BFSCal { let el: AXUIElement; let depth: Int }
+    var bfsQ: [BFSCal] = [BFSCal(el: webArea, depth: 0)]
+    var bfsI = 0
+
+    while bfsI < bfsQ.count, Date() < deadline, nodeCount < 3000 {
+        let node = bfsQ[bfsI]; bfsI += 1; nodeCount += 1
+        let role = axStrEl(node.el, kAXRoleAttribute as String) ?? ""
+        if role == "AXButton" {
+            let d = axStrEl(node.el, kAXDescriptionAttribute as String)
+                ?? axStrEl(node.el, "AXTitle") ?? ""
+            if d.contains(" to "), d.contains(", ") {
+                buttons.append(node.el)
+            }
+            continue  // don't go into button children
+        }
+        guard node.depth < 20, role != "AXMenuBar", role != "AXToolbar" else { continue }
+        for child in axChildrenEl(node.el) {
+            bfsQ.append(BFSCal(el: child, depth: node.depth + 1))
+        }
     }
 
-    var buttons: [AXUIElement] = []
-    func collectButtons(_ el: AXUIElement, depth: Int) {
-        guard depth > 0 else { return }
-        if axStrEl(el, kAXRoleAttribute as String) == "AXButton",
-           let d = axStrEl(el, kAXDescriptionAttribute as String),
-           d.contains(" to "), d.contains(", ") { buttons.append(el) }
-        for child in axChildrenEl(el) { collectButtons(child, depth: depth - 1) }
+    guard !buttons.isEmpty else {
+        throw NSError(domain: "vn.deskbuddy", code: 5,
+                      userInfo: [NSLocalizedDescriptionKey: "No calendar events found — open Calendar tab in Teams (searched \(nodeCount) nodes)"])
     }
-    collectButtons(innerWeb, depth: 20)
 
     var results: [[String: Any]] = []
     for btn in buttons {
-        guard let desc = axStrEl(btn, kAXDescriptionAttribute as String) else { continue }
+        let desc = axStrEl(btn, kAXDescriptionAttribute as String)
+            ?? axStrEl(btn, "AXTitle") ?? axStrEl(btn, kAXTitleAttribute as String) ?? ""
+        guard !desc.isEmpty else { continue }
         let parts = desc.components(separatedBy: ", ")
         guard parts.count >= 5, let timePart = parts.first(where: { $0.contains(" to ") }) else { continue }
         let timeParts = timePart.components(separatedBy: " to ")
