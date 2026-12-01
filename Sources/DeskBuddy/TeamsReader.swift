@@ -158,6 +158,7 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         // Step through path [0,0,0,0,6,...] manually to find where it fails
         var cur = webArea
         var pathLog = "wa(\(webAreaChildren))"
+        var lastNode: AXUIElement = webArea
         for (i, idx) in [0,0,0,0,6,0,0,0,0,0,0,0].enumerated() {
             let children = axChildrenEl(cur)
             if idx >= children.count {
@@ -165,11 +166,21 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
                 break
             }
             cur = children[idx]
+            lastNode = cur
             let role = axStrEl(cur, kAXRoleAttribute as String) ?? "?"
             let cnt = axChildrenEl(cur).count
             pathLog += " →[\(idx)]\(role)(\(cnt))"
         }
-        return ["webarea_children": webAreaChildren, "path_log": pathLog] as [String: Any]
+        // Show sample of last node's children
+        let lastChildren = axChildrenEl(lastNode)
+        let sample = lastChildren.prefix(3).map { el -> String in
+            let r = axStrEl(el, kAXRoleAttribute as String) ?? "?"
+            let sub = axStrEl(el, kAXSubroleAttribute as String) ?? ""
+            let t = axStrEl(el, "AXTitle") ?? axStrEl(el, kAXValueAttribute as String) ?? ""
+            let cnt = axChildrenEl(el).count
+            return "\(r)/\(sub) t='\(t.prefix(40))' c=\(cnt)"
+        }.joined(separator: " | ")
+        return ["path_log": pathLog, "last_children_count": lastChildren.count, "sample": sample] as [String: Any]
     }
 
     // Try known fixed paths first (faster than BFS)
@@ -322,12 +333,31 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         // Legacy AXApplicationGroup format
         guard inTargetSection else { continue }
 
-        // Channel AXGroup format: group contains sender + text as AXStaticText children
+        // Channel AXGroup format: group children are AXGroup with title="Sender, Name text..."
         if role == "AXGroup" && subrole != "AXApplicationGroup" {
-            // Try to find sender (first AXStaticText) and text (second or deeper)
+            // Try title directly — channel format: "Lastname, Firstname message text"
+            let titleStr = axStrEl(group, "AXTitle") ?? axStrEl(group, kAXTitleAttribute as String) ?? ""
+            if !titleStr.isEmpty && titleStr.contains(", ") {
+                // Parse "Lastname, Firstname rest of message"
+                if let commaRange = titleStr.range(of: ", ") {
+                    let afterComma = String(titleStr[commaRange.upperBound...])
+                    let words = afterComma.components(separatedBy: " ")
+                    if words.count >= 2, words[0].first?.isUppercase == true {
+                        let lastName = String(titleStr[..<commaRange.lowerBound])
+                        let firstName = words[0]
+                        let sender = "\(lastName), \(firstName)"
+                        let text = words.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                        if !text.isEmpty {
+                            messages.append(["sender": sender, "text": text, "timestamp": "", "date": currentDateHeader])
+                        }
+                        continue
+                    }
+                }
+            }
+            // Fallback: find AXStaticText children
+            let groupChildren = axChildrenEl(group)
             var sender = ""
             var text = ""
-            let groupChildren = axChildrenEl(group)
             for child in groupChildren {
                 let r = axStrEl(child, kAXRoleAttribute as String) ?? ""
                 if r == "AXStaticText" {
