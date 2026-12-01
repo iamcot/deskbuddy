@@ -118,70 +118,98 @@ enum TeamsReader {
         return result
     }
 
-    /// "Hôm nay có tin gì cần quan tâm": mở lần lượt các chat có tin hôm nay (giờ dạng HH:mm ở
-    /// sidebar), đọc tin hôm nay, giữ unread, cuối cùng mở lại chat người dùng đang xem MỘT lần.
-    static func readTodayChats(maxChats: Int, includeMuted: Bool) throws -> [String: Any] {
+    /// "Hôm nay / từ hôm qua có tin gì cần quan tâm": mở lần lượt MỌI chat có tin cuối từ ngày
+    /// `since` trở đi (sidebar xếp theo tin mới nhất nên dừng ở dòng cũ hơn đầu tiên; hết dòng
+    /// đang hiện mà vẫn trong khoảng thì cuộn danh sách để Teams vẽ thêm). Mỗi lượt gọi chạy tối
+    /// đa ~30 s (giữ AX queue không quá lâu); còn chat chưa đọc thì trả `done: false` + `remaining`,
+    /// bộ não gọi lại với `skip` = các chat đã đọc. Chỉ mở lại chat người dùng ở lượt cuối.
+    static func readChatsSince(_ since: String?, skip: Set<String>, includeMuted: Bool) throws -> [String: Any] {
         let (app, _) = try ax.teamsApp()
         guard let win = ax.mainWindow(app), let wa = ax.webArea(of: win) else {
             throw TeamsError(code: .windowNotFound, hint: "Không thấy cửa sổ Teams. Nhờ người dùng mở cửa sổ Teams (không thu nhỏ).")
         }
-        let prevChat = TeamsParse.chatTitle(fromWindowTitle: ax.title(win))
-        let rows = chatRows(under: wa)
-        guard !rows.isEmpty else {
+        let now = Date()
+        let sinceDay = TeamsParse.sinceDay(since, now: now)
+        // Chat người dùng đang xem: lượt đầu ghi nhớ, lượt sau lấy lại từ UserDefaults.
+        let prevKey = "deskbuddy.readSince.prevChat"
+        if skip.isEmpty { UserDefaults.standard.set(TeamsParse.chatTitle(fromWindowTitle: ax.title(win)), forKey: prevKey) }
+        let prevChat = UserDefaults.standard.string(forKey: prevKey) ?? ""
+
+        // 1. Gom các dòng trong khoảng thời gian (cuộn thêm nếu cần, tối đa 8 lần).
+        var candidates: [(title: String, type: String, flags: [String], day: Date)] = []
+        var seenTitles = Set<String>()
+        var reachedOlder = false
+        for _ in 0..<8 {
+            let rows = chatRows(under: wa)
+            if rows.isEmpty { break }
+            var added = 0
+            for r in rows where !seenTitles.contains(r.item.title) {
+                seenTitles.insert(r.item.title)
+                guard let d = TeamsParse.chatRowDay(r.item.time, now: now) else { continue }
+                if d < sinceDay { reachedOlder = true; continue }
+                if !includeMuted, r.item.flags.contains("Muted") { continue }
+                candidates.append((r.item.title, r.item.type, r.item.flags, d)); added += 1
+            }
+            if reachedOlder || added == 0 { break }
+            // Cuộn: đưa dòng cuối vào tầm nhìn để Teams vẽ thêm dòng.
+            guard let last = rows.last else { break }
+            ax.perform(last.element, "AXScrollToVisible")
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        guard !seenTitles.isEmpty else {
             throw TeamsError(code: .wrongTab, hint: "Không thấy danh sách chat. Nhờ người dùng chọn tab Chat ở thanh bên trái Teams.")
         }
-        let today = rows.filter { r in
-            TeamsParse.isTodayChatTime(r.item.time) && (includeMuted || !r.item.flags.contains("Muted"))
-        }
-        let picked = Array(today.prefix(max(1, min(maxChats, 15))))
-        DiagLog.write("teams", "readToday visible=\(rows.count) today=\(today.count) picked=\(picked.count)")
+        let todo = candidates.filter { !skip.contains($0.title) }
+        DiagLog.write("teams", "readSince candidates=\(candidates.count) todo=\(todo.count) skip=\(skip.count)")
+
+        // 2. Đọc lần lượt trong ngân sách thời gian.
         var chats: [[String: Any]] = []
-        let deadline = Date().addingTimeInterval(45)
-        for r in picked {
-            if Date() > deadline { break }
-            let title = r.item.title
-            let wasUnread = r.item.flags.contains("Unread message")
-            var entry: [String: Any] = ["chat": title, "type": r.item.type, "unread": wasUnread]
-            if !r.item.flags.isEmpty { entry["flags"] = r.item.flags }
-            // Phần tử dòng có thể đã đổi sau khi chuyển chat → tìm lại theo tên.
-            let el = chatRows(under: wa).first(where: { $0.item.title == title })?.element ?? r.element
-            if TeamsParse.chatTitle(fromWindowTitle: ax.title(win)) != title {
-                guard press(el), waitForChat(title, win: win) else {
-                    entry["error"] = "không mở được"; chats.append(entry); continue
+        let budgetEnd = Date().addingTimeInterval(30)
+        var remaining: [String] = []
+        for c in todo {
+            if Date() > budgetEnd { remaining.append(c.title); continue }
+            let wasUnread = c.flags.contains("Unread message")
+            var entry: [String: Any] = ["chat": c.title, "type": c.type, "unread": wasUnread,
+                                        "last_message_day": TeamsParse.isoDay(c.day)]
+            if TeamsParse.chatTitle(fromWindowTitle: ax.title(win)) != c.title {
+                guard let el = findRow(c.title, under: wa), press(el), waitForChat(c.title, win: win) else {
+                    entry["error"] = "không mở được (có thể đã trôi khỏi danh sách)"; chats.append(entry); continue
                 }
                 ax.forget("chatMessages")
                 Thread.sleep(forTimeInterval: 0.6)
             }
-            if let res = try? readChat(date: "today", limit: 40) {
-                entry["messages"] = res["messages"]
-            } else {
-                Thread.sleep(forTimeInterval: 0.6); ax.forget("chatMessages")
-                entry["messages"] = (try? readChat(date: "today", limit: 40))?["messages"] ?? [Any]()
-            }
-            if wasUnread {
-                let ok = markLastMessageUnread(win: win, wa: wa)
-                entry["marked_unread"] = ok
-            }
+            let filter: String? = Calendar.current.isDateInToday(sinceDay) ? "today" : nil
+            var res = try? readChat(date: filter, limit: nil)
+            if res == nil { Thread.sleep(forTimeInterval: 0.6); ax.forget("chatMessages"); res = try? readChat(date: filter, limit: nil) }
+            entry["messages"] = res?["messages"] ?? [Any]()
+            if wasUnread { entry["marked_unread"] = markLastMessageUnread(win: win, wa: wa) }
             chats.append(entry)
         }
-        var restored = false
-        if !prevChat.isEmpty, TeamsParse.chatTitle(fromWindowTitle: ax.title(win)) != prevChat,
-           let back = chatRows(under: wa).first(where: { $0.item.title == prevChat }) {
-            restored = press(back.element) && waitForChat(prevChat, win: win)
-            ax.forget("chatMessages")
+
+        // 3. Lượt cuối: trả về chat người dùng đang xem.
+        var out: [String: Any] = ["partial": true, "since": TeamsParse.isoDay(sinceDay),
+                                  "chats_in_range": candidates.count, "read_this_call": chats.count, "chats": chats]
+        if remaining.isEmpty {
+            if !prevChat.isEmpty, TeamsParse.chatTitle(fromWindowTitle: ax.title(win)) != prevChat,
+               let el = findRow(prevChat, under: wa) {
+                out["restored_previous_chat"] = press(el) && waitForChat(prevChat, win: win)
+                ax.forget("chatMessages")
+            }
+            out["done"] = true
+        } else {
+            out["done"] = false
+            out["remaining"] = remaining
+            out["next"] = "Gọi lại read_teams_today với cùng since và skip = mọi chat đã đọc (kể cả các lượt trước)."
         }
-        let notUnread = chats.filter { ($0["unread"] as? Bool) == true && ($0["marked_unread"] as? Bool) == false }.map { $0["chat"] as? String ?? "" }
-        var out: [String: Any] = [
-            "partial": true,
-            "today_chats_visible": today.count,
-            "read": chats.count,
-            "chats": chats,
-            "restored_previous_chat": restored,
-            "note": "Chỉ các chat đang hiện ở sidebar; mỗi chat chỉ đọc phần tin đang hiện. Đã lưu vào get_saved_chat.",
-        ]
-        if today.count > picked.count { out["skipped"] = today.count - picked.count }
-        if !notUnread.isEmpty { out["now_marked_read"] = notUnread }
+        if !reachedOlder { out["list_may_be_incomplete"] = "Đã cuộn hết mức cho phép mà vẫn chưa tới tin cũ hơn \(TeamsParse.isoDay(sinceDay))." }
+        let nowRead = chats.filter { ($0["marked_unread"] as? Bool) == false }.compactMap { $0["chat"] as? String }
+        if !nowRead.isEmpty { out["now_marked_read"] = nowRead }
+        out["note"] = "Mỗi chat chỉ đọc phần tin đang hiện. Đã lưu vào get_saved_chat."
         return out
+    }
+
+    private static func findRow(_ title: String, under wa: AXUIElement) -> AXUIElement? {
+        chatRows(under: wa).first(where: { $0.item.title == title })?.element
     }
 
     private static func chatRows(under wa: AXUIElement) -> [(item: TeamsParse.ChatListItem, element: AXUIElement)] {

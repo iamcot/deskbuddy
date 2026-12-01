@@ -554,7 +554,8 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
 
     case "read_teams_today":
         let p: [String: Any?] = [
-            "max_chats": { if case .int(let i) = args["max_chats"] { return i }; return nil }(),
+            "since": args["since"]?.stringValue,
+            "skip": { if case .array(let a) = args["skip"] { return a.compactMap { $0.stringValue } }; return nil }(),
             "include_muted": { if case .bool(let b) = args["include_muted"] { return b }; return nil }(),
         ]
         return try appSocketCall("teams.readToday", params: p.compactMapValues { $0 }, timeout: 70)
@@ -1243,8 +1244,9 @@ func toolDefinitions() -> [JSONValue] {
         toolDef("list_teams_calendar", "List calendar events visible in Teams. CALL IT RIGHT AWAY for any schedule question (do not answer from inbox or memory, they go stale). Results are saved automatically. If it returns wrong_tab (Calendar tab not open), use get_saved_calendar instead of asking the user. Result is partial (only the visible week/day). Each event has date_iso and weekday (Thứ 2…Chủ nhật): use them as-is, NEVER work out weekdays yourself.", [
             "date": ("string", "Optional filter: 'today', 'tomorrow', '2026-12-03', or a substring like 'December 3'", false),
         ]),
-        toolDef("read_teams_today", "Digest of today's Teams chats: the app opens every chat in the sidebar whose last message is from today (skips muted by default), reads today's messages, keeps unread chats unread, and switches back to the user's chat once at the end. Takes ~2-3 s per chat. Use for 'hôm nay có tin nhắn gì cần quan tâm'. Then summarise: what needs the user's reply/action first (questions to them, @mentions, deadlines), then FYI. Mention chats in now_marked_read.", [
-            "max_chats": ("integer", "Max chats to open (default 8, max 15)", false),
+        toolDef("read_teams_today", "Digest of Teams chats in a time range: the app opens EVERY chat whose last message is since `since` (scrolls the sidebar if needed, skips muted by default), reads the messages, keeps unread chats unread, and switches back to the user's chat at the end. ~2-3 s per chat, ~30 s per call. If done=false, call again with the same since and skip = all chat names read so far, until done=true. Then summarise: what needs the user's reply/action first (questions to them, @mentions, deadlines), then FYI. Mention now_marked_read and list_may_be_incomplete if present.", [
+            "since": ("string", "'today' (default), 'yesterday', 'week' (last 7 days) or yyyy-MM-dd", false),
+            "skip": ("array", "Chat names already read in previous calls of this digest", false),
             "include_muted": ("boolean", "Also read muted chats (default false)", false),
         ]),
         toolDef("read_teams_chat", "Read the messages of the chat that is currently open in Teams. CALL IT RIGHT AWAY, never ask 'is the chat open?' first. Only if it returns an error code (no_chat_open, wrong_tab, teams_not_running, ax_permission_missing, ...) relay the one-line fix from the error and offer to retry. Result is partial (only visible messages) and is saved automatically (see get_saved_chat), so do not copy chats into the inbox. To read ANOTHER chat, pass chat=<name>: the app opens it in the Teams sidebar (works with Teams in the background), reads it, marks it unread again if it was unread, and switches back to the user's chat. Use chat= when the user asks for fresh messages; for older context get_saved_chat is enough. Never claim you sent or replied to anything: this only reads.", [

@@ -278,6 +278,49 @@ enum TeamsParse {
         t.range(of: #"^\d{1,2}:\d{2}( [AP]M)?$"#, options: .regularExpression) != nil
     }
 
+    /// Ngày (đầu ngày) của tin cuối theo chữ ở sidebar. Thứ trong tuần = lần gần nhất trong 7 ngày qua.
+    /// "d/M" hay "M/d" theo thứ tự ngày/tháng của locale máy. nil = không hiểu.
+    static func chatRowDay(_ t: String, now: Date = Date(), tz: TimeZone = .current, locale: Locale = .current) -> Date? {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let today = cal.startOfDay(for: now)
+        let s = t.trimmingCharacters(in: .whitespaces)
+        if isTodayChatTime(s) { return today }
+        if s.lowercased() == "yesterday" { return cal.date(byAdding: .day, value: -1, to: today) }
+        let names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        if let w = names.firstIndex(of: s.lowercased()) {
+            let cur = cal.component(.weekday, from: today) - 1
+            var back = (cur - w + 7) % 7
+            if back == 0 { back = 7 }
+            return cal.date(byAdding: .day, value: -back, to: today)
+        }
+        let parts = s.split(separator: "/").compactMap { Int($0) }
+        if parts.count >= 2 {
+            let fmt = DateFormatter.dateFormat(fromTemplate: "dM", options: 0, locale: locale) ?? "d/M"
+            let dayFirst = (fmt.firstIndex(of: "d") ?? fmt.startIndex) < (fmt.firstIndex(of: "M") ?? fmt.endIndex)
+            let (d, m) = dayFirst ? (parts[0], parts[1]) : (parts[1], parts[0])
+            var y = parts.count >= 3 ? parts[2] : cal.component(.year, from: today)
+            if y < 100 { y += 2000 }
+            guard var date = cal.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }
+            if parts.count < 3, date > today, let prev = cal.date(byAdding: .year, value: -1, to: date) { date = prev }
+            return date
+        }
+        return nil
+    }
+
+    /// since: nil/"today", "yesterday", "week" (7 ngày), "yyyy-MM-dd" → đầu ngày.
+    static func sinceDay(_ since: String?, now: Date = Date(), tz: TimeZone = .current) -> Date {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let today = cal.startOfDay(for: now)
+        switch since?.lowercased().trimmingCharacters(in: .whitespaces) ?? "today" {
+        case "", "today": return today
+        case "yesterday": return cal.date(byAdding: .day, value: -1, to: today) ?? today
+        case "week": return cal.date(byAdding: .day, value: -6, to: today) ?? today
+        case let s:
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = tz; f.dateFormat = "yyyy-MM-dd"
+            return f.date(from: s).map { cal.startOfDay(for: $0) } ?? today
+        }
+    }
+
     static func isCalendarFlag(_ p: String) -> Bool {
         let l = p.lowercased()
         return l.contains("recurring") || l.contains("meeting") || l.contains("event")

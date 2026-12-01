@@ -128,6 +128,22 @@ final class TeamsParseTests: XCTestCase {
         XCTAssertEqual(TeamsParse.resolveDayHeader("November 28", now: now, tz: tz), "November 28")
     }
 
+    func testChatRowDayAndSince() {
+        let tz = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        let vi = Locale(identifier: "vi_VN")
+        let now = ISO8601DateFormatter().date(from: "2026-12-01T15:00:00Z")!   // Thứ 3, 22:00 VN
+        func day(_ t: String) -> String? { TeamsParse.chatRowDay(t, now: now, tz: tz, locale: vi).map { TeamsParse.isoDay($0, tz: tz) } }
+        XCTAssertEqual(day("15:51"), "2026-12-01")
+        XCTAssertEqual(day("Yesterday"), "2026-11-30")
+        XCTAssertEqual(day("Saturday"), "2026-11-28")
+        XCTAssertEqual(day("Tuesday"), "2026-11-24")
+        XCTAssertEqual(day("28/11"), "2026-11-28")
+        XCTAssertEqual(day("25/12"), "2025-12-25")
+        XCTAssertNil(day("See more"))
+        XCTAssertEqual(TeamsParse.isoDay(TeamsParse.sinceDay("yesterday", now: now, tz: tz), tz: tz), "2026-11-30")
+        XCTAssertEqual(TeamsParse.isoDay(TeamsParse.sinceDay(nil, now: now, tz: tz), tz: tz), "2026-12-01")
+    }
+
     func testTodayChatTime() {
         XCTAssertTrue(TeamsParse.isTodayChatTime("15:51"))
         XCTAssertTrue(TeamsParse.isTodayChatTime("3:51 PM"))
