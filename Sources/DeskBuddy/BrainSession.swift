@@ -442,7 +442,7 @@ final class BrainSession: @unchecked Sendable {
         UserDefaults.standard.string(forKey: sessionIdKey)
     }
 
-    private static func findClaude() -> String {
+    static func findClaude() -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = [
             "\(home)/.local/bin/claude",

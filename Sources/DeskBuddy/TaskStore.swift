@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 // MARK: - Models
 
@@ -126,30 +127,44 @@ struct TaskItem: Codable, Identifiable, Sendable {
 
 // MARK: - Store
 
-/// Đọc/ghi tasks.json. Thread-safe qua serial queue.
+/// Task lưu trong bảng `tasks` của database duy nhất (DECISIONS §1), mỗi task một dòng (json).
+/// App và MCP cùng ghi → mỗi thao tác đọc lại từ DB rồi chỉ upsert/xoá đúng dòng đó,
+/// nên app không còn ghi đè task mà MCP vừa thêm (lỗi cũ của tasks.json).
 final class TaskStore: @unchecked Sendable {
     static let shared = TaskStore()
 
-    private let path: URL
     private let queue = DispatchQueue(label: "deskbuddy.taskstore")
+    private var db: OpaquePointer?
     private(set) var tasks: [TaskItem] = []
 
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.sortedKeys]; return e
+    }()
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d
+    }()
+
     private init() {
-        let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".deskbuddy")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        path = dir.appendingPathComponent("tasks.json")
-        queue.sync { self.tasks = Self.load(from: self.path) }
+        _ = MeetingStore.shared   // đảm bảo migration (bảng tasks) đã chạy
+        queue.sync {
+            if sqlite3_open(MeetingStore.dbPath, &self.db) != SQLITE_OK {
+                DiagLog.write("db", "TaskStore cannot open DB")
+            }
+            sqlite3_exec(self.db, "PRAGMA journal_mode=WAL", nil, nil, nil)
+            sqlite3_busy_timeout(self.db, 2000)
+            self.importLegacyJSONIfNeeded()
+            self.reload()
+        }
     }
 
     // MARK: Read
 
     func activeTasks() -> [TaskItem] {
-        queue.sync { tasks.filter { $0.status == .active } }
+        queue.sync { reload(); return tasks.filter { $0.status == .active } }
     }
 
     func all() -> [TaskItem] {
-        queue.sync { tasks }
+        queue.sync { reload(); return tasks }
     }
 
     // MARK: Write
@@ -157,17 +172,18 @@ final class TaskStore: @unchecked Sendable {
     @discardableResult
     func add(_ item: TaskItem) -> TaskItem {
         queue.sync {
-            tasks.append(item)
-            save()
+            upsert(item)
+            reload()
             return item
         }
     }
 
     func update(id: String, _ mutate: (inout TaskItem) -> Void) {
         queue.sync {
+            reload()
             guard let idx = tasks.firstIndex(where: { $0.id == id }) else { return }
             mutate(&tasks[idx])
-            save()
+            upsert(tasks[idx])
         }
     }
 
@@ -194,7 +210,6 @@ final class TaskStore: @unchecked Sendable {
             if task.recurrence != nil {
                 task.occurrenceCount += 1
                 task.progressLog.append(ProgressEntry(ts: Date(), note: "Completed occurrence \(task.occurrenceCount)"))
-                // Kiểm tra maxOccurrences
                 if let max = task.recurrence?.maxOccurrences, task.occurrenceCount >= max {
                     task.status = .done
                     task.nextFireAt = nil
@@ -211,9 +226,15 @@ final class TaskStore: @unchecked Sendable {
     @discardableResult
     func delete(id: String) -> TaskItem? {
         queue.sync {
+            reload()
             guard let idx = tasks.firstIndex(where: { $0.id == id }) else { return nil }
             let removed = tasks.remove(at: idx)
-            save()
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, "DELETE FROM tasks WHERE id=?", -1, &stmt, nil) == SQLITE_OK {
+                Self.bind(stmt, 1, id)
+                sqlite3_step(stmt)
+            }
+            sqlite3_finalize(stmt)
             return removed
         }
     }
@@ -228,20 +249,59 @@ final class TaskStore: @unchecked Sendable {
         update(id: id) { $0.lastNudgedAt = Date() }
     }
 
-    // MARK: Persistence
+    // MARK: Persistence (trên queue)
 
-    private static func load(from url: URL) -> [TaskItem] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([TaskItem].self, from: data)) ?? []
+    private func reload() {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT json FROM tasks ORDER BY rowid", -1, &stmt, nil) == SQLITE_OK else {
+            DiagLog.write("db", "tasks select failed: \(String(cString: sqlite3_errmsg(db)))")
+            return
+        }
+        defer { sqlite3_finalize(stmt) }
+        var out: [TaskItem] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let c = sqlite3_column_text(stmt, 0) else { continue }
+            let json = String(cString: c)
+            if let t = try? Self.decoder.decode(TaskItem.self, from: Data(json.utf8)) { out.append(t) }
+        }
+        tasks = out
     }
 
-    private func save() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(tasks) else { return }
-        try? data.write(to: path, options: .atomic)
+    private func upsert(_ t: TaskItem) {
+        guard let data = try? Self.encoder.encode(t), let json = String(data: data, encoding: .utf8) else { return }
+        let sql = """
+        INSERT INTO tasks (id, json, status, updated_at) VALUES (?, ?, ?, datetime('now'))
+        ON CONFLICT(id) DO UPDATE SET json=excluded.json, status=excluded.status, updated_at=excluded.updated_at
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            DiagLog.write("db", "tasks upsert prepare failed: \(String(cString: sqlite3_errmsg(db)))")
+            return
+        }
+        defer { sqlite3_finalize(stmt) }
+        Self.bind(stmt, 1, t.id)
+        Self.bind(stmt, 2, json)
+        Self.bind(stmt, 3, t.status.rawValue)
+        if sqlite3_step(stmt) != SQLITE_DONE {
+            DiagLog.write("db", "tasks upsert failed: \(String(cString: sqlite3_errmsg(db)))")
+        }
+    }
+
+    /// Một lần: nhập ~/.deskbuddy/tasks.json cũ vào bảng tasks rồi đổi tên file.
+    private func importLegacyJSONIfNeeded() {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".deskbuddy/tasks.json")
+        guard FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
+              let legacy = try? Self.decoder.decode([TaskItem].self, from: data) else { return }
+        for t in legacy { upsert(t) }
+        let done = url.appendingPathExtension("imported")
+        try? FileManager.default.removeItem(at: done)
+        try? FileManager.default.moveItem(at: url, to: done)
+        DiagLog.write("db", "imported \(legacy.count) tasks from tasks.json")
+    }
+
+    private static func bind(_ stmt: OpaquePointer?, _ idx: Int32, _ val: String) {
+        sqlite3_bind_text(stmt, idx, (val as NSString).utf8String, -1,
+                          unsafeBitCast(-1, to: sqlite3_destructor_type.self))
     }
 }

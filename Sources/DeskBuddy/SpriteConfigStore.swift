@@ -19,6 +19,21 @@ struct MascotGeometry {
         if flipped { x = 1 - x }
         return NormPoint(x, y)
     }
+
+    /// Tâm item (pt) sao cho điểm pivot của item trùng điểm slot. DECISIONS §6:
+    /// mọi chỗ đổi toạ độ chuẩn hoá → pt đều qua MascotGeometry.
+    func itemCenter(slot: NormPoint, pivot: NormPoint, itemSize: CGSize) -> CGPoint {
+        let s = toView(slot)
+        return CGPoint(x: s.x + (0.5 - pivot.x) * itemSize.width,
+                       y: s.y + (0.5 - pivot.y) * itemSize.height)
+    }
+
+    /// Góc trên trái của badge (pt) khi neo ở đầu ăng-ten: badge nằm giữa theo ngang,
+    /// 3/4 badge nằm trên điểm neo.
+    func badgeOrigin(anchor: NormPoint, badgeSize: CGFloat) -> CGPoint {
+        let a = toView(anchor)
+        return CGPoint(x: a.x - badgeSize / 2, y: a.y - badgeSize * 0.75)
+    }
 }
 
 // MARK: - SpriteConfigStore

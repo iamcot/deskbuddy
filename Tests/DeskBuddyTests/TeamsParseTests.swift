@@ -1,0 +1,96 @@
+import XCTest
+@testable import DeskBuddy
+
+/// Parser Teams trên AXNode. Fixture dựng theo định dạng quan sát từ ax-dump thật;
+/// khi có snapshot thật (Chẩn đoán > Developer > Snapshot Teams AX) thì thêm vào đây.
+final class TeamsParseTests: XCTestCase {
+    func testByHeadingKeepsCommaInName() {
+        let c = AXNode.make("AXGroup", children: [
+            .make("AXHeading", title: "Today"),
+            .make("AXHeading", title: "Ok, mai mình gửi by Nguyen, Van An"),
+            .make("AXHeading", title: "Nhớ review PR by La, Vy"),
+        ])
+        let m = TeamsParse.chatMessages(c)
+        XCTAssertEqual(m.count, 2)
+        XCTAssertEqual(m[0].sender, "Nguyen, Van An")
+        XCTAssertEqual(m[0].text, "Ok, mai mình gửi")
+        XCTAssertEqual(m[1].sender, "La, Vy")
+        XCTAssertEqual(m[1].dateHeader, "Today")
+    }
+
+    func testGroupMessageUsesChildNodes() {
+        let g = AXNode.make("AXGroup", subrole: "AXApplicationGroup",
+                            title: "La, Vy Deploy xong rồi nha Today at 10:42.",
+                            children: [
+                                .make("AXStaticText", value: "La, Vy"),
+                                .make("AXGroup", subrole: "AXTimeGroup", desc: "10:42"),
+                                .make("AXStaticText", value: "Deploy xong rồi nha"),
+                            ])
+        let m = TeamsParse.chatMessages(.make("AXGroup", children: [g]))
+        XCTAssertEqual(m.count, 1)
+        XCTAssertEqual(m[0].sender, "La, Vy")
+        XCTAssertEqual(m[0].text, "Deploy xong rồi nha")
+        XCTAssertEqual(m[0].time, "10:42")
+    }
+
+    func testDateFilter() {
+        let c = AXNode.make("AXGroup", children: [
+            .make("AXHeading", title: "November 30"),
+            .make("AXHeading", title: "cũ by A, B"),
+            .make("AXHeading", title: "Today"),
+            .make("AXHeading", title: "mới by A, B"),
+        ])
+        XCTAssertEqual(TeamsParse.chatMessages(c, dateFilter: "today").map { $0.text }, ["mới"])
+        XCTAssertEqual(TeamsParse.chatMessages(c, dateFilter: "november").map { $0.text }, ["cũ"])
+    }
+
+    func testChatRowParse() {
+        let r = TeamsParse.parseChatRow("Chat Nguyen, Van An Unread message Available 15:51")
+        XCTAssertEqual(r?.type, "Chat")
+        XCTAssertEqual(r?.title, "Nguyen, Van An")
+        XCTAssertEqual(r?.flags, ["Unread message"])
+        XCTAssertEqual(r?.presence, "Available")
+        XCTAssertEqual(r?.time, "15:51")
+        XCTAssertEqual(TeamsParse.parseChatRow("Meeting chat Team Bún - Backlog Refinement Muted 30/11")?.title,
+                       "Team Bún - Backlog Refinement")
+        XCTAssertNil(TeamsParse.parseChatRow("See more"))
+    }
+
+    func testCalendarOrganizerNotSplit() {
+        let e = TeamsParse.parseCalendarButton(
+            "Team Bún - Backlog Refinement, 14:30 to 15:30, Monday, November 30, 2026, By La, Vy, Tentative, Exception to recurring event")
+        XCTAssertEqual(e?.title, "Team Bún - Backlog Refinement")
+        XCTAssertEqual(e?.start, "14:30")
+        XCTAssertEqual(e?.end, "15:30")
+        XCTAssertEqual(e?.date, "November 30, 2026")
+        XCTAssertEqual(e?.organizer, "La, Vy")
+        XCTAssertEqual(e?.status, "Tentative")
+        XCTAssertEqual(e?.flags, ["Exception to recurring event"])
+    }
+
+    func testCalendarTitleWithCommaAndAMPM() {
+        let e = TeamsParse.parseCalendarButton("Sync, weekly, 9:00 AM to 9:30 AM, Tuesday, December 1, 2026, Accepted")
+        XCTAssertEqual(e?.title, "Sync, weekly")
+        XCTAssertEqual(e?.start, "9:00 AM")
+        XCTAssertEqual(e?.status, "Accepted")
+        XCTAssertNil(e?.organizer)
+    }
+
+    func testCaptionRowsUnwrapAndInheritSpeaker() {
+        let rows = AXNode.make("AXGroup", children: [
+            .make("AXGroup", children: [.make("AXStaticText", value: "La, Vy"), .make("AXStaticText", value: "Hello everyone")]),
+            .make("AXGroup", children: [.make("AXStaticText", value: "and welcome")]),
+            .make("AXGroup", children: [.make("AXStaticText", value: "Tran, Binh"), .make("AXStaticText", value: "Yes.")]),
+        ])
+        let wrapped = AXNode.make("AXGroup", desc: "Live Captions", children: [rows])
+        let r = TeamsParse.captionRows(wrapped)
+        XCTAssertEqual(r.map { $0.speaker }, ["La, Vy", "La, Vy", "Tran, Binh"])
+        XCTAssertEqual(r.map { $0.text }, ["Hello everyone", "and welcome", "Yes."])
+        XCTAssertEqual(r[2].path, [0, 2])
+    }
+
+    func testWindowTitles() {
+        XCTAssertEqual(TeamsParse.chatTitle(fromWindowTitle: "Chat | La, Vy | Microsoft Teams"), "La, Vy")
+        XCTAssertEqual(TeamsParse.meetingTitle(fromWindowTitle: "Sprint review | Microsoft Teams"), "Sprint review")
+    }
+}

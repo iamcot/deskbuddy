@@ -15,7 +15,9 @@
 - **Không kết nối mạng ra ngoài nào khác ngoài proxy AI công ty.** Không analytics, không crash reporting, không auto-update, không tải font/asset từ mạng. Tính năng nào buộc phải gọi ra ngoài (ví dụ `gh`) thì mặc định TẮT và có cảnh báo.
 - **Chỉ đọc** Outlook/Teams: không click, không gõ, không gửi, không tự cuộn màn hình của người dùng.
 - Không thu âm thanh cuộc họp, chỉ lưu chữ phụ đề. Luôn có dấu hiệu "đang ghi" (pet đeo tai nghe + chấm CC), bấm vào là dừng. Có thời hạn tự xoá transcript.
-- Thư mục `~/.deskbuddy/` không được nằm trong thư mục đồng bộ cloud.
+- Thư mục `~/.deskbuddy/` không được nằm trong thư mục đồng bộ cloud. App cảnh báo bằng bubble lúc khởi động nếu phát hiện (`Diagnostics.cloudSyncProvider`).
+- Dữ liệu có cấu trúc nằm trong **một** SQLite `~/.deskbuddy/inbox.db`, schema do app migrate (`MeetingStore.migrate`). Task cũng ở đây (bảng `tasks`, thay `tasks.json`; file cũ được nhập một lần rồi đổi tên `.imported`). App và MCP mỗi thao tác chỉ ghi đúng một hàng, không ghi đè cả danh sách. MCP không tự CREATE bảng; thiếu bảng thì báo `db_not_migrated`.
+- Transcript tự xoá sau 30 ngày (file tóm tắt `.md` giữ lại).
 
 ## 3. Quyền Accessibility (AX) và giao tiếp giữa các tiến trình
 
@@ -40,13 +42,15 @@
   - Lấy nhiều thuộc tính một lần bằng `AXUIElementCopyMultipleAttributeValues`.
   - **Cache** phần tử tìm được, kiểm tra lại bằng 1 call, lỗi thì mới tìm lại.
   - Ưu tiên định vị bằng `AXDOMIdentifier` / `AXDOMClassList` / thuộc tính data của web; dùng `AXUIElementsForSearchPredicate` nếu có.
-  - Locator để trong file json (`teams_locators.json`, `teams_captions.json`), không hardcode.
+  - Locator để trong **một** file json `Resources/Meetings/teams_locators.json` (target: webArea, chatMessages, chatList, calendarEvents, captionContainer), không hardcode. Sửa trên máy người dùng bằng `~/.deskbuddy/locators/teams_locators.json` (chỉ ghi target cần đổi) rồi Chẩn đoán > Nạp lại locator, không cần build lại.
   - `AXUIElementSetMessagingTimeout(app, 1.0)`; mỗi handler có deadline tổng; chạy AX trên **một serial queue**, không gọi song song.
   - Set `AXManualAccessibility` / `AXEnhancedUserInterface = true` trước khi đọc nội dung web.
 - **Tìm item trước, suy ra container sau**: tìm các node khớp predicate (ví dụ message), container = tổ tiên chứa nhiều item nhất. Con trực tiếp của container có thể chỉ là vỏ bọc, item thật nằm sâu 1–3 cấp.
 - **Tên người trong Teams có dạng "Họ, Tên"** (có dấu phẩy). Không tách sender/text bằng `", "`. Lấy sender, time, text từ các node con riêng.
 - Danh sách trong Teams là ảo hoá: chỉ đọc được phần đang hiện trên màn hình. Kết quả tool phải báo `partial`.
-- Có lệnh `ax-dump`, `teams.find`, `teams.debug`, `teams.snapshot` để dò bằng dữ liệu thật. Parser phải test được trên snapshot JSON, không cần mở Teams.
+- Cài đặt: `AXService` (mọi call AX, queue, cache, `locate`) → `AXNode` thuần (chụp có giới hạn) → `TeamsParse` thuần (test bằng fixture) → `TeamsReader` (handler socket). Lỗi trả mã `TeamsError` (`teams_not_running`, `no_chat_open`, …) để bộ não **đọc trước, chỉ hỏi người dùng khi có lỗi**.
+- Công cụ dò: tool MCP `debug_teams`, `teams_find`, `teams_snapshot` (mặc định chỉ cấu trúc, chữ thay bằng độ dài) và menu Developer > Snapshot Teams AX. Parser phải test được trên snapshot JSON, không cần mở Teams. Đã bỏ `ax-dump` trong MCP (MCP không giữ quyền AX).
+- Cửa sổ cuộc họp = cửa sổ Teams không floating mà tiêu đề không khớp `mainWindowTitle`. Không lấy "cửa sổ đầu tiên".
 
 ## 5. Phụ đề cuộc họp: chống trùng
 
@@ -56,7 +60,12 @@
   - Trước tiên kiểm tra AXUIElement của từng dòng có ổn định giữa các lần poll không (CFEqual). Ổn định → dùng element làm id.
   - Không ổn định → căn chỉnh snapshot mới với snapshot trước (phần cuối của cái trước khớp phần đầu của cái sau). Dòng trong phần chồng nhau thừa hưởng id cũ, **kể cả khi đã chốt**. Chỉ dòng sau phần chồng nhau mới là câu mới.
   - Mỗi câu INSERT một lần, giữ rowid; Teams sửa chữ thì UPDATE theo rowid.
-- Test bằng replay `snapshots.jsonl` đã ghi từ cuộc họp thật.
+- Cài đặt ở `CaptionTracker` (thuần) + `CaptionReader` (500 ms trên AX queue). Bài học khi viết test:
+  - Căn chỉnh ưu tiên **số cặp trùng chữ** rồi mới tới độ dài chồng nhau: câu na ná ("sentence number 1/2 …") giống nhau ≥ 0.6 sẽ làm căn lệch một dòng nếu chỉ xét độ dài.
+  - Dòng cuối có thể biến mất 1–2 tick rồi hiện lại: giữ nó làm dòng "ma" vài tick để UPDATE chứ không INSERT trùng.
+  - Từ cuối đang gõ dở ("every" → "everyone") vẫn là cùng câu.
+- Test bằng replay `snapshots.jsonl` đã ghi từ cuộc họp thật (bật Developer > Record caption snapshots → `~/.deskbuddy/debug/captions-<id>.jsonl`).
+- Đang có cuộc họp mà chưa thấy phụ đề → thanh "chờ phụ đề" vẫn có nút Ghi. Đang ghi mà 15 s không đọc được dòng nào → cảnh báo đỏ + nút Gửi chẩn đoán. Không bao giờ im lặng.
 
 ## 6. Sprite, badge và item
 
@@ -66,7 +75,8 @@
 - **Item (phụ kiện)**: có `pivot` (điểm cầm nắm trong ảnh item), `scale` (theo chiều rộng sprite), `rotation` (xoay quanh pivot), `layer` (back/front). Pivot đặt trùng slot. Slot khai báo theo state; độ nhún theo frame lấy từ độ lệch anchor ăng-ten.
 - Sprite + item nằm trong **một view**, chung **một frame index**. Lật ngang cả nhóm; badge nằm ngoài nhóm để số không bị lật.
 - Panel chừa đệm quanh sprite; pet di chuyển thì chỉ di chuyển panel.
-- **Gallery và cửa sổ pet dùng chung một `MascotView`.** Chỉnh trong Gallery bằng kéo thả, lưu vào `~/Library/Application Support/DeskBuddy/Sprites/`, có nút "Export to project" để ghi vào source.
+- Tâm item và góc badge cũng qua `MascotGeometry` (`itemCenter`, `badgeOrigin`).
+- **Gallery và cửa sổ pet dùng chung một view `MascotFigure`** (sprite + item + badge; `MascotView` bọc nó thêm ticker/tương tác). Chỉnh trong Gallery bằng kéo thả, lưu vào `~/Library/Application Support/DeskBuddy/Sprites/`, có nút "Export to project" để ghi vào source.
 
 ## 7. Cách làm việc
 
@@ -79,3 +89,5 @@
 
 - Mọi phần ghi log qua `DiagLog.write(category, msg)` → `~/.deskbuddy/logs/<category>.log` (MCP ghi `mcp.log` cùng thư mục). Xoay vòng 2 MB, xoá sau 7 ngày. **Không ghi nội dung chat/phụ đề**, chỉ sự kiện, thời gian, mã lỗi.
 - Menu: mục dùng hằng ngày ở trên, "Cài đặt" và "Chẩn đoán" là menu con, "Developer" ẩn mặc định (bật trong Chẩn đoán).
+- "Kiểm tra hệ thống" (menu Chẩn đoán, `/diag`, tool MCP `diagnose`) chạy các bước: claude CLI, socket, DB, thư mục cloud, hook, quyền AX, locator, Teams, đọc thử chat, cửa sổ họp, khung phụ đề. Mỗi bước có cách sửa.
+- "Tạo gói chẩn đoán" → `~/Desktop/deskbuddy-diag-<thời gian>.zip` (phiên bản + git SHA, kết quả kiểm tra, log, cấu hình, cây AX Teams **đã che chữ**). Chỉ kèm chữ khi người dùng tự tick. Đồng nghiệp gặp lỗi thì gửi file này.

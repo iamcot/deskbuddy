@@ -1,0 +1,296 @@
+import Foundation
+
+// MARK: - Parser Teams thuần trên AXNode (test được bằng fixture JSON, không cần Teams)
+//
+// DECISIONS §4: tên người trong Teams có dạng "Họ, Tên" → KHÔNG tách sender/text
+// bằng ", ". Sender, thời gian, nội dung lấy từ các node con riêng. Danh sách
+// trong Teams ảo hoá → kết quả luôn `partial`.
+
+enum TeamsParse {
+
+    // MARK: Chat messages
+
+    struct Message: Equatable {
+        var sender: String
+        var text: String
+        var time: String
+        var dateHeader: String
+    }
+
+    /// Đọc tin nhắn từ container chat. `dateFilter`: nil = tất cả, "today", hoặc chuỗi con của tiêu đề ngày.
+    static func chatMessages(_ container: AXNode, dateFilter: String? = nil) -> [Message] {
+        var out: [Message] = []
+        var header = ""
+        container.walk { n, path in
+            if path.isEmpty { return true }
+            let a = n.attrs
+            if a.role == "AXHeading", a.subrole != "AXApplicationGroup" {
+                let t = a.text
+                if let m = messageFromByHeading(t) {
+                    out.append(Message(sender: m.sender, text: m.text, time: "", dateHeader: header))
+                } else if !t.isEmpty, t.count <= 60 {
+                    header = t
+                }
+                return false
+            }
+            if a.subrole == "AXApplicationGroup" {
+                if let m = messageFromGroup(n) {
+                    out.append(Message(sender: m.sender, text: m.text, time: m.time, dateHeader: header))
+                }
+                return false
+            }
+            return true
+        }
+        guard let f = dateFilter?.lowercased(), !f.isEmpty else { return out }
+        return out.filter { m in
+            let h = m.dateHeader.lowercased()
+            if f == "today" { return h.isEmpty || h == "today" || h == "hôm nay" }
+            return h.contains(f)
+        }
+    }
+
+    /// Kiểu chat 1-1/nhóm: heading "nội dung… by Họ, Tên". Tách theo " by " CUỐI.
+    static func messageFromByHeading(_ t: String) -> (sender: String, text: String)? {
+        guard let r = t.range(of: " by ", options: .backwards) else { return nil }
+        let text = String(t[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
+        let sender = String(t[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, !sender.isEmpty, sender.count <= 80 else { return nil }
+        return (sender, text.hasSuffix("...") ? String(text.dropLast(3)) + "…" : text)
+    }
+
+    /// Kiểu message group: sender = AXStaticText đầu tiên, time = node subrole AXTimeGroup,
+    /// text = phần còn lại (từ chữ của group bỏ sender/time, hoặc ghép các text con).
+    static func messageFromGroup(_ g: AXNode) -> (sender: String, text: String, time: String)? {
+        var texts: [String] = []
+        var time = ""
+        g.walk { n, path in
+            if path.isEmpty { return true }
+            if n.attrs.subrole == "AXTimeGroup" {
+                if time.isEmpty { time = n.attrs.desc.isEmpty ? n.attrs.text : n.attrs.desc }
+                return false
+            }
+            if n.attrs.role == "AXStaticText" {
+                let t = n.attrs.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty { texts.append(t) }
+                return false
+            }
+            return true
+        }
+        guard let sender = texts.first else { return nil }
+        var body = g.attrs.text
+        if !body.isEmpty {
+            if body.hasPrefix(sender) { body = String(body.dropFirst(sender.count)) }
+            body = cleanTrailing(body)
+        }
+        if body.isEmpty {
+            body = texts.dropFirst().filter { $0 != time }.joined(separator: " ")
+        }
+        body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return nil }
+        return (sender, body, time)
+    }
+
+    static func cleanTrailing(_ s: String) -> String {
+        var t = s.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("Guest ") { t = String(t.dropFirst(6)) }
+        for p in [#" Today at \d{1,2}:\d{2}( [AP]M)?\.?.*$"#,
+                  #" \d{1,2} \w+ \d{4} \d{1,2}:\d{2}\.?.*$"#,
+                  #" \d+ \w+ reactions?\..*$"#] {
+            if let r = t.range(of: p, options: .regularExpression) { t = String(t[..<r.lowerBound]) }
+        }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: Chat list
+
+    struct ChatListItem: Equatable {
+        var type: String
+        var title: String
+        var time: String
+        var flags: [String]
+        var presence: String?
+    }
+
+    static let chatTypes = ["Meeting chat", "Group chat", "Chat"]
+    static let chatFlags = ["Muted", "Has pinned messages", "Unread message", "Everyone at mention",
+                            "Meeting in progress"]
+    static let presenceWords = ["Available", "Away", "Offline", "In a meeting", "Busy",
+                                "Do not disturb", "Be right back", "Presenting"]
+
+    static func chatList(_ container: AXNode, filter: String? = nil, limit: Int? = nil) -> [ChatListItem] {
+        var rows: [String] = []
+        container.walk { n, _ in
+            if n.attrs.role == "AXRow" || n.attrs.subrole == "AXOutlineRow" {
+                let t = n.attrs.text
+                if !t.isEmpty { rows.append(t) }
+                return false
+            }
+            return true
+        }
+        var out: [ChatListItem] = []
+        for r in rows {
+            guard var item = parseChatRow(r) else { continue }
+            if let f = filter, !f.isEmpty, item.type.lowercased() != f.lowercased() { continue }
+            item.title = item.title.trimmingCharacters(in: .whitespaces)
+            out.append(item)
+            if let l = limit, out.count >= l { break }
+        }
+        return out
+    }
+
+    /// "{type} {title} {flags…} {presence?} {time}" — không tách title theo dấu phẩy.
+    static func parseChatRow(_ s: String) -> ChatListItem? {
+        guard s != "See more" else { return nil }
+        var rest = s
+        var type = ""
+        for t in chatTypes where rest.hasPrefix(t + " ") {
+            type = t; rest = String(rest.dropFirst(t.count + 1)); break
+        }
+        guard !type.isEmpty else { return nil }
+        var time = ""
+        if let r = rest.range(of: #" (\d{1,2}:\d{2}( [AP]M)?|\d{1,2}/\d{1,2}(/\d{2,4})?|Yesterday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$"#,
+                              options: .regularExpression) {
+            time = String(rest[r]).trimmingCharacters(in: .whitespaces)
+            rest = String(rest[..<r.lowerBound])
+        }
+        var flags: [String] = []
+        for f in chatFlags where rest.contains(" " + f) {
+            flags.append(f)
+            rest = rest.replacingOccurrences(of: " " + f, with: "")
+        }
+        var presence: String?
+        for p in presenceWords where rest.hasSuffix(" " + p) {
+            presence = p; rest = String(rest.dropLast(p.count + 1)); break
+        }
+        let title = rest.trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty else { return nil }
+        return ChatListItem(type: type, title: title, time: time, flags: flags, presence: presence)
+    }
+
+    // MARK: Calendar
+
+    struct CalendarEvent: Equatable {
+        var title: String
+        var start: String
+        var end: String
+        var date: String
+        var organizer: String?
+        var status: String?
+        var flags: [String]
+    }
+
+    static let calendarStatuses = ["Tentative", "Accepted", "Declined", "None", "Busy", "Free",
+                                   "Working elsewhere", "Out of office", "Organizer", "Not responded"]
+
+    /// "Title, 14:30 to 15:30, Monday, November 30, 2026, By La, Vy, Tentative, Exception to recurring event"
+    /// Neo theo cụm "giờ to giờ, Thứ, Tháng ngày, năm" → title có dấu phẩy vẫn đúng,
+    /// organizer "La, Vy" không bị tách (lấy tới trạng thái/flag đầu tiên).
+    static func parseCalendarButton(_ s: String) -> CalendarEvent? {
+        let time = #"\d{1,2}[:.]\d{2}(?: ?[AaPp][Mm])?"#
+        let pattern = "^(.+?), (\(time)) to (\(time)), (\\w+), (\\w+ \\d{1,2}), (\\d{4})(?:, (.*))?$"
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+        func g(_ i: Int) -> String {
+            guard let r = Range(m.range(at: i), in: s) else { return "" }
+            return String(s[r])
+        }
+        var ev = CalendarEvent(title: g(1), start: g(2), end: g(3), date: "\(g(5)), \(g(6))",
+                               organizer: nil, status: nil, flags: [])
+        let rest = g(7)
+        guard !rest.isEmpty else { return ev }
+        let parts = rest.components(separatedBy: ", ")
+        var i = 0
+        while i < parts.count {
+            let p = parts[i]
+            if p.hasPrefix("By ") {
+                var name = [String(p.dropFirst(3))]
+                var j = i + 1
+                while j < parts.count, !calendarStatuses.contains(parts[j]), !isCalendarFlag(parts[j]) {
+                    name.append(parts[j]); j += 1
+                }
+                ev.organizer = name.joined(separator: ", ")
+                i = j
+                continue
+            }
+            if calendarStatuses.contains(p) { ev.status = p } else if !p.isEmpty { ev.flags.append(p) }
+            i += 1
+        }
+        return ev
+    }
+
+    static func isCalendarFlag(_ p: String) -> Bool {
+        let l = p.lowercased()
+        return l.contains("recurring") || l.contains("meeting") || l.contains("event")
+            || l.contains("teams") || l.contains("online") || l.contains("canceled") || l.contains("cancelled")
+    }
+
+    // MARK: Captions
+
+    struct CaptionRow: Equatable {
+        var speaker: String?
+        var text: String
+        /// path tới phần tử dòng trong container (để lấy AXUIElement làm id).
+        var path: [Int]
+    }
+
+    /// Đọc các dòng phụ đề đang hiện. Container có thể bọc thêm vài lớp một con;
+    /// đi xuống tới lớp có nhiều con nhất (tối đa 3 lớp). Dòng không có tên kế thừa dòng trên.
+    static func captionRows(_ container: AXNode) -> [CaptionRow] {
+        var level = container
+        var levelPath: [Int] = []
+        for _ in 0..<3 {
+            guard level.children.count == 1, !level.children[0].children.isEmpty else { break }
+            level = level.children[0]; levelPath.append(0)
+        }
+        var out: [CaptionRow] = []
+        var lastSpeaker: String?
+        for (i, row) in level.children.enumerated() {
+            var texts: [String] = []
+            row.walk { n, path in
+                if path.isEmpty { return true }
+                let t = n.attrs.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if n.attrs.role == "AXStaticText" || (n.children.isEmpty && !t.isEmpty) {
+                    if !t.isEmpty, texts.last != t { texts.append(t) }
+                    return false
+                }
+                return true
+            }
+            if texts.isEmpty {
+                let t = row.attrs.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty { texts = [t] }
+            }
+            guard !texts.isEmpty else { continue }
+            let speaker: String?
+            let text: String
+            if texts.count >= 2, texts[0].count <= 80 {
+                speaker = texts[0]
+                text = texts.dropFirst().joined(separator: " ")
+            } else {
+                speaker = lastSpeaker
+                text = texts.joined(separator: " ")
+            }
+            lastSpeaker = speaker
+            out.append(CaptionRow(speaker: speaker, text: text, path: levelPath + [i]))
+        }
+        return out
+    }
+
+    // MARK: Window title
+
+    /// "Chat | Họ, Tên | Microsoft Teams" → "Họ, Tên".
+    static func chatTitle(fromWindowTitle t: String) -> String {
+        let parts = t.components(separatedBy: " | ")
+        guard parts.count >= 3 else { return parts.first ?? t }
+        return parts[1..<(parts.count - 1)].joined(separator: " | ")
+    }
+
+    /// Tên cuộc họp từ tiêu đề cửa sổ: bỏ hậu tố " | Microsoft Teams".
+    static func meetingTitle(fromWindowTitle t: String) -> String {
+        var s = t
+        for suffix in [" | Microsoft Teams", " - Microsoft Teams"] where s.hasSuffix(suffix) {
+            s = String(s.dropLast(suffix.count))
+        }
+        s = s.trimmingCharacters(in: .whitespaces)
+        return s.isEmpty ? "Teams Meeting" : s
+    }
+}

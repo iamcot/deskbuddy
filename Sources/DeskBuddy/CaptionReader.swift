@@ -1,258 +1,160 @@
 import AppKit
 import ApplicationServices
 
-// MARK: - CaptionReader
-// Đọc live captions từ Teams qua Accessibility API.
-// Poll 500ms → đọc AX rows → track theo CFHash(element) → emit khi câu ổn định.
+// MARK: - CaptionReader: đọc phụ đề Teams mỗi 500ms trên AXService.queue
 //
-// Element identity: Teams giữ nguyên AXUIElement object cho mỗi caption row
-// (confirmed 42/46 hashes stable 20/20 polls). Dùng CFHash làm row ID thay vì
-// so sánh text — tránh hoàn toàn vấn đề duplicate từ cửa sổ trượt.
+// Tìm khung phụ đề theo locator `captionContainer` (cache, kiểm tra lại bằng 1 call),
+// chụp AXNode có giới hạn, parse dòng (TeamsParse.captionRows), gán token bằng
+// CFEqual, đưa vào CaptionTracker → INSERT/UPDATE theo rowid.
 
 final class CaptionReader: @unchecked Sendable {
-    var onInsert: ((MeetingLine) -> Int64)?   // INSERT row, trả rowId
-    var onUpdate: ((Int64, String, Date) -> Void)?  // UPDATE rowId với text mới
-    var onLine: ((MeetingLine) -> Void)?      // legacy, không dùng
+    var onInsert: ((MeetingLine) -> Int64)?
+    var onUpdate: ((Int64, String, Date) -> Void)?
+    /// (số dòng đã lưu, đang thấy khung phụ đề) — gọi trên main mỗi khi đổi.
+    var onStats: (@MainActor @Sendable (Int, Bool) -> Void)?
     var onStopped: (@Sendable () -> Void)?
-    var initialContainer: AXUIElement?  // set by MeetingMonitor before start()
 
     private let meetingId: Int64
-    private let bundleId: String
+    private var ax: AXService { AXService.shared }
+    private var timer: DispatchSourceTimer?
+    private let tracker = CaptionTracker()
+    private var rowIds: [Int: Int64] = [:]
+    /// Phần tử dòng của snapshot trước + token đã gán.
+    private var prevElements: [(AXUIElement, Int)] = []
+    private var nextToken = 1
+    private var linesSaved = 0
+    private var containerVisible = false
+    private var lastStats: (Int, Bool) = (-1, false)
+    private var missingTicks = 0
+    private var recordURL: URL?
 
-    private var appElement: AXUIElement?
-    private var containerElement: AXUIElement?
-    private var axObserver: AXObserver?
-    private var pollTimer: DispatchSourceTimer?
-    private let queue = DispatchQueue(label: "vn.deskbuddy.captionreader", qos: .userInitiated)
+    static let recordSnapshotsKey = "deskbuddy.recordCaptionSnapshots"
 
-    // Element-based tracking: hash → entry
-    private var tracked: [CFHashCode: TrackedRow] = [:]
-    private var containerMissingCount = 0
-
-    init(meetingId: Int64, bundleId: String = "com.microsoft.teams2") {
+    init(meetingId: Int64) {
         self.meetingId = meetingId
-        self.bundleId = bundleId
-    }
-
-    // MARK: - Start / Stop
-
-    func logToFile(_ msg: String) {
-        let path = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".deskbuddy/caption_reader.log").path
-        let line = "\(Date()): \(msg)\n"
-        if let data = line.data(using: .utf8),
-           let fh = FileHandle(forWritingAtPath: path) {
-            fh.seekToEndOfFile(); fh.write(data); fh.closeFile()
-        } else {
-            FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
-        }
     }
 
     func start() {
-        let pid = NSWorkspace.shared.runningApplications
-            .first(where: { $0.bundleIdentifier == bundleId })?.processIdentifier
-        guard let pid else {
-            NSLog("[CaptionReader] start: Teams not found")
-            onStopped?()
-            return
+        DiagLog.write("meeting", "reader start meeting=\(meetingId)")
+        if UserDefaults.standard.bool(forKey: Self.recordSnapshotsKey) {
+            let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".deskbuddy/debug")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            recordURL = dir.appendingPathComponent("captions-\(meetingId).jsonl")
+            DiagLog.write("meeting", "recording snapshots → \(recordURL!.lastPathComponent)")
         }
-        let el = AXUIElementCreateApplication(pid)
-        AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
-        AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-        AXUIElementSetMessagingTimeout(el, 1.0)
-        queue.async { self.setup(pid: pid, appEl: el) }
+        let t = DispatchSource.makeTimerSource(queue: ax.queue)
+        t.schedule(deadline: .now() + 0.5, repeating: 0.5)
+        t.setEventHandler { [weak self] in self?.tick() }
+        t.resume()
+        timer = t
     }
 
     func stop() {
-        logToFile("stop() called")
-        queue.async { self.teardown() }
-    }
-
-    // MARK: - Setup
-
-    private func setup(pid: pid_t, appEl: AXUIElement) {
-        logToFile("setup pid=\(pid)")
-        Thread.sleep(forTimeInterval: 0.5)
-        appElement = appEl
-        if let c = initialContainer { containerElement = c; logToFile("using initialContainer") }
-
-        var obs: AXObserver?
-        AXObserverCreate(pid, { _, _, _, ctx in
-            guard let ctx = ctx else { return }
-            let reader = Unmanaged<CaptionReader>.fromOpaque(ctx).takeUnretainedValue()
-            reader.queue.async { reader.takeSnapshot() }
-        }, &obs)
-        axObserver = obs
-
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
-        timer.setEventHandler { [weak self] in self?.takeSnapshot() }
-        timer.resume()
-        pollTimer = timer
-
-        queue.asyncAfter(deadline: .now() + 1.0) { self.takeSnapshot() }
-    }
-
-    private func teardown() {
-        logToFile("teardown called")
-        pollTimer?.cancel()
-        pollTimer = nil
-        if let obs = axObserver {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        ax.queue.async { [weak self] in
+            guard let self else { return }
+            self.timer?.cancel(); self.timer = nil
+            DiagLog.write("meeting", "reader stop meeting=\(self.meetingId) lines=\(self.linesSaved)")
+            let cb = self.onStopped
+            DispatchQueue.main.async { cb?() }
         }
-        axObserver = nil
-        flushAllTracked()
-        DispatchQueue.main.async { [weak self] in self?.onStopped?() }
     }
 
-    // MARK: - Snapshot
+    // MARK: - Tick (trên ax.queue)
 
-    private func takeSnapshot() {
-        guard let app = appElement else { return }
-
-        if containerElement == nil {
-            containerElement = findCaptionContainer(in: app)
-            logToFile("re-find container: \(containerElement != nil ? "found" : "nil")")
-        }
-
-        guard let container = containerElement else {
-            containerMissingCount += 1
-            logToFile("container missing count=\(containerMissingCount)")
+    private func tick() {
+        guard let container = findContainer() else {
+            missingTicks += 1
+            if missingTicks == 1 || missingTicks % 120 == 0 {
+                DiagLog.write("meeting", "caption container missing ticks=\(missingTicks)")
+            }
+            setVisible(false)
             return
         }
-        containerMissingCount = 0
+        missingTicks = 0
+        setVisible(true)
 
-        var childrenRef: CFTypeRef?
-        let axResult = AXUIElementCopyAttributeValue(container, kAXChildrenAttribute as CFString, &childrenRef)
-        guard axResult == .success, let rows = childrenRef as? [AXUIElement] else {
-            if axResult == .invalidUIElement { containerElement = nil }
-            logToFile("snapshot axResult=\(axResult.rawValue)")
-            return
+        let limits = ax.target("captionContainer")?.snapshot ?? AXLimits(maxDepth: 6, maxNodes: 600, maxSeconds: 1)
+        let (node, elements) = ax.snapshot(container, limits: limits, elementsUpTo: 4)
+        let rows = TeamsParse.captionRows(node)
+
+        // Token theo CFEqual với phần tử dòng của snapshot trước.
+        var current: [(AXUIElement, Int)] = []
+        var obs: [CaptionObservation] = []
+        for r in rows {
+            var token: Int?
+            if let el = elements[r.path] {
+                if let match = prevElements.first(where: { CFEqual($0.0, el) }) {
+                    token = match.1
+                } else {
+                    token = nextToken; nextToken += 1
+                }
+                current.append((el, token!))
+            }
+            obs.append(CaptionObservation(token: token, speaker: r.speaker, text: r.text))
         }
+        prevElements = current
+        record(obs)
 
-        logToFile("snapshot rows=\(rows.count)")
-        processRows(rows)
-    }
-
-    // MARK: - Element-based tracking
-
-    private struct TrackedRow {
-        var hash: CFHashCode
-        var speaker: String?
-        var text: String
-        var firstSeen: Date
-        var lastChanged: Date
-        var rowId: Int64 = -1   // SQLite rowid sau khi INSERT
-    }
-
-    private func processRows(_ rows: [AXUIElement]) {
         let now = Date()
-        var seenHashes = Set<CFHashCode>()
-        var lastSpeaker: String? = nil
-
-        for row in rows {
-            let h = CFHash(row)
-            seenHashes.insert(h)
-
-            var rowChildrenRef: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(row, kAXChildrenAttribute as CFString, &rowChildrenRef) == .success,
-                  let children = rowChildrenRef as? [AXUIElement], children.count >= 2 else { continue }
-
-            let speaker = strAttr(children[0], kAXValueAttribute as String)?.nilIfEmpty
-                ?? strAttr(children[0], "AXTitle")?.nilIfEmpty
-                ?? lastSpeaker
-            let text = strAttr(children[1], kAXValueAttribute as String)
-                ?? strAttr(children[1], "AXTitle")
-                ?? ""
-            guard !text.isEmpty else { continue }
-            lastSpeaker = speaker
-
-            if var entry = tracked[h] {
-                if entry.text != text {
-                    // Text thay đổi → UPDATE row đã INSERT
-                    entry.text = text
-                    entry.lastChanged = now
-                    tracked[h] = entry
-                    if entry.rowId > 0 {
-                        onUpdate?(entry.rowId, text, now)
-                        logToFile("update rowId=\(entry.rowId) text='\(text.prefix(60))'")
-                    }
-                }
-            } else {
-                // Row mới → INSERT ngay
-                var entry = TrackedRow(hash: h, speaker: speaker, text: text,
-                                       firstSeen: now, lastChanged: now)
-                let line = MeetingLine(meetingId: meetingId, startTs: now, endTs: now,
-                                       speaker: speaker, text: text)
+        for ev in tracker.ingest(obs) {
+            switch ev {
+            case .insert(let id, let speaker, let text):
+                let line = MeetingLine(meetingId: meetingId, startTs: now, endTs: now, speaker: speaker, text: text)
                 let rowId = onInsert?(line) ?? -1
-                entry.rowId = rowId
-                tracked[h] = entry
-                logToFile("insert rowId=\(rowId) speaker='\(speaker ?? "?")' text='\(text.prefix(60))'")
+                if rowId > 0 { rowIds[id] = rowId; linesSaved += 1 }
+                else { DiagLog.write("meeting", "INSERT failed meeting=\(meetingId)") }
+            case .update(let id, let text):
+                if let rowId = rowIds[id] { onUpdate?(rowId, text, now) }
             }
         }
-
-        // Row biến mất → không cần làm gì (đã INSERT, text cuối đã UPDATE)
-        for h in tracked.keys where !seenHashes.contains(h) {
-            tracked.removeValue(forKey: h)
-        }
+        publishStats()
     }
 
-    private func flushAllTracked() {
-        // Tất cả row đã được INSERT ngay khi thấy, không cần flush
-        tracked.removeAll()
-    }
+    private var cached: AXUIElement?
+    private var lastSearch = Date.distantPast
 
-    // MARK: - Locator
-
-    private func findCaptionContainer(in app: AXUIElement) -> AXUIElement? {
-        var windowsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-              let windows = windowsRef as? [AXUIElement], !windows.isEmpty else { return nil }
-
-        for win in windows {
-            for waPath in [[0,1,0,0,0,0], [0,0,1,0,0,0]] {
-                if let webArea = navigateTo(win, path: waPath),
-                   strAttr(webArea, kAXRoleAttribute as String) == "AXWebArea" {
-                    if let container = navigateTo(webArea, path: [0,0,0,4,0,0,0,2,0,0,0]) {
-                        if isCaptionContainer(container) { return container }
-                    }
-                }
-            }
+    /// Container đã cache còn sống → dùng luôn (1 call). Mất → tìm lại, tối đa mỗi 5s.
+    private func findContainer() -> AXUIElement? {
+        if let c = cached, ax.isAlive(c) { return c }
+        cached = nil
+        guard Date().timeIntervalSince(lastSearch) >= 5 else { return nil }
+        lastSearch = Date()
+        guard let pair = try? ax.teamsApp() else { return nil }
+        let app = pair.0
+        var wins = ax.meetingWindows(app)
+        if let main = ax.mainWindow(app), !wins.contains(where: { CFEqual($0, main) }) { wins.append(main) }
+        for w in wins {
+            guard let wa = ax.webArea(of: w) else { continue }
+            if let c = ax.locate("captionContainer", under: wa) { cached = c; return c }
         }
         return nil
     }
 
-    private func navigateTo(_ el: AXUIElement, path: [Int]) -> AXUIElement? {
-        var cur = el
-        for idx in path {
-            var ref: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
-                  let children = ref as? [AXUIElement], idx < children.count else { return nil }
-            cur = children[idx]
+    private func setVisible(_ v: Bool) {
+        guard v != containerVisible else { return }
+        containerVisible = v
+        DiagLog.write("meeting", "caption container \(v ? "found" : "lost")")
+        publishStats()
+    }
+
+    private func publishStats() {
+        let s = (linesSaved, containerVisible)
+        guard s != lastStats else { return }
+        lastStats = s
+        let cb = onStats
+        Task { @MainActor in cb?(s.0, s.1) }
+    }
+
+    /// Chế độ debug: ghi mọi snapshot vào ~/.deskbuddy/debug/captions-<id>.jsonl (MEETINGS B.4).
+    private func record(_ obs: [CaptionObservation]) {
+        guard let url = recordURL else { return }
+        struct Line: Encodable { let ts: Double; let rows: [CaptionObservation] }
+        guard let data = try? JSONEncoder().encode(Line(ts: Date().timeIntervalSince1970, rows: obs)) else { return }
+        var line = data; line.append(0x0A)
+        if let fh = FileHandle(forWritingAtPath: url.path) {
+            fh.seekToEndOfFile(); fh.write(line); fh.closeFile()
+        } else {
+            FileManager.default.createFile(atPath: url.path, contents: line)
         }
-        return cur
     }
-
-    private func isCaptionContainer(_ el: AXUIElement) -> Bool {
-        var childrenRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
-              let rows = childrenRef as? [AXUIElement], !rows.isEmpty else { return false }
-        if let first = rows.first {
-            var fc: CFTypeRef?
-            if AXUIElementCopyAttributeValue(first, kAXChildrenAttribute as CFString, &fc) == .success,
-               let children = fc as? [AXUIElement], children.count >= 2 { return true }
-        }
-        return false
-    }
-
-    private func strAttr(_ el: AXUIElement, _ attr: String) -> String? {
-        var val: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &val) == .success, let v = val else { return nil }
-        if CFGetTypeID(v) == CFStringGetTypeID() { return v as? String }
-        return nil
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

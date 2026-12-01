@@ -131,11 +131,11 @@ struct MascotBody: View {
         let aspect = imgSize.height / max(imgSize.width, 1)
         let w = item.def.scale * size
         let h = w * aspect
-        let sx = item.slotPoint.x * size
-        let sy = item.slotPoint.y * size
-        // tâm item sao cho pivot trùng điểm slot
-        let cx = sx + (0.5 - item.def.pivot.x) * w
-        let cy = sy + (0.5 - item.def.pivot.y) * h
+        // tâm item sao cho pivot trùng điểm slot (cả nhóm đã được lật ở ngoài → flipped: false)
+        let c = MascotGeometry(size: size, padding: 0, flipped: false)
+            .itemCenter(slot: item.slotPoint, pivot: item.def.pivot, itemSize: CGSize(width: w, height: h))
+        let cx = c.x
+        let cy = c.y
 
         Image(nsImage: item.image)
             .interpolation(.none)

@@ -18,8 +18,8 @@ final class AppSocketServer: @unchecked Sendable {
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "vn.deskbuddy.socket", qos: .userInitiated)
     private let clientQueue = DispatchQueue(label: "vn.deskbuddy.socket.client", qos: .userInitiated, attributes: .concurrent)
-    // Serial queue for all AX operations — AX cannot handle concurrent calls to same app
-    let axQueue = DispatchQueue(label: "vn.deskbuddy.ax", qos: .userInitiated)
+    // Mọi lệnh AX chạy trên MỘT serial queue dùng chung với MeetingMonitor/CaptionReader.
+    var axQueue: DispatchQueue { AXService.shared.queue }
 
     // Dispatcher: method name → handler
     private var handlers: [String: ([String: Any]) throws -> Any] = [:]

@@ -580,6 +580,8 @@ struct ChatView: View {
             onSend("[actions] Dùng get_meeting_actions(mine_only: true) để lấy action items của tôi.", [])
         case "restart":
             model.restartBrain?()
+        case "diag":
+            model.runSelfCheck?()
         default:
             break
         }

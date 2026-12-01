@@ -28,8 +28,13 @@ final class MeetingStore: @unchecked Sendable {
     static let shared = MeetingStore()
 
     private var db: OpaquePointer?
-    private let dbURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".deskbuddy/inbox.db")
+    /// Database SQLite duy nhất của app (DECISIONS §1).
+    static let dbPath = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".deskbuddy/inbox.db").path
+    private let dbURL = URL(fileURLWithPath: MeetingStore.dbPath)
+    /// Số ngày giữ transcript (MEETINGS: mặc định 30). Tóm tắt (file .md) vẫn giữ.
+    static let retentionDaysKey = "deskbuddy.transcriptRetentionDays"
+    private(set) var openError: String?
     private let queue = DispatchQueue(label: "vn.deskbuddy.meetingstore", qos: .utility)
 
     private init() {
@@ -39,10 +44,13 @@ final class MeetingStore: @unchecked Sendable {
     // MARK: - Open + Migrate
 
     private func openAndMigrate() {
+        try? FileManager.default.createDirectory(at: dbURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard sqlite3_open(dbURL.path, &db) == SQLITE_OK else {
-            NSLog("[MeetingStore] Cannot open DB: %s", String(cString: sqlite3_errmsg(db)))
+            openError = String(cString: sqlite3_errmsg(db))
+            DiagLog.write("db", "cannot open DB: \(openError ?? "?")")
             return
         }
+        sqlite3_busy_timeout(db, 2000)
         exec("PRAGMA journal_mode=WAL")
         exec("PRAGMA foreign_keys=ON")
 
@@ -58,6 +66,73 @@ final class MeetingStore: @unchecked Sendable {
             migrate1()
             exec("INSERT OR REPLACE INTO schema_version VALUES (1)")
         }
+        if version < 2 {
+            migrate2()
+            exec("INSERT OR REPLACE INTO schema_version VALUES (2)")
+            DiagLog.write("db", "migrated to schema 2 (tasks, inbox)")
+        }
+    }
+
+    /// v2: bảng tasks (thay tasks.json) + bảng inbox (trước do MCP tự CREATE ngoài migration).
+    private func migrate2() {
+        exec("""
+        CREATE TABLE IF NOT EXISTS tasks (
+            id          TEXT PRIMARY KEY,
+            json        TEXT NOT NULL,
+            status      TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        )
+        """)
+        exec("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS inbox USING fts5(
+            id UNINDEXED,
+            date UNINDEXED,
+            category,
+            topic,
+            people,
+            tags,
+            action_items,
+            links,
+            content
+        )
+        """)
+    }
+
+    // MARK: - Retention + health
+
+    /// Xoá transcript cũ hơn N ngày (mặc định 30). Dòng phụ đề và action xoá theo cascade.
+    /// Tóm tắt nằm ở ~/.deskbuddy/meetings/<id>_summary.md nên vẫn còn.
+    func purgeOldTranscripts() {
+        let days = UserDefaults.standard.object(forKey: Self.retentionDaysKey) as? Int ?? 30
+        guard days > 0 else { return }
+        let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
+        queue.sync {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "DELETE FROM meetings WHERE started_at < ? AND status != 'recording'", -1, &stmt, nil) == SQLITE_OK else { return }
+            defer { sqlite3_finalize(stmt) }
+            bind(stmt, 1, iso(cutoff))
+            if sqlite3_step(stmt) == SQLITE_DONE {
+                let n = sqlite3_changes(db)
+                if n > 0 { DiagLog.write("db", "purged \(n) meetings older than \(days) days") }
+            }
+        }
+    }
+
+    /// nil = ổn; chuỗi = mô tả lỗi (cho tự kiểm tra).
+    func healthCheck() -> String? {
+        if let e = openError { return "Không mở được database: \(e)" }
+        return queue.sync {
+            let v = queryInt("SELECT MAX(version) FROM schema_version") ?? 0
+            if v < 2 { return "Database ở schema \(v), cần 2" }
+            if queryInt("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('meetings','meeting_lines','tasks','inbox')") != 4 {
+                return "Thiếu bảng trong database"
+            }
+            return nil
+        }
+    }
+
+    func countLines(meetingId: Int64) -> Int {
+        queue.sync { queryInt("SELECT COUNT(*) FROM meeting_lines WHERE meeting_id=\(meetingId)") ?? 0 }
     }
 
     private func migrate1() {

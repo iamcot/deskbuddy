@@ -23,9 +23,9 @@ let package = Package(
         .executableTarget(
             name: "DeskBuddyMCP",
             path: "Sources/DeskBuddyMCP",
+            // DECISIONS §3: MCP KHÔNG dùng AX — chỉ gọi app qua socket.
             linkerSettings: [
                 .linkedLibrary("sqlite3"),
-                .linkedFramework("ApplicationServices"),
             ]
         ),
         .testTarget(
