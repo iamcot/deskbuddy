@@ -96,9 +96,7 @@ final class CaptionReader: @unchecked Sendable {
 
         guard let container = containerElement else {
             containerMissingCount += 1
-            if containerMissingCount >= 360 { // 3 phút không tìm lại được → stop
-                teardown()
-            }
+            // Không tự stop — MeetingMonitor.poll() sẽ quyết định khi nào dừng
             return
         }
         containerMissingCount = 0

@@ -14,8 +14,9 @@ final class MeetingMonitor {
     private var pollTimer: Timer?
     private var captionReader: CaptionReader?
     private var activeMeetingId: Int64?
-    private var promptedMeetingKey: String?   // title+startDate to avoid re-prompting
+    private var promptedMeetingKey: String?
     private var noCapsBubbleShown = false
+    private var captionGoneCount = 0
     private let bundleId = "com.microsoft.teams2"
 
     func start() {
@@ -115,6 +116,7 @@ final class MeetingMonitor {
 
         if captionVisible {
             noCapsBubbleShown = false
+            captionGoneCount = 0
             if captionReader == nil {
                 // Not recording yet — prompt
                 let title = detectMeetingTitle(appEl) ?? "Teams Meeting"
@@ -130,7 +132,13 @@ final class MeetingMonitor {
                 }
             }
         } else {
-            if captionReader == nil {
+            if captionReader != nil {
+                // Đang ghi nhưng caption biến mất — đếm, stop sau 60s
+                captionGoneCount += 1
+                if captionGoneCount >= 12 { // 12 * 5s = 60s
+                    forceStop()
+                }
+            } else {
                 // Teams running but no captions
                 let inMeeting = isInMeeting(appEl)
                 if inMeeting && !noCapsBubbleShown {
