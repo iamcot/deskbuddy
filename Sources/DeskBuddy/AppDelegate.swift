@@ -96,13 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Cửa sổ nhân vật
         panel = MascotPanel(model: model) { [weak self] in
-            guard let self else { return }
-            // Tap pet khi đang ghi → dừng recording thay vì mở chat
-            if self.model.isRecording {
-                self.meetingMonitor.forceStop()
-            } else {
-                self.toggleDetail()
-            }
+            self?.toggleDetail()
         }
         panel.show()
 

@@ -102,6 +102,10 @@ struct MeetingBarView: View {
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
             Spacer()
+            Button("Catch up") {
+                onSendPrompt?("[catchup] Tóm tắt nhanh transcript cuộc họp #\(meetingId) đến giờ này.")
+            }
+            .buttonStyle(MeetingBarButtonStyle(color: .secondary))
             Button("Summary") {
                 onSendPrompt?("[meeting-summary] Tóm tắt cuộc họp #\(meetingId). Dùng get_transcript rồi save_meeting_summary.")
             }
