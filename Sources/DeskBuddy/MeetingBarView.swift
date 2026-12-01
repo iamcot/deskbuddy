@@ -31,6 +31,11 @@ struct MeetingBarView: View {
                 elapsed = Int(Date().timeIntervalSince(startedAt))
             }
         }
+        .onAppear {
+            if case .recording(_, _, let startedAt) = state {
+                elapsed = Int(Date().timeIntervalSince(startedAt))
+            }
+        }
     }
 
     // MARK: - States
