@@ -183,11 +183,7 @@ final class MeetingMonitor {
                 var childrenRef: CFTypeRef?
                 guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
                       let rows = childrenRef as? [AXUIElement], !rows.isEmpty else { continue }
-                if let first = rows.first {
-                    var fc: CFTypeRef?
-                    if AXUIElementCopyAttributeValue(first, kAXChildrenAttribute as CFString, &fc) == .success,
-                       let children = fc as? [AXUIElement], children.count >= 2 { return true }
-                }
+                return true  // container exists with rows = captions visible
             }
         }
         return false
