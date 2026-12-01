@@ -24,7 +24,10 @@ struct SlashMenuView: View {
     @Binding var selectedIndex: Int
     var onSelect: (SlashCommand) -> Void
 
-    var filtered: [SlashCommand] {
+    var filtered: [SlashCommand] { Self.filter(query) }
+
+    /// Dùng chung cho menu, ↑↓ và Enter để chỉ số chọn luôn khớp với danh sách đang hiện.
+    static func filter(_ query: String) -> [SlashCommand] {
         if query.isEmpty { return allSlashCommands }
         return allSlashCommands.filter {
             $0.id.hasPrefix(query.lowercased()) || $0.label.contains(query.lowercased())

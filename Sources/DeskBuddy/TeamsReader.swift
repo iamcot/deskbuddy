@@ -233,10 +233,16 @@ enum TeamsReader {
 
     private static func waitForChat(_ title: String, win: AXUIElement, timeout: TimeInterval = 3) -> Bool {
         let end = Date().addingTimeInterval(timeout)
+        var cur = ""
         while Date() < end {
-            if TeamsParse.chatTitle(fromWindowTitle: ax.title(win)) == title { return true }
+            cur = TeamsParse.chatTitle(fromWindowTitle: ax.title(win))
+            if cur == title { return true }
+            // Tên dòng nhóm bị rút gọn ("Bui, An, +8") có thể khác tiêu đề cửa sổ một chút.
+            if !cur.isEmpty, title.count >= 4, cur.contains(title) || title.contains(cur), cur.count >= 4 { return true }
             Thread.sleep(forTimeInterval: 0.15)
         }
+        // Không ghi tên chat vào log (bộ chẩn đoán mặc định không chứa nội dung).
+        DiagLog.write("teams", "open chat timeout wantLen=\(title.count) gotLen=\(cur.count) winParts=\(ax.title(win).components(separatedBy: " | ").count)")
         return false
     }
 

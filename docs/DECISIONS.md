@@ -112,3 +112,4 @@
 ## Cây chat Teams lồng nhau (2026-12-01, từ diag 230053)
 - Danh sách chat là AXOutline có dòng mục ("Quick views", "Favorites", "Chats", "Teams and channels"); dòng chat nằm **bên trong** dòng mục. Tìm dòng chat phải đi vào các dòng không parse được thành chat (`AXService.search(descendInto:)`), không dừng ở dòng đầu tiên khớp.
 - Tên dòng có thể bắt đầu bằng "Unread message " hoặc "Favorites " trước loại chat; kênh (Channel/Shared Channel) không tính là chat.
+- Teams 26304+ đặt tiêu đề cửa sổ là "Chat | X" (bỏ "| Microsoft Teams"). `chatTitle(fromWindowTitle:)` phải nhận cả hai dạng; nếu không, mọi lần mở chat đều bị coi là thất bại.

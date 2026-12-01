@@ -102,6 +102,9 @@ final class TeamsParseTests: XCTestCase {
 
     func testWindowTitles() {
         XCTAssertEqual(TeamsParse.chatTitle(fromWindowTitle: "Chat | La, Vy | Microsoft Teams"), "La, Vy")
+        // Teams 26304+: không còn hậu tố "| Microsoft Teams"
+        XCTAssertEqual(TeamsParse.chatTitle(fromWindowTitle: "Chat | Team Bún Sprint Daily"), "Team Bún Sprint Daily")
+        XCTAssertEqual(TeamsParse.chatTitle(fromWindowTitle: "Chat | A | B | Microsoft Teams"), "A | B")
         XCTAssertEqual(TeamsParse.meetingTitle(fromWindowTitle: "Sprint review | Microsoft Teams"), "Sprint review")
     }
 

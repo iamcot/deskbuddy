@@ -394,10 +394,12 @@ enum TeamsParse {
     // MARK: Window title
 
     /// "Chat | Họ, Tên | Microsoft Teams" → "Họ, Tên".
+    /// "Chat | X | Microsoft Teams" (bản cũ) hoặc "Chat | X" (Teams 26304+) → "X".
     static func chatTitle(fromWindowTitle t: String) -> String {
-        let parts = t.components(separatedBy: " | ")
-        guard parts.count >= 3 else { return parts.first ?? t }
-        return parts[1..<(parts.count - 1)].joined(separator: " | ")
+        var parts = t.components(separatedBy: " | ")
+        if parts.count >= 2, parts.last?.contains("Microsoft Teams") == true { parts.removeLast() }
+        if parts.count >= 2 { parts.removeFirst() }   // tên tab: "Chat"
+        return parts.joined(separator: " | ").trimmingCharacters(in: .whitespaces)
     }
 
     /// Tên cuộc họp từ tiêu đề cửa sổ: bỏ hậu tố " | Microsoft Teams".

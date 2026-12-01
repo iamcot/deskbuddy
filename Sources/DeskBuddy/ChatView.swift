@@ -371,9 +371,22 @@ struct ChatView: View {
                         model.pendingTexts.append(text)
                     },
                     onSlashQuery: { query in
+                        if query != slashQuery { slashSelectedIndex = 0 }
                         withAnimation(.easeInOut(duration: 0.15)) {
                             slashQuery = query
                         }
+                    },
+                    onSlashKey: { delta in
+                        guard let q = slashQuery else { return false }
+                        let visible = SlashMenuView.filter(q)
+                        guard !visible.isEmpty else { return false }
+                        if delta == 0 {
+                            executeSlashCommand(visible[min(slashSelectedIndex, visible.count - 1)])
+                        } else {
+                            // Vòng quanh: ↑ ở dòng đầu → dòng cuối.
+                            slashSelectedIndex = (min(slashSelectedIndex, visible.count - 1) + delta + visible.count) % visible.count
+                        }
+                        return true
                     },
                     history: InputHistory.load()
                 )
@@ -524,10 +537,7 @@ struct ChatView: View {
     private func sendNow() {
         // Nếu đang có slash menu và user nhấn Enter → execute command thay vì send
         if slashQuery != nil {
-            let visible = allSlashCommands.filter {
-                let q = slashQuery ?? ""
-                return q.isEmpty || $0.id.hasPrefix(q.lowercased())
-            }
+            let visible = SlashMenuView.filter(slashQuery ?? "")
             if slashSelectedIndex < visible.count {
                 executeSlashCommand(visible[slashSelectedIndex])
                 return

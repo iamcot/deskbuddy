@@ -26,6 +26,8 @@ struct ChatInputView: NSViewRepresentable {
     var onSend: () -> Void = {}
     var onLongPaste: ((String) -> Void)?
     var onSlashQuery: ((String?) -> Void)?  // nil = ẩn menu, String = query sau "/"
+    /// ↑ (-1) / ↓ (+1) / Tab (0 = chọn) khi menu lệnh "/" đang mở. Trả true nếu đã xử lý.
+    var onSlashKey: ((Int) -> Bool)?
     /// Tin người dùng đã gửi, cũ → mới. ↑ khi ô trống gọi lại tin trước, ↓ đi tới / về bản nháp.
     var history: [String] = []
 
@@ -165,6 +167,13 @@ struct ChatInputView: NSViewRepresentable {
             if selector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) {
                 parent.onSend()
                 return true
+            }
+            // Menu lệnh "/" đang mở (một dòng, bắt đầu bằng "/") → ↑↓ chọn lệnh, Tab chọn.
+            let s = textView.string
+            if s.hasPrefix("/"), !s.contains("\n"), let k = parent.onSlashKey {
+                if selector == #selector(NSResponder.moveUp(_:)), k(-1) { return true }
+                if selector == #selector(NSResponder.moveDown(_:)), k(1) { return true }
+                if selector == #selector(NSResponder.insertTab(_:)), k(0) { return true }
             }
             if selector == #selector(NSResponder.moveUp(_:)) { return recallHistory(textView, older: true) }
             if selector == #selector(NSResponder.moveDown(_:)) { return recallHistory(textView, older: false) }
