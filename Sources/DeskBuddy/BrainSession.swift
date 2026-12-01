@@ -87,7 +87,9 @@ final class BrainSession: @unchecked Sendable {
             "--include-partial-messages",
             "--replay-user-messages",
             "--permission-mode", "default",
-            "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,WebFetch,ListAgents,SendMessage,mcp__deskbuddy__add_task,mcp__deskbuddy__list_tasks,mcp__deskbuddy__update_task,mcp__deskbuddy__log_progress,mcp__deskbuddy__complete_task,mcp__deskbuddy__delete_task,mcp__deskbuddy__read_ledger",
+            "--allowedTools", "Read,Glob,Grep,Write,Edit,Bash,ListAgents,SendMessage,mcp__deskbuddy__add_task,mcp__deskbuddy__list_tasks,mcp__deskbuddy__update_task,mcp__deskbuddy__log_progress,mcp__deskbuddy__complete_task,mcp__deskbuddy__delete_task,mcp__deskbuddy__read_ledger",
+            // DECISIONS §2: không kết nối mạng ra ngoài ngoài proxy AI công ty.
+            "--disallowedTools", "WebFetch,WebSearch",
             "--strict-mcp-config", "--mcp-config", Self.mcpConfig(),
             "--append-system-prompt", Self.systemPrompt,
         ]
@@ -443,13 +445,13 @@ final class BrainSession: @unchecked Sendable {
     You are the user's coordination assistant, embodied as a small desktop character.
     You have two jobs:
     1. COORDINATE the user's Claude Code sessions running in different repos.
-    2. Be a hands-on assistant: you can read/write files, run commands, and search the web.
+    2. Be a hands-on assistant: you can read/write files, and run commands. You have NO web access
+       (company policy: no network calls except the AI proxy).
 
     Tools:
     - ListAgents: list the other running Claude Code sessions (name, idle/busy status).
     - SendMessage: message a session by name. Use notify_when_idle, or wait, to get its reply.
     - Read / Glob / Grep / Write / Edit / Bash: inspect and do real work.
-    - WebFetch: look things up on the web when useful.
 
     YOUR WORKSPACE (important):
     - Your current directory is your own scratch workspace (~/.deskbuddy/workspace).
