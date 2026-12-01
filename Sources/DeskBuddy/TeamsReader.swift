@@ -94,8 +94,25 @@ enum TeamsReader {
             acc = Array(fresh) + acc
             fresh.forEach { seen.insert(key($0)) }
         }
-        DiagLog.write("teams", "scrollBack scrolls=\(scrolls) msgs=\(acc.count) reached=\(older(acc))")
+        let back = scrolls > 0 ? scrollToBottom(container: container, newest: initial.last.map(key), key: key) : true
+        DiagLog.write("teams", "scrollBack scrolls=\(scrolls) msgs=\(acc.count) reached=\(older(acc)) bottom=\(back)")
         return (acc, scrolls, older(acc))
+    }
+
+    /// Đọc xong thì cuộn về tin mới nhất như lúc đầu (người dùng muốn; và "Mark as unread" bấm trên tin cuối).
+    /// Lặp AXScrollToVisible trên tin dưới cùng đang có cho tới khi tin mới nhất lúc đầu hiện lại.
+    private static func scrollToBottom(container: AXUIElement, newest: String?,
+                                       key: (TeamsParse.Message) -> String) -> Bool {
+        guard let t = ax.target("chatMessages"), let m = t.item else { return false }
+        for _ in 0..<25 {
+            let (node, _) = ax.snapshot(container, limits: t.snapshot ?? .snapshot)
+            if let n = newest, TeamsParse.chatMessages(node).last.map(key) == n { return true }
+            let hits = ax.search(from: container, match: m, limits: t.search ?? .search,
+                                 prune: Set(t.prune ?? [])).hits
+            guard let bottom = hits.last, ax.perform(bottom.element, "AXScrollToVisible") else { return false }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
     }
 
     // MARK: Mở chat khác, đọc, trả lại trạng thái
