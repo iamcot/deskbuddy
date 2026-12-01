@@ -146,7 +146,7 @@ final class MeetingMonitor {
         MeetingStore.shared.endMeeting(mid, at: Date())
         activeMeetingId = nil
         manualRecording = false
-        DiagLog.write("meeting", "recording ended meeting=\(mid)")
+        DiagLog.write("meeting", "recording ended meeting=\(mid) lines=\(MeetingStore.shared.countLines(meetingId: mid))")
         onRecordingEnded?(mid)
     }
 
