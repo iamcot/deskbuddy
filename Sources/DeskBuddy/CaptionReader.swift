@@ -30,8 +30,20 @@ final class CaptionReader: @unchecked Sendable {
 
     // MARK: - Start / Stop
 
+    private func logToFile(_ msg: String) {
+        let path = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".deskbuddy/caption_reader.log").path
+        let line = "\(Date()): \(msg)\n"
+        if let data = line.data(using: .utf8),
+           let fh = FileHandle(forWritingAtPath: path) {
+            fh.seekToEndOfFile(); fh.write(data); fh.closeFile()
+        } else {
+            FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
+        }
+    }
+
     func start() {
-        // Lấy PID trên main thread (NSWorkspace là MainActor)
+        // Lấy PID và tạo app element trên main thread
         let pid = NSWorkspace.shared.runningApplications
             .first(where: { $0.bundleIdentifier == bundleId })?.processIdentifier
         guard let pid else {
@@ -39,21 +51,25 @@ final class CaptionReader: @unchecked Sendable {
             onStopped?()
             return
         }
-        queue.async { self.setup(pid: pid) }
+        // Set AX enhancements trên main thread — cần thiết trước khi navigate
+        let el = AXUIElementCreateApplication(pid)
+        AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
+        AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+        AXUIElementSetMessagingTimeout(el, 1.0)
+        queue.async { self.setup(pid: pid, appEl: el) }
     }
 
     func stop() {
+        logToFile("stop() called")
         queue.async { self.teardown() }
     }
 
     // MARK: - Setup
 
-    private func setup(pid: pid_t) {
-        let el = AXUIElementCreateApplication(pid)
-        AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
-        AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
-        AXUIElementSetMessagingTimeout(el, 0.5)
-        appElement = el
+    private func setup(pid: pid_t, appEl: AXUIElement) {
+        logToFile("setup pid=\(pid)")
+        Thread.sleep(forTimeInterval: 0.5)  // brief wait after setting AX enhancements
+        appElement = appEl
 
         // Register AXObserver — dùng passUnretained, lifetime được đảm bảo bởi pollTimer
         var obs: AXObserver?
@@ -77,6 +93,7 @@ final class CaptionReader: @unchecked Sendable {
     }
 
     private func teardown() {
+        logToFile("teardown called")
         pollTimer?.cancel()
         pollTimer = nil
         if let obs = axObserver {
@@ -96,11 +113,12 @@ final class CaptionReader: @unchecked Sendable {
         // Re-find container if nil or invalid
         if containerElement == nil {
             containerElement = findCaptionContainer(in: app)
+            logToFile("re-find container: \(containerElement != nil ? "found" : "nil")")
         }
 
         guard let container = containerElement else {
             containerMissingCount += 1
-            // Không tự stop — MeetingMonitor.poll() sẽ quyết định khi nào dừng
+            logToFile("container missing count=\(containerMissingCount)")
             return
         }
         containerMissingCount = 0

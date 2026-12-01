@@ -7,6 +7,11 @@ struct MeetingBarView: View {
     var onStop: (() -> Void)?
     var onSendPrompt: ((String) -> Void)?
 
+    private var isRecording: Bool {
+        if case .recording = state { return true }
+        return false
+    }
+
     @State private var elapsed: Int = 0
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -36,6 +41,7 @@ struct MeetingBarView: View {
                 elapsed = Int(Date().timeIntervalSince(startedAt))
             }
         }
+        .id("meetingbar-\(isRecording)")  // force recreate khi state thay đổi
     }
 
     // MARK: - States

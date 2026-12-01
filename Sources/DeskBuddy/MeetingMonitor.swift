@@ -154,6 +154,7 @@ final class MeetingMonitor {
     // MARK: - Recording
 
     private func startRecording(title: String) {
+        captionGoneCount = 0  // reset counter khi bắt đầu ghi
         let mid = MeetingStore.shared.createMeeting(title: title, startedAt: Date(),
                                                      calendarEventId: nil)
         guard mid > 0 else { return }
