@@ -161,9 +161,23 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
     webAreaCache = nil  // always fresh — different WebArea than listChats
     let webArea = try teamsWebAreaEl()
 
-    // Find message container: BFS looking for a node with multiple AXHeading children
-    // (Teams renders messages as AXHeading with "text by sender" format)
+    // Try known fixed paths first (faster than BFS)
+    // Chat: [0,0,0,0,6,0,0,0,0,0,0,0,2], Channel: [0,0,0,0,6,0,0,0,0,0,2,0,2]
     var msgContainer: AXUIElement?
+    for path in [[0,0,0,0,6,0,0,0,0,0,0,0,2], [0,0,0,0,6,0,0,0,0,0,2,0,2],
+                 [0,0,0,0,6,0,0,0,0,0,2,0], [0,0,0,0,6,0,0,0,0,0,0,0]] {
+        if let node = axNavEl(webArea, path), !axChildrenEl(node).isEmpty {
+            let children = axChildrenEl(node)
+            let headingsWithBy = children.prefix(10).filter { child in
+                axStrEl(child, kAXRoleAttribute as String) == "AXHeading" &&
+                (axStrEl(child, "AXTitle") ?? "").contains(" by ")
+            }.count
+            if headingsWithBy >= 1 { msgContainer = node; break }
+        }
+    }
+
+    // BFS fallback
+    if msgContainer == nil {
     let deadline = Date().addingTimeInterval(4.0)
     var nodeCount = 0
     struct BFSNode2 { let el: AXUIElement; let depth: Int }
@@ -190,10 +204,11 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
             bfsQ2.append(BFSNode2(el: child, depth: node.depth + 1))
         }
     }
+    } // end BFS fallback
 
     guard let msgContainer else {
         throw NSError(domain: "vn.deskbuddy", code: 4,
-                      userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first (searched \(nodeCount) nodes)"])
+                      userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first"])
     }
 
     let children = axChildrenEl(msgContainer)
