@@ -107,6 +107,8 @@ final class MeetingMonitor {
 
         let pid = app.processIdentifier
         let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
+        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
         AXUIElementSetMessagingTimeout(appEl, 0.5)
 
         let captionVisible = isCaptionContainerVisible(appEl)
