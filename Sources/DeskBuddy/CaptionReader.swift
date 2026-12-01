@@ -244,18 +244,17 @@ final class CaptionReader: @unchecked Sendable {
     private func commitEntry(_ entry: OpenEntry, endTs: Date) {
         guard !entry.text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
 
-        // Dedup against last 5 finalized: skip if text is substring of existing or vice versa
         let text = entry.text
-        for recent in finalized.suffix(5) {
-            guard recent.speaker == entry.speaker else { continue }
-            if recent.text.contains(text) || text.contains(recent.text) {
-                // Keep longer version — if new is longer, update last finalized
-                if text.count > recent.text.count,
-                   let last = finalized.indices.last(where: { finalized[$0].speaker == entry.speaker }) {
-                    finalized[last] = FinalizedEntry(speaker: entry.speaker, text: text,
-                                                     startTs: recent.startTs, endTs: endTs)
-                    // Re-emit update — in production would need rowid update; for now skip
-                }
+        // Dedup: scan all finalized within last 5 minutes for same speaker
+        let cutoff = endTs.addingTimeInterval(-300)
+        for (i, recent) in finalized.enumerated() {
+            guard recent.speaker == entry.speaker, recent.endTs >= cutoff else { continue }
+            if recent.text == text { return }  // exact duplicate
+            if recent.text.contains(text) { return }  // new is substring of existing
+            if text.contains(recent.text) {
+                // New is longer — update in place (no re-emit, DB row already written)
+                finalized[i] = FinalizedEntry(speaker: entry.speaker, text: text,
+                                              startTs: recent.startTs, endTs: endTs)
                 return
             }
         }
@@ -263,8 +262,7 @@ final class CaptionReader: @unchecked Sendable {
         let line = FinalizedEntry(speaker: entry.speaker, text: text,
                                   startTs: entry.firstSeen, endTs: endTs)
         finalized.append(line)
-        // Keep only last 50 for dedup
-        if finalized.count > 50 { finalized.removeFirst() }
+        if finalized.count > 200 { finalized.removeFirst(50) }
 
         onLine?(MeetingLine(meetingId: meetingId, startTs: line.startTs, endTs: line.endTs,
                             speaker: line.speaker, text: line.text))
