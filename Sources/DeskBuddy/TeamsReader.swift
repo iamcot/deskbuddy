@@ -442,18 +442,39 @@ func teamsListChatsAX(filter: String?, limit: Int?) throws -> [[String: Any]] {
 
 func teamsListCalendarAX(date: String?) throws -> [[String: Any]] {
     webAreaCache = nil
-    let webArea = try teamsWebAreaEl()
 
-    // BFS to find AXButton elements with calendar event format "Title, HH:mm to HH:mm, ..."
-    // depth ≤ 20, ≤ 3000 nodes, ≤ 5s
+    // Fresh app element with AX enhancements for calendar
+    let apps = NSWorkspace.shared.runningApplications
+    guard let app = apps.first(where: { $0.bundleIdentifier == "com.microsoft.teams2" })
+                 ?? apps.first(where: { $0.localizedName?.lowercased().contains("teams") == true })
+    else {
+        throw NSError(domain: "vn.deskbuddy", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams is not running"])
+    }
+    let appEl = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
+    AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+    AXUIElementSetMessagingTimeout(appEl, 2.0)
+    Thread.sleep(forTimeInterval: 2.0)  // wait for calendar to render AX
+
+    var winRef: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &winRef) == .success,
+          let wins = winRef as? [AXUIElement], !wins.isEmpty else {
+        throw NSError(domain: "vn.deskbuddy", code: 2,
+                      userInfo: [NSLocalizedDescriptionKey: "Teams window not found"])
+    }
+    let win = wins.first(where: { (axStrEl($0, kAXTitleAttribute as String) ?? "").contains("Calendar") })
+        ?? wins[0]
+
+    // BFS from window to find AXButton with calendar event format
     var buttons: [AXUIElement] = []
-    let deadline = Date().addingTimeInterval(5.0)
+    let deadline = Date().addingTimeInterval(6.0)
     var nodeCount = 0
     struct BFSCal { let el: AXUIElement; let depth: Int }
-    var bfsQ: [BFSCal] = [BFSCal(el: webArea, depth: 0)]
+    var bfsQ: [BFSCal] = [BFSCal(el: win, depth: 0)]
     var bfsI = 0
 
-    while bfsI < bfsQ.count, Date() < deadline, nodeCount < 3000 {
+    while bfsI < bfsQ.count, Date() < deadline, nodeCount < 5000 {
         let node = bfsQ[bfsI]; bfsI += 1; nodeCount += 1
         let role = axStrEl(node.el, kAXRoleAttribute as String) ?? ""
         if role == "AXButton" {
