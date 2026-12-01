@@ -549,8 +549,9 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         return try appSocketCall("teams.listChats", params: params.compactMapValues { $0 })
 
     case "list_teams_calendar":
-        let params2: [String: Any?] = ["date": args["date"]?.stringValue]
-        return try appSocketCall("teams.listCalendar", params: params2.compactMapValues { $0 })
+        let params2: [String: Any?] = ["date": args["date"]?.stringValue,
+                                       "from": args["from"]?.stringValue, "to": args["to"]?.stringValue]
+        return try appSocketCall("teams.listCalendar", params: params2.compactMapValues { $0 }, timeout: 70)
 
     case "read_teams_today":
         let p: [String: Any?] = [
@@ -1241,8 +1242,10 @@ func toolDefinitions() -> [JSONValue] {
             "filter": ("string", "Optional: 'Meeting chat' | 'Chat' | 'Group chat'", false),
             "limit": ("integer", "Max results", false),
         ]),
-        toolDef("list_teams_calendar", "List calendar events visible in Teams. CALL IT RIGHT AWAY for any schedule question (do not answer from inbox or memory, they go stale). Results are saved automatically. If it returns wrong_tab (Calendar tab not open), use get_saved_calendar instead of asking the user. Result is partial (only the visible week/day). Each event has date_iso and weekday (Thứ 2…Chủ nhật): use them as-is, NEVER work out weekdays yourself.", [
-            "date": ("string", "Optional filter: 'today', 'tomorrow', '2026-12-03', or a substring like 'December 3'", false),
+        toolDef("list_teams_calendar", "Teams calendar events for a date range. CALL IT RIGHT AWAY for any schedule question (do not answer from inbox or memory, they go stale). If the Calendar tab is not open, the app opens it by itself, pages week by week (from/to up to 8 weeks: 'this month' = first..last day of the month), then goes back to the user's tab (~1-2 s per week). Results are saved automatically. Only if it errors, use get_saved_calendar. Each event has date_iso and weekday (Thứ 2…Chủ nhật): use them as-is, NEVER work out weekdays yourself.", [
+            "date": ("string", "One day: 'today', 'tomorrow', '2026-12-03', or a substring like 'December 3'. Omit with from/to omitted = this week", false),
+            "from": ("string", "Range start yyyy-MM-dd (e.g. next week, this month)", false),
+            "to": ("string", "Range end yyyy-MM-dd", false),
         ]),
         toolDef("read_teams_today", "Digest of Teams chats in a time range: the app opens EVERY chat whose last message is since `since` (scrolls the sidebar if needed, skips muted by default), reads the messages, keeps unread chats unread, and switches back to the user's chat at the end. ~2-3 s per chat, ~30 s per call. If done=false, call again with the same since and skip = all chat names read so far, until done=true. Then summarise: what needs the user's reply/action first (questions to them, @mentions, deadlines), then FYI. Mention now_marked_read and list_may_be_incomplete if present.", [
             "since": ("string", "'today' (default), 'yesterday', 'week' (last 7 days) or yyyy-MM-dd", false),

@@ -513,7 +513,7 @@ final class BrainSession: @unchecked Sendable {
         let since: String? = has(["tuần", "week"]) ? "week" : has(["hôm qua", "yesterday"]) ? "yesterday"
             : has(["hôm nay", "today", "trong ngày", "cần quan tâm", "mới", "chưa đọc", "unread"]) ? "today" : nil
         if has(calWords), !has(["transcript", "tóm tắt cuộc họp", "biên bản"]) {
-            return "call mcp__deskbuddy__list_teams_calendar now (fallback get_saved_calendar on wrong_tab); do not answer from earlier turns or inbox"
+            return "call mcp__deskbuddy__list_teams_calendar now (from/to for next week / this month; the app opens Teams Calendar itself; fallback get_saved_calendar only on error); do not answer from earlier turns or inbox"
         }
         if has(chatWords), let s = since {
             return "call mcp__deskbuddy__read_teams_today(since: \"\(s)\") now and summarise; do not ask which chat is open, do not answer from earlier turns"
@@ -562,7 +562,7 @@ final class BrainSession: @unchecked Sendable {
     - "5h chiều mai" / "tomorrow 5pm" means 17:00 local on the next day. Always send deadlines with the local offset from [now], e.g. 2026-12-02T17:00:00+07:00. Never append "Z" to a local time.
     - When talking about task times, use the *_local fields / the tool's confirmation. Do not convert them yourself.
     - NEVER work out a weekday in your head (you get it wrong). Use "weekday" from list_teams_calendar, or the weekday in [now] and count days from it. Vietnamese: Thứ 2 = Monday … Thứ 7 = Saturday, Chủ nhật = Sunday.
-    - Schedule questions ("tuần này có họp gì") → call list_teams_calendar; if it says wrong_tab, call get_saved_calendar (the app saves the calendar every time it can read it, and reminds the user before meetings by itself). Never answer schedules from inbox, and never save calendar events to inbox.
+    - Schedule questions ("tuần này có họp gì", "tuần sau", "tháng này") → call list_teams_calendar (with from/to for ranges; the app opens the Teams Calendar tab by itself, never ask the user to open it); only if it errors, call get_saved_calendar (the app saves the calendar every time it can read it, and reminds the user before meetings by itself). Never answer schedules from inbox, and never save calendar events to inbox.
 
     TEAMS CHATS:
     - read_teams_chat reads the open chat; read_teams_chat(chat: "<name>") opens another chat from the sidebar, reads it, keeps it unread if it was unread, and returns to the user's chat. Every read is saved.

@@ -58,8 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppSocketServer.shared.register("teams.listChats") { params in
             try TeamsReader.listChats(filter: params["filter"] as? String, limit: params["limit"] as? Int)
         }
-        AppSocketServer.shared.register("teams.listCalendar") { params in
-            try TeamsReader.listCalendar(date: params["date"] as? String)
+        AppSocketServer.shared.register("teams.listCalendar", deadline: 60) { params in
+            try TeamsReader.calendar(date: params["date"] as? String,
+                                     from: params["from"] as? String, to: params["to"] as? String)
         }
         AppSocketServer.shared.register("teams.debug") { _ in
             TeamsReader.debugInfo()

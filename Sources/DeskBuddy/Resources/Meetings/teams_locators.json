@@ -219,6 +219,47 @@
         "maxNodes": 5000,
         "maxSeconds": 1.5
       }
+    },
+    "railButton": {
+      "item": {
+        "role": "AXCheckBox",
+        "subrole": "AXToggleButton"
+      },
+      "search": {
+        "maxDepth": 20,
+        "maxNodes": 1500,
+        "maxSeconds": 1.5
+      },
+      "prune": [
+        "AXMenuBar"
+      ]
+    },
+    "calendarNav": {
+      "item": {
+        "role": "AXButton",
+        "any": [
+          {
+            "title": {
+              "regex": "^Go to (next|previous|today)",
+              "ignoreCase": true
+            }
+          },
+          {
+            "description": {
+              "regex": "^Go to (next|previous|today)",
+              "ignoreCase": true
+            }
+          }
+        ]
+      },
+      "search": {
+        "maxDepth": 30,
+        "maxNodes": 4000,
+        "maxSeconds": 3
+      },
+      "prune": [
+        "AXMenuBar"
+      ]
     }
   }
 }

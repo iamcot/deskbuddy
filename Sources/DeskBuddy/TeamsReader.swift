@@ -446,6 +446,167 @@ enum TeamsReader {
         return ["partial": true, "count": events.count, "events": events]
     }
 
+    // MARK: tự mở Calendar và đọc nhiều tuần
+    //
+    // Người dùng đồng ý (2026-12-01): hỏi lịch thì app tự bấm nút Calendar ở thanh bên trái,
+    // xem theo tuần, bấm "Go to next/previous week" để đọc đủ khoảng ngày (hỏi cả tháng = 4–6 tuần,
+    // không dùng Month vì Teams gom "+3 more"), rồi bấm "Go to today" và quay lại tab cũ.
+
+    /// Đọc lịch trong [from, to]. Nếu tab Calendar đang mở và khoảng nằm trong tuần đang hiện thì
+    /// chỉ đọc; ngược lại tự mở Calendar. Lịch đọc được đều lưu (get_saved_calendar, nhắc họp).
+    static func calendar(date: String?, from: String?, to: String?) throws -> [String: Any] {
+        let cal = isoCalendar()
+        let today = cal.startOfDay(for: Date())
+        func day(_ s: String?) -> Date? {
+            guard let s = s?.trimmingCharacters(in: .whitespaces).lowercased(), !s.isEmpty else { return nil }
+            if s == "today" { return today }
+            if s == "tomorrow" { return cal.date(byAdding: .day, value: 1, to: today) }
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+            return f.date(from: s).map { cal.startOfDay(for: $0) }
+        }
+        var start = day(from) ?? day(date)
+        var end = day(to) ?? (from == nil ? day(date) : nil)
+        if start == nil && end == nil {
+            // Không nói ngày → tuần này.
+            start = cal.dateInterval(of: .weekOfYear, for: today)?.start
+            end = start.flatMap { cal.date(byAdding: .day, value: 6, to: $0) }
+        }
+        let s = start ?? end!, e = max(end ?? start!, s)
+        // Khoảng tối đa 8 tuần mỗi lần.
+        let e2 = min(e, cal.date(byAdding: .day, value: 55, to: s) ?? e)
+        return try readCalendarRange(from: s, to: e2, dateFilter: (from == nil && to == nil) ? date : nil)
+    }
+
+    private static func isoCalendar() -> Calendar {
+        var c = Calendar(identifier: .iso8601); c.timeZone = .current; return c   // tuần bắt đầu thứ 2 như Teams
+    }
+
+    private static func readCalendarRange(from: Date, to: Date, dateFilter: String?) throws -> [String: Any] {
+        let (app, _) = try ax.teamsApp()
+        guard let win = ax.mainWindow(app), let wa = ax.webArea(of: win) else {
+            throw TeamsError(code: .windowNotFound, hint: "Không thấy cửa sổ Teams. Nhờ người dùng mở cửa sổ Teams (không thu nhỏ).")
+        }
+        let cal = isoCalendar()
+        let fromISO = TeamsParse.isoDay(from), toISO = TeamsParse.isoDay(to)
+        var byKey: [String: [String: Any]] = [:]
+        func collect() -> Int {
+            guard let r = try? listCalendar(date: nil), let evs = r["events"] as? [[String: Any]] else { return 0 }
+            for e in evs {
+                let k = [e["date_iso"], e["start"], e["title"]].map { "\($0 ?? "")" }.joined(separator: "|")
+                byKey[k] = e
+            }
+            return evs.count
+        }
+        func covered() -> Bool {
+            // Tuần đang hiện chứa cả from lẫn to?
+            let days = byKey.values.compactMap { $0["date_iso"] as? String }
+            guard let lo = days.min(), let hi = days.max() else { return false }
+            return lo <= fromISO && hi >= toISO
+        }
+
+        // 1. Tab Calendar đang mở và đủ khoảng → chỉ đọc, không bấm gì.
+        let prevTab = ax.title(win).components(separatedBy: " | ").first ?? ""
+        var opened = false
+        if prevTab == "Calendar" { _ = collect() }
+        let thisWeek = cal.dateInterval(of: .weekOfYear, for: Date())?.start ?? from
+        let fromWeek = cal.dateInterval(of: .weekOfYear, for: from)?.start ?? from
+        let toWeek = cal.dateInterval(of: .weekOfYear, for: to)?.start ?? to
+        let inThisWeek = fromWeek == thisWeek && toWeek == thisWeek
+        var weeksRead = 0
+        var navFailed = false
+        if !(prevTab == "Calendar" && inThisWeek && !byKey.isEmpty) {
+            byKey = [:]
+            if prevTab != "Calendar" {
+                guard let b = railButton("Calendar", under: wa), press(b) else {
+                    throw TeamsError(code: .wrongTab, hint: "Không bấm được nút Calendar của Teams. Dùng get_saved_calendar.")
+                }
+                opened = true
+                _ = waitUntil(6) { ax.title(win).hasPrefix("Calendar") && navButton("next", under: wa) != nil }
+                Thread.sleep(forTimeInterval: 1.0)
+            }
+            // 2. Về tuần hiện tại rồi lùi/tiến tới tuần đầu.
+            if let t = navButton("today", under: wa) { _ = pressAndWait(t, wa: wa) }
+            let back = cal.dateComponents([.weekOfYear], from: fromWeek, to: thisWeek).weekOfYear ?? 0
+            let fwd = cal.dateComponents([.weekOfYear], from: thisWeek, to: fromWeek).weekOfYear ?? 0
+            for _ in 0..<max(0, back) where !navFailed {
+                guard let b = navButton("previous", under: wa), pressAndWait(b, wa: wa) else { navFailed = true; break }
+            }
+            for _ in 0..<max(0, fwd) where !navFailed {
+                guard let b = navButton("next", under: wa), pressAndWait(b, wa: wa) else { navFailed = true; break }
+            }
+            // 3. Đọc từng tuần tới tuần cuối.
+            let weeks = (cal.dateComponents([.weekOfYear], from: fromWeek, to: toWeek).weekOfYear ?? 0) + 1
+            for w in 0..<min(weeks, 8) where !navFailed {
+                Thread.sleep(forTimeInterval: 0.6)
+                _ = collect(); weeksRead += 1
+                if w < weeks - 1 {
+                    guard let b = navButton("next", under: wa), pressAndWait(b, wa: wa) else { navFailed = true; break }
+                }
+            }
+            // 4. Trả lại: về hôm nay, rồi về tab cũ.
+            if let t = navButton("today", under: wa) { _ = pressAndWait(t, wa: wa) }
+            if opened, !prevTab.isEmpty, let b = railButton(prevTab, under: wa) { _ = press(b) }
+        }
+        var events = byKey.values.filter {
+            guard let d = $0["date_iso"] as? String else { return true }
+            return d >= fromISO && d <= toISO
+        }
+        if let f = dateFilter, !f.isEmpty, f.lowercased() != "today", f.lowercased() != "tomorrow",
+           f.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) == nil {
+            events = events.filter { ($0["date"] as? String)?.contains(f) ?? false }
+        }
+        events.sort { a, b in
+            let ka = "\(a["date_iso"] ?? "")\(a["start"] ?? "")", kb = "\(b["date_iso"] ?? "")\(b["start"] ?? "")"
+            return ka < kb
+        }
+        if events.isEmpty && byKey.isEmpty {
+            throw TeamsError(code: .wrongTab, hint: "Không đọc được lịch Teams. Dùng get_saved_calendar (báo kèm saved_at).")
+        }
+        DiagLog.write("teams", "calendar range weeks=\(weeksRead) opened=\(opened) navFailed=\(navFailed) events=\(events.count)")
+        var out: [String: Any] = ["from": fromISO, "to": toISO, "count": events.count, "events": events,
+                                  "saved": true, "partial": navFailed]
+        if opened { out["note"] = "Đã tự mở tab Calendar của Teams, đọc xong và quay lại tab cũ." }
+        if navFailed { out["warning"] = "Không chuyển tuần được hết; có thể thiếu một phần khoảng ngày." }
+        return out
+    }
+
+    private static func railButton(_ name: String, under wa: AXUIElement) -> AXUIElement? {
+        guard let t = ax.target("railButton"), let m = t.item else { return nil }
+        return ax.search(from: wa, match: m, limits: t.search ?? .search, prune: Set(t.prune ?? []))
+            .hits.first(where: { $0.attrs.title == name || $0.attrs.desc == name })?.element
+    }
+
+    /// "next" / "previous" / "today" → nút "Go to … week/day" trên thanh công cụ Calendar.
+    private static func navButton(_ which: String, under wa: AXUIElement) -> AXUIElement? {
+        guard let t = ax.target("calendarNav"), let m = t.item else { return nil }
+        return ax.search(from: wa, match: m, limits: t.search ?? .search, prune: Set(t.prune ?? []))
+            .hits.first(where: { ($0.attrs.title + " " + $0.attrs.desc).lowercased().contains("go to " + which) })?.element
+    }
+
+    private static func navLabel(_ wa: AXUIElement) -> String {
+        guard let t = ax.target("calendarNav"), let m = t.item else { return "" }
+        return ax.search(from: wa, match: m, limits: t.search ?? .search, prune: Set(t.prune ?? []))
+            .hits.map { $0.attrs.title.isEmpty ? $0.attrs.desc : $0.attrs.title }.joined(separator: "|")
+    }
+
+    /// Bấm nút điều hướng và chờ nhãn tuần đổi (nhãn next/previous chứa khoảng ngày).
+    private static func pressAndWait(_ el: AXUIElement, wa: AXUIElement) -> Bool {
+        let before = navLabel(wa)
+        guard press(el) else { return false }
+        if waitUntil(3, { navLabel(wa) != before }) { Thread.sleep(forTimeInterval: 0.5); return true }
+        // "Go to today" khi đang ở tuần này: nhãn không đổi, vẫn coi là được.
+        return true
+    }
+
+    private static func waitUntil(_ timeout: TimeInterval, _ cond: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if cond() { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return false
+    }
+
     // MARK: snapshot (debug / gói chẩn đoán)
 
     /// Chụp cấu trúc cây AX của mọi cửa sổ Teams vào ~/.deskbuddy/debug/.

@@ -115,3 +115,8 @@
 - Teams 26304+ đặt tiêu đề cửa sổ là "Chat | X" (bỏ "| Microsoft Teams"). `chatTitle(fromWindowTitle:)` phải nhận cả hai dạng; nếu không, mọi lần mở chat đều bị coi là thất bại.
 - AXPress/AXShowMenu làm Teams (Chromium) tự nhảy lên trước và lấy bàn phím. Không chặn được từ AX, nên người dùng chọn để Teams ở trên suốt lúc đọc (kéo lên/hạ xuống mỗi chat khó chịu hơn); TeamsReader chỉ trả lại app đang dùng một lần khi đọc xong (`giveBackFocus`). Trong lúc đọc người dùng không gõ phím.
 - Khung tin Teams ảo hoá. Người dùng đồng ý (2026-12-01) cho app tự cuộn khung tin (đọc xong cuộn về tin mới nhất, rồi mới mark unread trên tin cuối) (AXScrollToVisible trên tin trên cùng) khi đọc theo ngày: `read_teams_chat(date: "today")` và `read_teams_today`. Gom tin cộng dồn qua mỗi lần cuộn vì Teams có thể bỏ tin dưới cùng khỏi AX; dừng khi thấy tiêu đề ngày cũ hơn mốc, không tải thêm, hoặc hết 10 s / 20 lần.
+
+## Tự mở Calendar khi hỏi lịch (2026-12-01, từ diag 232705)
+- Người dùng đồng ý: `list_teams_calendar` tự bấm nút Calendar ở thanh bên trái (AXCheckBox/AXToggleButton title "Calendar"), đọc theo **tuần** và bấm "Go to next/previous week" để phủ khoảng `from`–`to` (tối đa 8 tuần), rồi bấm "Go to today" và quay lại tab cũ (tên tab = phần đầu tiêu đề cửa sổ). Không dùng Month (Teams gom "+3 more"). Chỉ bấm điều hướng, không mở hay sửa sự kiện.
+- Lịch nằm trong iframe web area riêng ("Calendar - … - Outlook") bên trong web area chính; nút điều hướng nằm trong AXToolbar "Calendar toolbar" nên locator `calendarNav` không prune AXToolbar.
+- Timer làm mới lịch 5 phút/lần vẫn chỉ đọc khi tab Calendar đang mở, không bao giờ tự bấm.
