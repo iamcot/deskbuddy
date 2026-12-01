@@ -27,6 +27,12 @@
 - **Không dùng URL scheme để đọc dữ liệu** (web/app nào cũng gọi được, không có kênh trả kết quả, có thể cướp focus). URL scheme chỉ dùng cho việc vô hại như `deskbuddy://open-panel`.
 - Ký app bằng chứng chỉ cố định (Apple Development, cùng Team ID) để build lại không mất quyền AX / Screen Recording.
 
+### Giờ và múi giờ của bộ não
+
+- Bộ não resume một phiên nhiều ngày và không biết giờ máy, nên trước đây hay đặt deadline sai múi giờ (dùng UTC hoặc thêm "Z" vào giờ địa phương).
+- Mỗi tin gửi bộ não có dòng đầu `[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]` (`BrainSession.nowStamp`); `TranscriptLoader` bỏ dòng này khi hiện lại chat.
+- MCP chỉ đưa giờ địa phương có offset cho bộ não (`localISO`, `*_local`); giờ không có offset được hiểu là giờ địa phương; deadline sai định dạng thì trả lỗi thay vì âm thầm bỏ. add/update_task trả lại deadline địa phương để bộ não nói đúng.
+
 ### Quyền của bộ não (claude -p)
 
 - Bộ não chạy headless nên không có nút Allow của terminal. **Không** bảo Claude tự sửa `settings.json` để cấp quyền (settings chỉ nạp lúc khởi động, sinh vòng lặp "restart session").

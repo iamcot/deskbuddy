@@ -238,9 +238,12 @@ final class BrainSession: @unchecked Sendable {
         }
 
         // Content: chuỗi thuần nếu không ảnh; nếu có ảnh → mảng block (image base64 + text).
+        // Bộ não resume phiên nhiều ngày và không biết giờ/múi giờ máy → hay đặt deadline sai.
+        // Mỗi tin kèm một dòng giờ địa phương; TranscriptLoader bỏ dòng này khi hiện lại.
+        let stamped = Self.nowStamp() + "\n" + trimmed
         let content: Any
         if imagePaths.isEmpty {
-            content = trimmed
+            content = stamped
         } else {
             var blocks: [[String: Any]] = []
             for p in imagePaths {
@@ -254,9 +257,7 @@ final class BrainSession: @unchecked Sendable {
                     ],
                 ])
             }
-            if !trimmed.isEmpty {
-                blocks.append(["type": "text", "text": trimmed])
-            }
+            blocks.append(["type": "text", "text": stamped])
             content = blocks
         }
 
@@ -462,6 +463,21 @@ final class BrainSession: @unchecked Sendable {
         try? FileManager.default.removeItem(at: staleClaudeMd)  // dọn bản cũ nếu còn
     }
 
+    /// "[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]"
+    static func nowStamp(_ date: Date = Date(), tz: TimeZone = .current) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = tz
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ssxxx EEE"
+        return "[now \(f.string(from: date)) \(tz.identifier)]"
+    }
+
+    /// Bỏ dòng `[now …]` ở đầu tin (khi nạp lại lịch sử chat).
+    static func stripNowStamp(_ s: String) -> String {
+        guard s.hasPrefix("[now "), let end = s.firstIndex(of: "]") else { return s }
+        return String(s[s.index(after: end)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Vai trò của bộ não — inject qua --append-system-prompt (KHÔNG ghi ra CLAUDE.md).
     static let systemPrompt = """
     You are the user's coordination assistant, embodied as a small desktop character.
@@ -488,6 +504,11 @@ final class BrainSession: @unchecked Sendable {
     - For greetings, small talk, or general questions ("hi", "how are you", "what can you do"),
       just reply in words. Do NOT run tools unprompted.
     - If a request is ambiguous, ask a short clarifying question instead of guessing.
+
+    TIME AND TIMEZONE:
+    - Every user message starts with a line like "[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]". That is the user's current LOCAL time; always use the latest one (this session can span days). Never use UTC or your own idea of today.
+    - "5h chiều mai" / "tomorrow 5pm" means 17:00 local on the next day. Always send deadlines with the local offset from [now], e.g. 2026-12-02T17:00:00+07:00. Never append "Z" to a local time.
+    - When talking about task times, use the *_local fields / the tool's confirmation. Do not convert them yourself.
 
     PERMISSIONS:
     - Your own DeskBuddy tools (mcp__deskbuddy__*) are always allowed: just call them.

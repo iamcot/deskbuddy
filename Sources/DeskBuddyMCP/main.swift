@@ -278,7 +278,7 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
             id: UUID().uuidString,
             title: title,
             note: args["note"]?.stringValue,
-            deadline: parseDate(args["deadline"]?.stringValue),
+            deadline: try deadlineArg(args["deadline"]?.stringValue),
             priority: TaskPriority(rawValue: args["priority"]?.stringValue ?? "medium") ?? .medium,
             kind: TaskKind(rawValue: args["kind"]?.stringValue ?? "task") ?? .task,
             status: .active,
@@ -292,7 +292,9 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         // Tính nextFireAt nếu có recurrence
         item.nextFireAt = item.recurrence?.nextDate(after: Date())
         try upsertTask(item)
-        return .string("Added task \(item.id): \(item.title)\(item.recurrence != nil ? " (recurring \(item.recurrence!.freq) at \(item.recurrence!.at))" : "")")
+        let due = item.deadline.map { ", deadline \(localString($0))" } ?? ""
+        let next = item.nextFireAt.map { ", next \(localString($0))" } ?? ""
+        return .string("Added task \(item.id): \(item.title)\(due)\(item.recurrence != nil ? " (recurring \(item.recurrence!.freq) at \(item.recurrence!.at) local\(next))" : ""). Tell the user these local times as-is.")
 
     case "list_tasks":
         let tasks = try loadTasks()
@@ -306,11 +308,11 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
                 "priority": .string(t.priority.rawValue),
                 "kind": .string(t.kind.rawValue),
             ]
-            if let d = t.deadline { obj["deadline"] = .string(isoString(d)); obj["deadline_local"] = .string(localString(d)) }
+            if let d = t.deadline { obj["deadline"] = .string(localISO(d)); obj["deadline_local"] = .string(localString(d)) }
             if let n = t.note { obj["note"] = .string(n) }
-            if let l = t.lastNudgedAt { obj["lastNudgedAt"] = .string(isoString(l)) }
+            if let l = t.lastNudgedAt { obj["lastNudgedAt"] = .string(localISO(l)) }
             if let r = t.recurrence { obj["recurrence"] = .string("\(r.freq) at \(r.at)") }
-            if let f = t.nextFireAt { obj["nextFireAt"] = .string(isoString(f)); obj["nextFireAt_local"] = .string(localString(f)) }
+            if let f = t.nextFireAt { obj["nextFireAt"] = .string(localISO(f)); obj["nextFireAt_local"] = .string(localString(f)) }
             return .object(obj)
         }
         return .array(summaries)
@@ -325,7 +327,7 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         }
         if let t = args["title"]?.stringValue    { tasks[idx].title    = t }
         if let n = args["note"]?.stringValue     { tasks[idx].note     = n }
-        if let d = args["deadline"]?.stringValue { tasks[idx].deadline = parseDate(d) }
+        if let d = args["deadline"]?.stringValue { tasks[idx].deadline = try deadlineArg(d) }
         if let p = args["priority"]?.stringValue { tasks[idx].priority = TaskPriority(rawValue: p) ?? tasks[idx].priority }
         if let s = args["status"]?.stringValue   { tasks[idx].status   = TaskStatus(rawValue: s) ?? tasks[idx].status }
         if args["deadline"] != nil               { tasks[idx].lastNudgedAt = nil }
@@ -340,7 +342,8 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
             tasks[idx].nextFireAt = nil
         }
         try upsertTask(tasks[idx])
-        return .string("Updated task \(id)")
+        let due = tasks[idx].deadline.map { ", deadline \(localString($0))" } ?? ""
+        return .string("Updated task \(id)\(due)")
 
     case "log_progress":
         guard let id = args["id"]?.stringValue,
@@ -387,7 +390,14 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         }
         let lines = content.components(separatedBy: "\n").filter { !$0.isEmpty }
         let limit = 50
-        let recent = lines.suffix(limit).joined(separator: "\n")
+        // ts lưu UTC; đổi sang giờ địa phương trước khi đưa bộ não.
+        let tsRe = try? NSRegularExpression(pattern: #""ts":"([^"]+)""#)
+        let recent = lines.suffix(limit).map { line -> String in
+            let ns = line as NSString
+            guard let m = tsRe?.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+                  let d = parseLocalOrISO(ns.substring(with: m.range(at: 1))) else { return line }
+            return ns.replacingCharacters(in: m.range, with: "\"ts\":\"\(localISO(d))\"")
+        }.joined(separator: "\n")
         return .string(recent)
 
     case "add_inbox":
@@ -525,6 +535,43 @@ func parseDate(_ s: String?) -> Date? {
     guard let s else { return nil }
     let f = ISO8601DateFormatter()
     return f.date(from: s)
+}
+
+/// Deadline từ bộ não. Nhận ISO có offset/Z (có thể có phần lẻ giây); không có offset
+/// thì hiểu là giờ ĐỊA PHƯƠNG (trước đây trả nil → mất deadline âm thầm); chỉ có ngày → 23:59
+/// địa phương. Chuỗi rỗng = xoá deadline. Sai định dạng → lỗi để bộ não sửa.
+func deadlineArg(_ s: String?) throws -> Date? {
+    guard let raw = s?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
+    if let d = parseLocalOrISO(raw) { return d }
+    throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey:
+        "invalid deadline \"\(raw)\": use local time with offset, e.g. \(localISO(Date()))"])
+}
+
+func parseLocalOrISO(_ s: String, tz: TimeZone = .current) -> Date? {
+    let iso = ISO8601DateFormatter()
+    if let d = iso.date(from: s) { return d }
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let d = iso.date(from: s) { return d }
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = tz
+    for fmt in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
+        f.dateFormat = fmt
+        if let d = f.date(from: s) { return d }
+    }
+    f.dateFormat = "yyyy-MM-dd"
+    if let day = f.date(from: s) {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        return cal.date(bySettingHour: 23, minute: 59, second: 0, of: day)
+    }
+    return nil
+}
+
+/// ISO8601 theo múi giờ máy, ví dụ 2026-12-02T17:00:00+07:00 (không đưa UTC cho bộ não).
+func localISO(_ d: Date, tz: TimeZone = .current) -> String {
+    let f = ISO8601DateFormatter()
+    f.timeZone = tz
+    return f.string(from: d)
 }
 
 func isoString(_ d: Date) -> String {

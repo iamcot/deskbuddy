@@ -41,7 +41,8 @@ enum TranscriptLoader {
             switch ev.type {
             case "user":
                 guard let msg = ev.message else { continue }
-                guard let userText = msg.plainUserText, !userText.isEmpty else { continue }
+                guard let rawText = msg.plainUserText, !rawText.isEmpty else { continue }
+                let userText = BrainSession.stripNowStamp(rawText)
                 if isSystemInjected(userText) { continue }
                 // Tách path ảnh từ marker "[Image: source: /path]" mà Claude chèn vào,
                 // để render lại thành ảnh thật thay vì text thô.
