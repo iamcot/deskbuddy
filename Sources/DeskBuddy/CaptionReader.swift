@@ -282,12 +282,14 @@ final class CaptionReader: @unchecked Sendable {
 
         // Try each window — meeting window may not be index 0
         for win in windows {
-            // Navigate to WebArea using confirmed path [0,0,1,0,0,0]
-            if let webArea = navigateTo(win, path: [0,0,1,0,0,0]),
-               strAttr(webArea, kAXRoleAttribute as String) == "AXWebArea" {
-                // Caption container from WebArea: [0,0,0,4,0,0,0,2,0,0,0]
-                if let container = navigateTo(webArea, path: [0,0,0,4,0,0,0,2,0,0,0]) {
-                    if isCaptionContainer(container) { return container }
+            // Try both WebArea paths — [0,1,0,0,0,0] confirmed from ax-dump
+            for waPath in [[0,1,0,0,0,0], [0,0,1,0,0,0]] {
+                if let webArea = navigateTo(win, path: waPath),
+                   strAttr(webArea, kAXRoleAttribute as String) == "AXWebArea" {
+                    // Caption container: WebArea → AXWebApplication[0] → [0,0,0,4,0,0,0,2]
+                    if let container = navigateTo(webArea, path: [0,0,0,0,4,0,0,0,2]) {
+                        if isCaptionContainer(container) { return container }
+                    }
                 }
             }
         }

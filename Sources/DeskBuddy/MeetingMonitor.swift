@@ -44,6 +44,58 @@ final class MeetingMonitor {
         startRecording(title: "Debug Test Meeting")
     }
 
+    func debugDetect(completion: @escaping (String) -> Void) {
+        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleId }) else {
+            completion("Teams not running"); return
+        }
+        let pid = app.processIdentifier
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, true as CFTypeRef)
+        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
+        AXUIElementSetMessagingTimeout(appEl, 1.0)
+
+        var winRef: CFTypeRef?
+        let winResult = AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &winRef)
+        let windows = winRef as? [AXUIElement] ?? []
+
+        var msg = "ts=\(Date()) pid=\(pid) wins=\(windows.count) wr=\(winResult.rawValue)\n"
+
+        for (wi, win) in windows.enumerated() {
+            let title = { var r: CFTypeRef?; AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &r); return r as? String ?? "" }()
+            msg += "win[\(wi)] '\(title)'\n"
+            for waPath in [[0,1,0,0,0,0], [0,0,1,0,0,0]] {
+                if let wa = axNavEl(win, waPath),
+                   axStrAttr(wa, kAXRoleAttribute as String) == "AXWebArea" {
+                    msg += "  WebArea at \(waPath)\n"
+                    for capPath in [[0,0,0,0,4,0,0,0,2],[0,0,0,4,0,0,0,2],[0,0,0,4,0,0,0,2,0,0,0]] {
+                        if let cont = axNavEl(wa, capPath) {
+                            var cr: CFTypeRef?; AXUIElementCopyAttributeValue(cont, kAXChildrenAttribute as CFString, &cr)
+                            let cnt = (cr as? [AXUIElement])?.count ?? 0
+                            msg += "  capPath\(capPath) children=\(cnt)\n"
+                            if cnt > 0 { break }
+                        } else {
+                            // Find where it fails
+                            var cur = wa
+                            for (si, idx) in capPath.enumerated() {
+                                var ref: CFTypeRef?
+                                guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
+                                      let ch = ref as? [AXUIElement] else {
+                                    msg += "  step\(si) can't get children\n"; break
+                                }
+                                if idx >= ch.count {
+                                    msg += "  step\(si) idx=\(idx) OOB count=\(ch.count)\n"; break
+                                }
+                                cur = ch[idx]
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        completion(msg)
+    }
+
     // MARK: - Poll
 
     private func poll() {
@@ -124,8 +176,7 @@ final class MeetingMonitor {
         // Caption container path from teams_captions.json:
         // WebArea → [0,0,0,4,0,0,0,2,0,0,0]
         // Try multiple paths since structure can vary
-        for path in [[0,0,0,4,0,0,0,2,0,0,0], [0,0,0,4,0,0,0,2,0,0],
-                     [0,0,0,4,0,0,0,2,0], [0,0,0,4,0,0,0,2]] {
+        for path in [[0,0,0,0,4,0,0,0,2], [0,0,0,4,0,0,0,2]] {
             if let el = axNavEl(webArea, path) {
                 var childrenRef: CFTypeRef?
                 guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
@@ -144,9 +195,9 @@ final class MeetingMonitor {
         var windowsRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
               let windows = windowsRef as? [AXUIElement], !windows.isEmpty else { return nil }
-        // Try known paths to WebArea from window
+        // Try known paths — [0,1,0,0,0,0] confirmed from ax-dump
         for win in windows {
-            for path in [[0,0,1,0,0,0], [0,1,0,0,0,0], [0,0,0,0,0,0]] {
+            for path in [[0,1,0,0,0,0], [0,0,1,0,0,0], [0,0,0,0,0,0]] {
                 if let wa = axNavEl(win, path),
                    axStrAttr(wa, kAXRoleAttribute as String) == "AXWebArea" {
                     return wa

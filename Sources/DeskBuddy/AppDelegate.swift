@@ -542,6 +542,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recMI.target = self
         debugMenu.addItem(recMI)
 
+        let detectMI = NSMenuItem(title: "Debug: detect captions now", action: #selector(debugDetectCaptions), keyEquivalent: "")
+        detectMI.target = self
+        debugMenu.addItem(detectMI)
+
         let restartMcpMI = NSMenuItem(title: "Restart brain + MCP", action: #selector(debugRestartBrain), keyEquivalent: "")
         restartMcpMI.target = self
         debugMenu.addItem(restartMcpMI)
@@ -825,6 +829,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 self.model.showBubble("Brain + MCP restarted ✓")
             }
+        }
+    }
+
+    @objc private func debugDetectCaptions() {
+        meetingMonitor.debugDetect { result in
+            let path = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".deskbuddy/caption_debug.txt").path
+            try? result.write(toFile: path, atomically: true, encoding: .utf8)
+            self.model.showBubble("Ghi vào ~/.deskbuddy/caption_debug.txt")
         }
     }
 
