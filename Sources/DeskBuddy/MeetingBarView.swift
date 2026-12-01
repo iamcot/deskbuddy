@@ -12,8 +12,15 @@ struct MeetingBarView: View {
         return false
     }
 
-    @State private var elapsed: Int = 0
+    @State private var now: Date = Date()
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    private var elapsed: Int {
+        if case .recording(_, _, let startedAt) = state {
+            return Int(now.timeIntervalSince(startedAt))
+        }
+        return 0
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -31,15 +38,11 @@ struct MeetingBarView: View {
         .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .onReceive(timer) { _ in
-            if case .recording(_, _, let startedAt) = state {
-                elapsed = Int(Date().timeIntervalSince(startedAt))
-            }
+        .onReceive(timer) { t in
+            now = t
         }
         .onAppear {
-            if case .recording(_, _, let startedAt) = state {
-                elapsed = Int(Date().timeIntervalSince(startedAt))
-            }
+            now = Date()
         }
         .id("meetingbar-\(isRecording)")  // force recreate khi state thay đổi
     }

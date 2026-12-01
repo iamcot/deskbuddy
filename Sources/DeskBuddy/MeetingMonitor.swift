@@ -33,6 +33,8 @@ final class MeetingMonitor {
 
     func forceStop() {
         guard let mid = activeMeetingId else { return }
+        let stack = Thread.callStackSymbols.prefix(4).joined(separator: "|")
+        captionReader?.logToFile("forceStop from: \(stack)")
         captionReader?.stop()
         captionReader = nil
         MeetingStore.shared.endMeeting(mid, at: Date())

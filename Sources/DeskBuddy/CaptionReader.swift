@@ -31,7 +31,7 @@ final class CaptionReader: @unchecked Sendable {
 
     // MARK: - Start / Stop
 
-    private func logToFile(_ msg: String) {
+    func logToFile(_ msg: String) {
         let path = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".deskbuddy/caption_reader.log").path
         let line = "\(Date()): \(msg)\n"
@@ -131,12 +131,13 @@ final class CaptionReader: @unchecked Sendable {
         let axResult = AXUIElementCopyAttributeValue(container, kAXChildrenAttribute as CFString, &childrenRef)
         guard axResult == .success, let rows = childrenRef as? [AXUIElement] else {
             if axResult == .invalidUIElement {
-                // Container truly gone — reset to re-find
                 containerElement = nil
             }
-            // Nếu lỗi khác (timeout, busy) → giữ container, thử lại lần sau
+            logToFile("snapshot axResult=\(axResult.rawValue)")
             return
         }
+
+        logToFile("snapshot rows=\(rows.count)")
 
         var snapshot: [(speaker: String?, text: String)] = []
         var lastSpeaker: String? = nil
