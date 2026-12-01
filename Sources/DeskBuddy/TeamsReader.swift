@@ -165,14 +165,20 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
     // Chat: [0,0,0,0,6,0,0,0,0,0,0,0,2], Channel: [0,0,0,0,6,0,0,0,0,0,2,0,2]
     var msgContainer: AXUIElement?
     for path in [[0,0,0,0,6,0,0,0,0,0,0,0,2], [0,0,0,0,6,0,0,0,0,0,2,0,2],
-                 [0,0,0,0,6,0,0,0,0,0,2,0], [0,0,0,0,6,0,0,0,0,0,0,0]] {
+                 [0,0,0,0,6,0,0,0,0,0,0,0],   // channel threads
+                 [0,0,0,0,6,0,0,0,0,0,2,0],
+                 [0,0,0,0,6,0,0,0,0,0,0,0,0]] {
         if let node = axNavEl(webArea, path), !axChildrenEl(node).isEmpty {
             let children = axChildrenEl(node)
             let headingsWithBy = children.prefix(10).filter { child in
                 axStrEl(child, kAXRoleAttribute as String) == "AXHeading" &&
                 (axStrEl(child, "AXTitle") ?? "").contains(" by ")
             }.count
-            if headingsWithBy >= 1 { msgContainer = node; break }
+            let headingsAny = children.prefix(10).filter { child in
+                axStrEl(child, kAXRoleAttribute as String) == "AXHeading" &&
+                !(axStrEl(child, "AXTitle") ?? "").isEmpty
+            }.count
+            if headingsWithBy >= 1 || headingsAny >= 3 { msgContainer = node; break }
         }
     }
 
@@ -249,18 +255,43 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         let subrole = axStrEl(group, kAXSubroleAttribute as String) ?? ""
 
         if role == "AXHeading" && subrole != "AXApplicationGroup" {
-            // Check if it's a date separator (e.g. "Today", "27 November") or message preview
             if desc.contains(" by ") {
-                // Message preview: "text... by Sender, Name"
+                // Chat format: "text... by Sender, Name"
                 guard inTargetSection else { continue }
-                // Parse: everything after last " by " is sender
                 if let byRange = desc.range(of: " by ", options: .backwards) {
                     let msgText = String(desc[..<byRange.lowerBound]).trimmingCharacters(in: .whitespaces)
                     let sender = String(desc[byRange.upperBound...]).trimmingCharacters(in: .whitespaces)
                     if !msgText.isEmpty, !sender.isEmpty {
-                        // Strip "..." truncation marker
                         let cleanText = msgText.hasSuffix("...") ? String(msgText.dropLast(3)) + "…" : msgText
                         messages.append(["sender": sender, "text": cleanText, "timestamp": "", "date": currentDateHeader])
+                    }
+                }
+            } else if desc.contains(", ") && !desc.contains("quote") {
+                // Channel format: "Sender, Name text..." (name contains comma)
+                guard inTargetSection else { continue }
+                // Find first comma+space, check if looks like a name
+                let parts = desc.components(separatedBy: " ")
+                if parts.count >= 2 {
+                    // Try to split "Lastname, Firstname rest..."
+                    let combined = desc
+                    if let commaIdx = combined.range(of: ", ") {
+                        // Check if word after comma is a name (capitalized, short)
+                        let afterComma = String(combined[commaIdx.upperBound...])
+                        let firstWord = afterComma.components(separatedBy: " ").first ?? ""
+                        if firstWord.first?.isUppercase == true && firstWord.count < 20 {
+                            // "Lastname, Firstname rest" → sender = "Lastname, Firstname"
+                            let words = afterComma.components(separatedBy: " ")
+                            if words.count >= 2 {
+                                let lastName = String(combined[..<commaIdx.lowerBound])
+                                let firstName = words[0]
+                                let sender = "\(lastName), \(firstName)"
+                                let text = words.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                                if !text.isEmpty {
+                                    let cleanText = text.hasSuffix("...") ? String(text.dropLast(3)) + "…" : text
+                                    messages.append(["sender": sender, "text": cleanText, "timestamp": "", "date": currentDateHeader])
+                                }
+                            }
+                        }
                     }
                 }
             } else {
