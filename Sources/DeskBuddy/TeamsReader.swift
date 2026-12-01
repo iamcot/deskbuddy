@@ -33,9 +33,16 @@ enum TeamsReader {
             throw TeamsError(code: .nothingVisible, hint: "Chat đang mở nhưng chưa đọc được tin nào. Thử lại; nếu vẫn lỗi, chạy diagnose.",
                              detail: "nodes=\(node.nodeCount)")
         }
+        let chatName = TeamsParse.chatTitle(fromWindowTitle: winTitle)
+        // Lưu mọi tin đang hiện (không theo bộ lọc) để sau này hỏi lại không cần mở chat.
+        let all = TeamsParse.chatMessages(node)
+        MeetingStore.shared.saveTeamsMessages(chat: chatName, all.map {
+            (day: TeamsParse.resolveDayHeader($0.dateHeader), time: $0.time, sender: $0.sender, text: $0.text)
+        })
         if let l = limit, l > 0, msgs.count > l { msgs = Array(msgs.suffix(l)) }
         return [
-            "chat": TeamsParse.chatTitle(fromWindowTitle: winTitle),
+            "chat": chatName,
+            "saved": true,
             "message_count": msgs.count,
             "partial": true,
             "note": "Teams chỉ cho đọc phần đang hiện trên màn hình. Muốn đọc thêm, người dùng cuộn lên trong Teams rồi gọi lại.",

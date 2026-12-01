@@ -118,4 +118,13 @@ final class TeamsParseTests: XCTestCase {
         XCTAssertTrue(TeamsParse.isSkippableEvent(title: "Canceled: Sync", status: nil, flags: []))
         XCTAssertFalse(TeamsParse.isSkippableEvent(title: "Team Bún Sprint Retro", status: "Tentative", flags: []))
     }
+
+    func testResolveDayHeader() {
+        let tz = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        let now = ISO8601DateFormatter().date(from: "2026-12-01T15:00:00Z")!   // 22:00 giờ VN
+        XCTAssertEqual(TeamsParse.resolveDayHeader("Today", now: now, tz: tz), "2026-12-01")
+        XCTAssertEqual(TeamsParse.resolveDayHeader("", now: now, tz: tz), "2026-12-01")
+        XCTAssertEqual(TeamsParse.resolveDayHeader("Yesterday", now: now, tz: tz), "2026-11-30")
+        XCTAssertEqual(TeamsParse.resolveDayHeader("November 28", now: now, tz: tz), "November 28")
+    }
 }

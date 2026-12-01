@@ -33,6 +33,7 @@
 - Mỗi tin gửi bộ não có dòng đầu `[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]` (`BrainSession.nowStamp`); `TranscriptLoader` bỏ dòng này khi hiện lại chat.
 - MCP chỉ đưa giờ địa phương có offset cho bộ não (`localISO`, `*_local`); giờ không có offset được hiểu là giờ địa phương; deadline sai định dạng thì trả lỗi thay vì âm thầm bỏ. add/update_task trả lại deadline địa phương để bộ não nói đúng.
 - Lịch Teams: mỗi lần đọc được (bộ não gọi, hoặc app tự thử mỗi 5 phút) thì lưu vào bảng `calendar_events` (schema v3), thay trọn các ngày vừa đọc. App nhắc trước giờ họp 10 phút từ bảng này (0 token, `deskbuddy.meetingReminderMinutes`, 0 = tắt), bỏ qua sự kiện Declined/Canceled. Bộ não dùng `get_saved_calendar` khi tab Calendar không mở. Không lưu lịch vào inbox.
+- Chat Teams: mỗi lần `read_teams_chat` đọc được thì lưu các tin đang hiện vào `teams_messages` (schema v4, key = chat + ngày + giờ + người + chữ; "Today" đổi thành ngày thật). Bộ não dùng `get_saved_chat` khi hỏi về chat không đang mở. Xoá theo cùng hạn với transcript (30 ngày). Vẫn chỉ đọc, không click mở chat.
 - Bộ não tự tính thứ trong tuần hay sai (1/12/2026 là thứ 3 mà nói thứ 2). `list_teams_calendar` trả sẵn `date_iso` + `weekday`; prompt cấm tự tính thứ và bắt đọc lịch trực tiếp thay vì trả lời từ inbox.
 
 ### Quyền của bộ não (claude -p)

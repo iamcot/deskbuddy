@@ -91,6 +91,11 @@ final class MeetingStore: @unchecked Sendable {
             exec("INSERT OR REPLACE INTO schema_version VALUES (3)")
             DiagLog.write("db", "migrated to schema 3 (calendar_events)")
         }
+        if version < 4 {
+            migrate4()
+            exec("INSERT OR REPLACE INTO schema_version VALUES (4)")
+            DiagLog.write("db", "migrated to schema 4 (teams_messages)")
+        }
     }
 
     /// v2: bảng tasks (thay tasks.json) + bảng inbox (trước do MCP tự CREATE ngoài migration).
@@ -141,6 +146,49 @@ final class MeetingStore: @unchecked Sendable {
         )
         """)
         exec("CREATE INDEX IF NOT EXISTS idx_calendar_start ON calendar_events(start_at)")
+    }
+
+    /// v4: tin nhắn Teams đã đọc, lưu lại để hỏi về chat không đang mở.
+    private func migrate4() {
+        exec("""
+        CREATE TABLE IF NOT EXISTS teams_messages (
+            chat        TEXT NOT NULL,
+            key         TEXT NOT NULL,
+            day         TEXT,
+            time        TEXT,
+            sender      TEXT,
+            text        TEXT NOT NULL,
+            ord         REAL NOT NULL,
+            seen_at     TEXT NOT NULL,
+            PRIMARY KEY (chat, key)
+        )
+        """)
+        exec("CREATE INDEX IF NOT EXISTS idx_teams_messages_chat ON teams_messages(chat, ord)")
+    }
+
+    /// Lưu tin vừa đọc của một chat. Tin đã có (cùng chat + ngày + giờ + người + chữ) giữ thứ tự cũ.
+    func saveTeamsMessages(chat: String, _ msgs: [(day: String, time: String, sender: String, text: String)]) {
+        guard !chat.isEmpty, !msgs.isEmpty else { return }
+        queue.sync {
+            let now = Date()
+            let seen = iso(now)
+            exec("BEGIN")
+            let sql = """
+            INSERT INTO teams_messages (chat, key, day, time, sender, text, ord, seen_at) VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(chat, key) DO UPDATE SET seen_at = excluded.seen_at
+            """
+            for (i, m) in msgs.enumerated() {
+                var st: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { continue }
+                let key = [m.day, m.time, m.sender, m.text].joined(separator: "\u{1F}")
+                for (j, v) in [chat, key, m.day, m.time, m.sender, m.text].enumerated() { bind(st, Int32(j + 1), v) }
+                sqlite3_bind_double(st, 7, now.timeIntervalSince1970 + Double(i) / 1000)
+                bind(st, 8, seen)
+                sqlite3_step(st)
+                sqlite3_finalize(st)
+            }
+            exec("COMMIT")
+        }
     }
 
     // MARK: - Calendar
@@ -217,6 +265,12 @@ final class MeetingStore: @unchecked Sendable {
                 let n = sqlite3_changes(db)
                 if n > 0 { DiagLog.write("db", "purged \(n) meetings older than \(days) days") }
             }
+            // Tin Teams đã lưu: cùng thời hạn.
+            var st2: OpaquePointer?
+            if sqlite3_prepare_v2(db, "DELETE FROM teams_messages WHERE seen_at < ?", -1, &st2, nil) == SQLITE_OK {
+                bind(st2, 1, iso(cutoff)); sqlite3_step(st2)
+            }
+            sqlite3_finalize(st2)
         }
     }
 

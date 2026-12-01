@@ -410,6 +410,62 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let category = extracted["category"]?.stringValue ?? "(uncategorized)"
         return .string("Saved to inbox: id=\(id), topic=\(topic), category=\(category)")
 
+    case "get_saved_chat":
+        // Tin Teams app đã lưu mỗi lần đọc một chat (bảng teams_messages, schema v4).
+        let db = try openAppDB()
+        defer { sqlite3_close(db) }
+        guard tableExists(db, "teams_messages") else {
+            throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey:
+                "db_not_migrated: chưa có bảng teams_messages. Nhờ người dùng mở lại app DeskBuddy."])
+        }
+        func col(_ st: OpaquePointer?, _ i: Int32) -> String? { sqlite3_column_text(st, i).map { String(cString: $0) } }
+        func bindText(_ st: OpaquePointer?, _ i: Int32, _ v: String) {
+            sqlite3_bind_text(st, i, (v as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        }
+        guard let chat = args["chat"]?.stringValue, !chat.isEmpty else {
+            var st: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT chat, COUNT(*), MAX(seen_at) FROM teams_messages GROUP BY chat ORDER BY MAX(seen_at) DESC LIMIT 100", -1, &st, nil) == SQLITE_OK else {
+                throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "prepare failed"])
+            }
+            defer { sqlite3_finalize(st) }
+            var chats: [JSONValue] = []
+            while sqlite3_step(st) == SQLITE_ROW {
+                var o: [String: JSONValue] = ["chat": .string(col(st, 0) ?? ""), "messages": .int(Int(sqlite3_column_int(st, 1)))]
+                if let s = col(st, 2), let d = parseLocalOrISO(s) { o["last_read"] = .string(localString(d)) }
+                chats.append(.object(o))
+            }
+            return .object(["chats": .array(chats), "note": .string("Pass chat (substring of a name above) to get its messages.")])
+        }
+        let limit = args["limit"].flatMap { if case .int(let i) = $0 { return i }; return nil } ?? 50
+        var st: OpaquePointer?
+        let sql = """
+        SELECT chat, day, time, sender, text, seen_at FROM teams_messages
+        WHERE chat LIKE ? ORDER BY ord DESC LIMIT ?
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else {
+            throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "prepare failed"])
+        }
+        defer { sqlite3_finalize(st) }
+        bindText(st, 1, "%\(chat)%")
+        sqlite3_bind_int(st, 2, Int32(max(1, min(limit, 500))))
+        var rows: [JSONValue] = []
+        var names = Set<String>()
+        var newest = ""
+        while sqlite3_step(st) == SQLITE_ROW {
+            names.insert(col(st, 0) ?? "")
+            if let s = col(st, 5), s > newest { newest = s }
+            rows.append(.object(["chat": .string(col(st, 0) ?? ""), "date": .string(col(st, 1) ?? ""),
+                                 "time": .string(col(st, 2) ?? ""), "sender": .string(col(st, 3) ?? ""),
+                                 "text": .string(col(st, 4) ?? "")]))
+        }
+        rows.reverse()   // cũ → mới
+        var res: [String: JSONValue] = ["chats_matched": .array(names.sorted().map { .string($0) }),
+                                        "count": .int(rows.count), "messages": .array(rows),
+                                        "note": .string("Saved copy from the last time this chat was open in Teams; newer messages may be missing.")]
+        if let d = parseLocalOrISO(newest) { res["last_read"] = .string(localString(d)) }
+        if rows.isEmpty { res["note"] = .string("No saved messages for this chat. Call get_saved_chat without chat to list saved chats, or ask the user to open that chat once.") }
+        return .object(res)
+
     case "get_saved_calendar":
         // Lịch app đã lưu mỗi khi đọc được Teams Calendar (bảng calendar_events, schema v3).
         let db = try openAppDB()
@@ -1152,6 +1208,10 @@ func toolDefinitions() -> [JSONValue] {
             "id": ("string", "Task ID", true),
         ]),
         toolDef("read_ledger", "Read recent ledger entries (last 50 lines)", [:]),
+        toolDef("get_saved_chat", "Teams messages DeskBuddy saved the last times each chat was open (saved automatically by read_teams_chat). Use for questions about a chat that is not open right now. Without chat: lists saved chats. Always say when it was last read (last_read).", [
+            "chat": ("string", "Substring of the chat name, e.g. 'La, Vy' or 'Backlog'", false),
+            "limit": ("integer", "Max messages, newest kept (default 50)", false),
+        ]),
         toolDef("get_saved_calendar", "Calendar events DeskBuddy saved the last time the Teams Calendar tab was visible (the app saves automatically every time it reads the calendar). Use when list_teams_calendar returns wrong_tab, or for days outside the visible week. Each event has date_iso and weekday: use as-is. Mention saved_at if it is not from today.", [
             "from": ("string", "yyyy-MM-dd, default today", false),
             "to": ("string", "yyyy-MM-dd inclusive, default today+7", false),
@@ -1174,7 +1234,7 @@ func toolDefinitions() -> [JSONValue] {
         toolDef("list_teams_calendar", "List calendar events visible in Teams. CALL IT RIGHT AWAY for any schedule question (do not answer from inbox or memory, they go stale). Results are saved automatically. If it returns wrong_tab (Calendar tab not open), use get_saved_calendar instead of asking the user. Result is partial (only the visible week/day). Each event has date_iso and weekday (Thứ 2…Chủ nhật): use them as-is, NEVER work out weekdays yourself.", [
             "date": ("string", "Optional filter: 'today', 'tomorrow', '2026-12-03', or a substring like 'December 3'", false),
         ]),
-        toolDef("read_teams_chat", "Read the messages of the chat that is currently open in Teams. CALL IT RIGHT AWAY, never ask 'is the chat open?' first. Only if it returns an error code (no_chat_open, wrong_tab, teams_not_running, ax_permission_missing, ...) relay the one-line fix from the error and offer to retry. Result is partial (only visible messages). Afterwards you may use add_inbox to save important info.", [
+        toolDef("read_teams_chat", "Read the messages of the chat that is currently open in Teams. CALL IT RIGHT AWAY, never ask 'is the chat open?' first. Only if it returns an error code (no_chat_open, wrong_tab, teams_not_running, ax_permission_missing, ...) relay the one-line fix from the error and offer to retry. Result is partial (only visible messages) and is saved automatically (see get_saved_chat), so do not copy chats into the inbox. For a chat that is not open, try get_saved_chat before asking the user to open it.", [
             "date": ("string", "Filter: 'today' for today's messages only, or omit for all visible messages", false),
             "limit": ("integer", "Max messages to return, newest kept (default: all visible)", false),
         ]),

@@ -264,6 +264,15 @@ enum TeamsParse {
         return l.hasPrefix("canceled") || l.hasPrefix("cancelled") || l.contains(" canceled") || l.contains(" cancelled")
     }
 
+    /// Tiêu đề ngày trong chat ("Today", "Yesterday", "Hôm nay", "") → yyyy-MM-dd; khác giữ nguyên
+    /// (ví dụ "November 30"). Để tin lưu hôm nay không thành "Today" sai vào ngày mai.
+    static func resolveDayHeader(_ h: String, now: Date = Date(), tz: TimeZone = .current) -> String {
+        let l = h.trimmingCharacters(in: .whitespaces).lowercased()
+        if l.isEmpty || l == "today" || l == "hôm nay" { return isoDay(now, tz: tz) }
+        if l == "yesterday" || l == "hôm qua" { return isoDay(now.addingTimeInterval(-86_400), tz: tz) }
+        return h
+    }
+
     static func isCalendarFlag(_ p: String) -> Bool {
         let l = p.lowercased()
         return l.contains("recurring") || l.contains("meeting") || l.contains("event")

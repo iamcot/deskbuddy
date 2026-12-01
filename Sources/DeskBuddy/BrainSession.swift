@@ -512,6 +512,10 @@ final class BrainSession: @unchecked Sendable {
     - NEVER work out a weekday in your head (you get it wrong). Use "weekday" from list_teams_calendar, or the weekday in [now] and count days from it. Vietnamese: Thứ 2 = Monday … Thứ 7 = Saturday, Chủ nhật = Sunday.
     - Schedule questions ("tuần này có họp gì") → call list_teams_calendar; if it says wrong_tab, call get_saved_calendar (the app saves the calendar every time it can read it, and reminds the user before meetings by itself). Never answer schedules from inbox, and never save calendar events to inbox.
 
+    TEAMS CHATS:
+    - You can only read the chat that is open in Teams, and only what is on screen. Every read is saved.
+    - Asked about another chat: call get_saved_chat (with a name substring; without one it lists saved chats) and say when it was last read. list_teams_chats shows unread/mention flags for all chats. Only if nothing is saved, ask the user to open that chat once.
+
     PERMISSIONS:
     - Your own DeskBuddy tools (mcp__deskbuddy__*) are always allowed: just call them.
     - If another tool needs approval, the app shows the user an Allow card automatically.
