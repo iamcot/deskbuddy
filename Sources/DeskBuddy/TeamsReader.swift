@@ -58,7 +58,7 @@ func teamsAppElement() throws -> AXUIElement {
     AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, true as CFTypeRef)
     AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, true as CFTypeRef)
     AXUIElementSetMessagingTimeout(el, 1.0)
-    Thread.sleep(forTimeInterval: 1.0)  // allow Teams to populate AX tree
+    Thread.sleep(forTimeInterval: 1.5)  // allow Teams to populate AX tree
     return el
 }
 
@@ -158,37 +158,103 @@ func teamsWebAreaEl() throws -> AXUIElement {
 // MARK: - read chat
 
 func teamsReadChatAX(date: String?) throws -> [String: Any] {
+    webAreaCache = nil  // always fresh — different WebArea than listChats
     let webArea = try teamsWebAreaEl()
 
-    guard let msgContainer = axNavEl(webArea, [0,0,0,6,0,0,0,0,0,0,0,2]) else {
+    // Find message container: BFS looking for a node with multiple AXHeading children
+    // (Teams renders messages as AXHeading with "text by sender" format)
+    var msgContainer: AXUIElement?
+    let deadline = Date().addingTimeInterval(4.0)
+    var nodeCount = 0
+    struct BFSNode2 { let el: AXUIElement; let depth: Int }
+    var bfsQ2: [BFSNode2] = [BFSNode2(el: webArea, depth: 0)]
+    var bfsI2 = 0
+
+    while bfsI2 < bfsQ2.count, msgContainer == nil, Date() < deadline, nodeCount < 3000 {
+        let node = bfsQ2[bfsI2]; bfsI2 += 1; nodeCount += 1
+        let role = axStrEl(node.el, kAXRoleAttribute as String) ?? ""
+        let children = axChildrenEl(node.el)
+
+        // Check if this node is a message container:
+        // - Has multiple children where many are AXHeading with " by " in title
+        if children.count >= 5 {
+            let headingsWithBy = children.prefix(10).filter { child in
+                axStrEl(child, kAXRoleAttribute as String) == "AXHeading" &&
+                (axStrEl(child, kAXTitleAttribute as String) ?? "").contains(" by ")
+            }.count
+            if headingsWithBy >= 2 { msgContainer = node.el; break }
+        }
+
+        guard node.depth < 20, role != "AXMenuBar", role != "AXToolbar" else { continue }
+        for child in children {
+            bfsQ2.append(BFSNode2(el: child, depth: node.depth + 1))
+        }
+    }
+
+    guard let msgContainer else {
         throw NSError(domain: "vn.deskbuddy", code: 4,
-                      userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first"])
+                      userInfo: [NSLocalizedDescriptionKey: "Chat messages not found — open a chat in Teams first (searched \(nodeCount) nodes)"])
     }
 
     let children = axChildrenEl(msgContainer)
     guard !children.isEmpty else {
         throw NSError(domain: "vn.deskbuddy", code: 5,
-                      userInfo: [NSLocalizedDescriptionKey: "No messages visible"])
+                      userInfo: [NSLocalizedDescriptionKey: "No messages visible (container children=0)"])
+    }
+
+    // Debug mode: return raw sample
+    if date == "debug" {
+        let sample = children.prefix(3).map { el -> [String: String] in
+            [
+                "role": axStrEl(el, kAXRoleAttribute as String) ?? "?",
+                "subrole": axStrEl(el, kAXSubroleAttribute as String) ?? "",
+                "title": String((axStrEl(el, kAXTitleAttribute as String) ?? "").prefix(80)),
+                "desc": String((axStrEl(el, kAXDescriptionAttribute as String) ?? "").prefix(80)),
+                "children": "\(axChildrenEl(el).count)",
+            ]
+        }
+        return ["debug": true, "container_children": children.count, "sample": sample] as [String: Any]
     }
 
     var messages: [[String: String]] = []
     var currentDateHeader = ""
-    var inTargetSection = true
+    // If filtering by date, start in false state until we hit matching header
+    var inTargetSection = (date == nil || date!.isEmpty)
 
     for group in children {
         let role    = axStrEl(group, kAXRoleAttribute as String) ?? ""
-        let desc    = axStrEl(group, kAXDescriptionAttribute as String) ?? ""
+        // Teams uses title, description is empty
+        let desc    = axStrEl(group, kAXTitleAttribute as String)
+            ?? axStrEl(group, kAXDescriptionAttribute as String) ?? ""
         let subrole = axStrEl(group, kAXSubroleAttribute as String) ?? ""
 
         if role == "AXHeading" && subrole != "AXApplicationGroup" {
-            currentDateHeader = desc
-            if let d = date, !d.isEmpty {
-                inTargetSection = d.lowercased() == "today"
-                    ? currentDateHeader.lowercased() == "today"
-                    : currentDateHeader.lowercased().contains(d.lowercased())
+            // Check if it's a date separator (e.g. "Today", "27 November") or message preview
+            if desc.contains(" by ") {
+                // Message preview: "text... by Sender, Name"
+                guard inTargetSection else { continue }
+                // Parse: everything after last " by " is sender
+                if let byRange = desc.range(of: " by ", options: .backwards) {
+                    let msgText = String(desc[..<byRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+                    let sender = String(desc[byRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+                    if !msgText.isEmpty, !sender.isEmpty {
+                        // Strip "..." truncation marker
+                        let cleanText = msgText.hasSuffix("...") ? String(msgText.dropLast(3)) + "…" : msgText
+                        messages.append(["sender": sender, "text": cleanText, "timestamp": "", "date": currentDateHeader])
+                    }
+                }
+            } else {
+                // Date separator or other heading
+                currentDateHeader = desc.isEmpty ? (axStrEl(group, kAXValueAttribute as String) ?? "") : desc
+                if let d = date, !d.isEmpty {
+                    inTargetSection = d.lowercased() == "today"
+                        ? currentDateHeader.lowercased() == "today"
+                        : currentDateHeader.lowercased().contains(d.lowercased())
+                }
             }
             continue
         }
+        // Legacy AXApplicationGroup format
         guard inTargetSection, subrole == "AXApplicationGroup", !desc.isEmpty else { continue }
 
         var sender = ""
