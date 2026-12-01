@@ -376,6 +376,7 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
         }
 
         guard subrole == "AXApplicationGroup" else { continue }
+        guard inTargetSection else { continue }
 
         // Channel AXApplicationGroup: title = "Sender, Name text", desc is empty
         // Chat AXApplicationGroup: desc/title = "text by Sender, Name"
@@ -383,6 +384,13 @@ func teamsReadChatAX(date: String?) throws -> [String: Any] {
             ? (axStrEl(group, "AXTitle") ?? axStrEl(group, kAXTitleAttribute as String) ?? "")
             : desc
         guard !effectiveDesc.isEmpty else { continue }
+
+        // Debug: log first AXApplicationGroup for channel
+        if date == "debug_channel" {
+            return ["subrole": subrole, "desc": desc, "effective_desc": effectiveDesc,
+                    "contains_by": effectiveDesc.contains(" by "),
+                    "contains_comma": effectiveDesc.contains(", ")] as [String: Any]
+        }
 
         // Remap for channel format "Sender, Name text" (no " by ")
         if !effectiveDesc.contains(" by ") && effectiveDesc.contains(", ") {
