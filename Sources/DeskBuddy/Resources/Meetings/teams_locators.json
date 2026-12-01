@@ -184,8 +184,8 @@
       },
       "search": {
         "maxDepth": 20,
-        "maxNodes": 1500,
-        "maxSeconds": 1.5
+        "maxNodes": 3000,
+        "maxSeconds": 3
       }
     },
     "markUnreadMenuItem": {

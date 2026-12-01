@@ -215,7 +215,8 @@ final class AXService: @unchecked Sendable {
     }
 
     func search(from root: AXUIElement, match: AXMatch, limits: AXLimits,
-                prune: Set<String> = ["AXMenuBar", "AXToolbar"], stopAfter: Int? = nil) -> SearchResult {
+                prune: Set<String> = ["AXMenuBar", "AXToolbar"], stopAfter: Int? = nil,
+                descendInto: ((AXAttrs) -> Bool)? = nil) -> SearchResult {
         var r = SearchResult()
         let deadline = Date().addingTimeInterval(limits.maxSeconds)
         struct Item { let el: AXUIElement; let depth: Int; let ancestors: [Int]; let id: Int }
@@ -232,7 +233,8 @@ final class AXService: @unchecked Sendable {
             if match.matches(attrs) {
                 r.hits.append(Hit(element: it.el, attrs: attrs, ancestors: it.ancestors))
                 if let n = stopAfter, r.hits.count >= n { break }
-                continue   // không đi vào bên trong item
+                // Mặc định không đi vào bên trong item; descendInto cho phép item lồng nhau (dòng mục của cây chat).
+                if !(descendInto?(attrs) ?? false) { continue }
             }
             guard it.depth < limits.maxDepth, !prune.contains(attrs.role) else { continue }
             for c in children {

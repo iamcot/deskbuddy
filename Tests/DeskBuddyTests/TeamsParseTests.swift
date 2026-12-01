@@ -54,6 +54,17 @@ final class TeamsParseTests: XCTestCase {
         XCTAssertEqual(TeamsParse.parseChatRow("Meeting chat Team Bún - Backlog Refinement Muted 30/11")?.title,
                        "Team Bún - Backlog Refinement")
         XCTAssertNil(TeamsParse.parseChatRow("See more"))
+        // Teams mới: "Unread message" đứng trước loại chat; dòng mục không phải chat.
+        let u = TeamsParse.parseChatRow("Unread message Group chat Dirk & SDF-VN 17:32")
+        XCTAssertEqual(u?.type, "Group chat")
+        XCTAssertEqual(u?.title, "Dirk & SDF-VN")
+        XCTAssertEqual(u?.flags, ["Unread message"])
+        XCTAssertEqual(u?.time, "17:32")
+        XCTAssertEqual(TeamsParse.parseChatRow("Unread message Meeting chat UoM MGMT - regular sync Has pinned messages 23:00")?.title,
+                       "UoM MGMT - regular sync")
+        XCTAssertEqual(TeamsParse.parseChatRow("Group chat SDF team chat Draft 30/11")?.title, "SDF team chat")
+        XCTAssertNil(TeamsParse.parseChatRow("Chats"))
+        XCTAssertNil(TeamsParse.parseChatRow("Favorites Channel SCT Development 27/11"))
     }
 
     func testCalendarOrganizerNotSplit() {

@@ -215,7 +215,9 @@ enum TeamsReader {
     private static func chatRows(under wa: AXUIElement) -> [(item: TeamsParse.ChatListItem, element: AXUIElement)] {
         guard let t = ax.target("chatRow"), let m = t.item else { return [] }
         let root = ax.locate("chatList", under: wa) ?? wa
-        let r = ax.search(from: root, match: m, limits: t.search ?? .search, prune: Set(t.prune ?? []))
+        // Dòng chat nằm trong dòng mục ("Favorites", "Chats", …) → đi vào dòng nào không phải chat.
+        let r = ax.search(from: root, match: m, limits: t.search ?? .search, prune: Set(t.prune ?? []),
+                          descendInto: { TeamsParse.parseChatRow($0.text) == nil })
         return r.hits.compactMap { h in
             guard let it = TeamsParse.parseChatRow(h.attrs.text) else { return nil }
             return (it, h.element)

@@ -108,3 +108,7 @@
 - Khi xoá chat / sang ngày mới, bot chỉ trả lời bản tóm tắt + `[SUMMARY_DONE]`; **app tự ghi** `~/.deskbuddy/daily/YYYY-MM-DD.md` (nối thêm nếu đã có). Không nhờ bộ não dùng tool Write (hay bị chặn quyền nên file không có).
 - Sau `clearSession()`, app gửi tin `[handoff] … [/handoff]` vào phiên mới để bot nhớ ngữ cảnh. UI hiện tin này thành thẻ "📋" của bot, không phải bong bóng người dùng; TranscriptLoader cũng hiện lại như vậy khi mở lại app.
 - Tin handoff không kèm app-hint tool.
+
+## Cây chat Teams lồng nhau (2026-12-01, từ diag 230053)
+- Danh sách chat là AXOutline có dòng mục ("Quick views", "Favorites", "Chats", "Teams and channels"); dòng chat nằm **bên trong** dòng mục. Tìm dòng chat phải đi vào các dòng không parse được thành chat (`AXService.search(descendInto:)`), không dừng ở dòng đầu tiên khớp.
+- Tên dòng có thể bắt đầu bằng "Unread message " hoặc "Favorites " trước loại chat; kênh (Channel/Shared Channel) không tính là chat.

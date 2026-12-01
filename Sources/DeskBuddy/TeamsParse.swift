@@ -113,7 +113,10 @@ enum TeamsParse {
 
     static let chatTypes = ["Meeting chat", "Group chat", "Chat"]
     static let chatFlags = ["Muted", "Has pinned messages", "Unread message", "Everyone at mention",
-                            "Meeting in progress"]
+                            "Meeting in progress", "Draft"]
+    /// Tiền tố đứng TRƯỚC loại chat: Teams mới ghi "Unread message Group chat X 16:00",
+    /// dòng trong mục Favorites ghi "Favorites Channel X …".
+    static let chatRowPrefixes = ["Unread message", "Favorites"]
     static let presenceWords = ["Available", "Away", "Offline", "In a meeting", "Busy",
                                 "Do not disturb", "Be right back", "Presenting"]
 
@@ -121,9 +124,10 @@ enum TeamsParse {
         var rows: [String] = []
         container.walk { n, _ in
             if n.attrs.role == "AXRow" || n.attrs.subrole == "AXOutlineRow" {
+                // Dòng mục ("Chats", "Favorites", …) chứa các dòng chat bên trong → đi tiếp vào trong.
                 let t = n.attrs.text
-                if !t.isEmpty { rows.append(t) }
-                return false
+                if parseChatRow(t) != nil { rows.append(t); return false }
+                return true
             }
             return true
         }
@@ -142,6 +146,15 @@ enum TeamsParse {
     static func parseChatRow(_ s: String) -> ChatListItem? {
         guard s != "See more" else { return nil }
         var rest = s
+        var leadFlags: [String] = []
+        var stripped = true
+        while stripped {
+            stripped = false
+            for p in chatRowPrefixes where rest.hasPrefix(p + " ") {
+                if p == "Unread message" { leadFlags.append(p) }
+                rest = String(rest.dropFirst(p.count + 1)); stripped = true
+            }
+        }
         var type = ""
         for t in chatTypes where rest.hasPrefix(t + " ") {
             type = t; rest = String(rest.dropFirst(t.count + 1)); break
@@ -153,8 +166,8 @@ enum TeamsParse {
             time = String(rest[r]).trimmingCharacters(in: .whitespaces)
             rest = String(rest[..<r.lowerBound])
         }
-        var flags: [String] = []
-        for f in chatFlags where rest.contains(" " + f) {
+        var flags: [String] = leadFlags
+        for f in chatFlags where !flags.contains(f) && rest.contains(" " + f) {
             flags.append(f)
             rest = rest.replacingOccurrences(of: " " + f, with: "")
         }
