@@ -117,35 +117,61 @@ final class MeetingMonitor {
 
     // MARK: - AX Helpers
 
-    // Check if caption container is reachable (same path as CaptionReader.findCaptionContainer)
     private func isCaptionContainerVisible(_ app: AXUIElement) -> Bool {
-        var windowsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-              let windows = windowsRef as? [AXUIElement], !windows.isEmpty else { return false }
-        var el: AXUIElement = windows[0]
+        // Navigate to WebArea using confirmed path from ax-dump
+        guard let webArea = teamsWebAreaFromApp(app) else { return false }
 
-        for idx in [0, 1, 0, 0] {
-            guard let next = axChild(el, at: idx) else { return false }
-            el = next
-        }
-        guard let scroll = axChildRole(el, role: "AXScrollArea", at: 0),
-              let web = axChildRole(scroll, role: "AXWebArea", at: 0) else { return false }
-        el = web
-
-        for idx in [0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0] {
-            guard let next = axChild(el, at: idx) else { return false }
-            el = next
-        }
-        // Verify has caption-row children
-        var childrenRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
-              let rows = childrenRef as? [AXUIElement], !rows.isEmpty else { return false }
-        if let first = rows.first {
-            var fc: CFTypeRef?
-            if AXUIElementCopyAttributeValue(first, kAXChildrenAttribute as CFString, &fc) == .success,
-               let children = fc as? [AXUIElement], children.count >= 2 { return true }
+        // Caption container path from teams_captions.json:
+        // WebArea → [0,0,0,4,0,0,0,2,0,0,0]
+        // Try multiple paths since structure can vary
+        for path in [[0,0,0,4,0,0,0,2,0,0,0], [0,0,0,4,0,0,0,2,0,0],
+                     [0,0,0,4,0,0,0,2,0], [0,0,0,4,0,0,0,2]] {
+            if let el = axNavEl(webArea, path) {
+                var childrenRef: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
+                      let rows = childrenRef as? [AXUIElement], !rows.isEmpty else { continue }
+                if let first = rows.first {
+                    var fc: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(first, kAXChildrenAttribute as CFString, &fc) == .success,
+                       let children = fc as? [AXUIElement], children.count >= 2 { return true }
+                }
+            }
         }
         return false
+    }
+
+    private func teamsWebAreaFromApp(_ app: AXUIElement) -> AXUIElement? {
+        var windowsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+              let windows = windowsRef as? [AXUIElement], !windows.isEmpty else { return nil }
+        // Try known paths to WebArea from window
+        for win in windows {
+            for path in [[0,0,1,0,0,0], [0,1,0,0,0,0], [0,0,0,0,0,0]] {
+                if let wa = axNavEl(win, path),
+                   axStrAttr(wa, kAXRoleAttribute as String) == "AXWebArea" {
+                    return wa
+                }
+            }
+        }
+        return nil
+    }
+
+    private func axNavEl(_ el: AXUIElement, _ path: [Int]) -> AXUIElement? {
+        var cur = el
+        for idx in path {
+            var ref: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
+                  let children = ref as? [AXUIElement], idx < children.count else { return nil }
+            cur = children[idx]
+        }
+        return cur
+    }
+
+    private func axStrAttr(_ el: AXUIElement, _ attr: String) -> String? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, attr as CFString, &ref) == .success,
+              let v = ref, CFGetTypeID(v) == CFStringGetTypeID() else { return nil }
+        return v as? String
     }
 
     private func isInMeeting(_ app: AXUIElement) -> Bool {

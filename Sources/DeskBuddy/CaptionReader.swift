@@ -276,57 +276,45 @@ final class CaptionReader: @unchecked Sendable {
     // MARK: - Locator (from teams_captions.json path)
 
     private func findCaptionContainer(in app: AXUIElement) -> AXUIElement? {
-        // Path derived from teams_captions.json:
-        // AXWindow[0] > AXGroup[0] > AXGroup[1] > AXGroup[0] > AXGroup[0] >
-        // AXScrollArea[0] > AXWebArea[0] > AXGroup[0] > AXGroup[0] > AXGroup[0] >
-        // AXGroup[4] > AXGroup[0] > AXGroup[0] > AXGroup[0] > AXGroup[2] >
-        // AXGroup[0] > AXGroup[0] > AXGroup[0]
-        // Then children of that group are caption rows.
-        let steps: [(String, Int)] = [
-            (kAXWindowsAttribute as String, 0),
-        ]
-        // Navigate via children step by step
-        var el: AXUIElement = app
-
-        // Get windows first
         var windowsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRef) == .success,
               let windows = windowsRef as? [AXUIElement], !windows.isEmpty else { return nil }
-        el = windows[0]  // AXWindow[0]
 
-        let childPath = [0, 1, 0, 0]  // AXGroup[0] > AXGroup[1] > AXGroup[0] > AXGroup[0]
-        for idx in childPath {
-            guard let next = child(el, at: idx) else { return nil }
-            el = next
-        }
-        // AXScrollArea[0]
-        guard let scrollArea = child(el, role: "AXScrollArea", at: 0) else { return nil }
-        el = scrollArea
-        // AXWebArea[0]
-        guard let webArea = child(el, role: "AXWebArea", at: 0) else { return nil }
-        el = webArea
-
-        // From WebArea: [0][0][0][4][0][0][0][2][0][0][0]
-        let deepPath = [0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0]
-        for idx in deepPath {
-            guard let next = child(el, at: idx) else { return nil }
-            el = next
-        }
-
-        // Verify: children should be caption rows (AXGroup with 2 AXStaticText children)
-        var childrenRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
-              let rows = childrenRef as? [AXUIElement], !rows.isEmpty else { return nil }
-
-        // Check first row looks like a caption row
-        if let firstRow = rows.first {
-            var firstChildren: CFTypeRef?
-            if AXUIElementCopyAttributeValue(firstRow, kAXChildrenAttribute as CFString, &firstChildren) == .success,
-               let fc = firstChildren as? [AXUIElement], fc.count >= 2 {
-                return el
+        // Try each window — meeting window may not be index 0
+        for win in windows {
+            // Navigate to WebArea using confirmed path [0,0,1,0,0,0]
+            if let webArea = navigateTo(win, path: [0,0,1,0,0,0]),
+               strAttr(webArea, kAXRoleAttribute as String) == "AXWebArea" {
+                // Caption container from WebArea: [0,0,0,4,0,0,0,2,0,0,0]
+                if let container = navigateTo(webArea, path: [0,0,0,4,0,0,0,2,0,0,0]) {
+                    if isCaptionContainer(container) { return container }
+                }
             }
         }
         return nil
+    }
+
+    private func navigateTo(_ el: AXUIElement, path: [Int]) -> AXUIElement? {
+        var cur = el
+        for idx in path {
+            var ref: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(cur, kAXChildrenAttribute as CFString, &ref) == .success,
+                  let children = ref as? [AXUIElement], idx < children.count else { return nil }
+            cur = children[idx]
+        }
+        return cur
+    }
+
+    private func isCaptionContainer(_ el: AXUIElement) -> Bool {
+        var childrenRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
+              let rows = childrenRef as? [AXUIElement], !rows.isEmpty else { return false }
+        if let first = rows.first {
+            var fc: CFTypeRef?
+            if AXUIElementCopyAttributeValue(first, kAXChildrenAttribute as CFString, &fc) == .success,
+               let children = fc as? [AXUIElement], children.count >= 2 { return true }
+        }
+        return false
     }
 
     private func child(_ el: AXUIElement, at index: Int, role: String? = nil) -> AXUIElement? {
