@@ -41,6 +41,10 @@ enum TeamsParse {
             }
             return true
         }
+        return filter(out, dateFilter: dateFilter)
+    }
+
+    static func filter(_ out: [Message], dateFilter: String?) -> [Message] {
         guard let f = dateFilter?.lowercased(), !f.isEmpty else { return out }
         return out.filter { m in
             let h = m.dateHeader.lowercased()
@@ -279,6 +283,38 @@ enum TeamsParse {
 
     /// Tiêu đề ngày trong chat ("Today", "Yesterday", "Hôm nay", "") → yyyy-MM-dd; khác giữ nguyên
     /// (ví dụ "November 30"). Để tin lưu hôm nay không thành "Today" sai vào ngày mai.
+    /// Ngày (đầu ngày) của tiêu đề ngày trong khung tin: "" / "Today" = hôm nay, "Yesterday",
+    /// thứ trong tuần, "30/11", "November 30", "Sunday, November 30", "November 30, 2025". nil = không hiểu.
+    static func headerDay(_ h: String, now: Date = Date(), tz: TimeZone = .current) -> Date? {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let today = cal.startOfDay(for: now)
+        let s = h.trimmingCharacters(in: .whitespaces)
+        let l = s.lowercased()
+        if l.isEmpty || l == "today" || l == "hôm nay" { return today }
+        if l == "hôm qua" { return cal.date(byAdding: .day, value: -1, to: today) }
+        if let d = chatRowDay(s, now: now, tz: tz) { return d }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = tz
+        var body = s
+        if let c = body.firstIndex(of: ","), ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+            .contains(body[..<c].lowercased()) {
+            body = String(body[body.index(after: c)...]).trimmingCharacters(in: .whitespaces)
+        }
+        for fmt in ["MMMM d, yyyy", "MMMM d yyyy", "d MMMM yyyy"] {
+            f.dateFormat = fmt
+            if let d = f.date(from: body) { return cal.startOfDay(for: d) }
+        }
+        for fmt in ["MMMM d", "d MMMM"] {
+            f.dateFormat = fmt
+            if let d = f.date(from: body) {
+                var c = cal.dateComponents([.month, .day], from: d); c.year = cal.component(.year, from: today)
+                guard var date = cal.date(from: c) else { continue }
+                if date > today, let prev = cal.date(byAdding: .year, value: -1, to: date) { date = prev }
+                return date
+            }
+        }
+        return nil
+    }
+
     static func resolveDayHeader(_ h: String, now: Date = Date(), tz: TimeZone = .current) -> String {
         let l = h.trimmingCharacters(in: .whitespaces).lowercased()
         if l.isEmpty || l == "today" || l == "hôm nay" { return isoDay(now, tz: tz) }

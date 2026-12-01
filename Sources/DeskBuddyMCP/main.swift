@@ -1252,7 +1252,7 @@ func toolDefinitions() -> [JSONValue] {
         toolDef("read_teams_chat", "Read the messages of the chat that is currently open in Teams. CALL IT RIGHT AWAY, never ask 'is the chat open?' first. Only if it returns an error code (no_chat_open, wrong_tab, teams_not_running, ax_permission_missing, ...) relay the one-line fix from the error and offer to retry. Result is partial (only visible messages) and is saved automatically (see get_saved_chat), so do not copy chats into the inbox. To read ANOTHER chat, pass chat=<name>: the app opens it in the Teams sidebar (works with Teams in the background), reads it, marks it unread again if it was unread, and switches back to the user's chat. Use chat= when the user asks for fresh messages; for older context get_saved_chat is enough. Never claim you sent or replied to anything: this only reads.", [
             "chat": ("string", "Optional: name (or unique part) of a chat in the Teams sidebar to open and read", false),
             "keep_unread": ("boolean", "Default true: if the chat was unread, mark it unread again after reading", false),
-            "date": ("string", "Filter: 'today' for today's messages only, or omit for all visible messages", false),
+            "date": ("string", "Filter: 'today' = all of today's messages (the app scrolls the chat up by itself until it reaches older messages); omit = only the messages currently visible", false),
             "limit": ("integer", "Max messages to return, newest kept (default: all visible)", false),
         ]),
         toolDef("teams_find", "Debug: search the Teams AX tree for text (bounded). Returns role/identifier/DOM class of matches. Use only when diagnosing why another Teams tool fails.", [

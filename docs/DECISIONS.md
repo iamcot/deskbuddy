@@ -114,3 +114,4 @@
 - Tên dòng có thể bắt đầu bằng "Unread message " hoặc "Favorites " trước loại chat; kênh (Channel/Shared Channel) không tính là chat.
 - Teams 26304+ đặt tiêu đề cửa sổ là "Chat | X" (bỏ "| Microsoft Teams"). `chatTitle(fromWindowTitle:)` phải nhận cả hai dạng; nếu không, mọi lần mở chat đều bị coi là thất bại.
 - AXPress/AXShowMenu làm Teams (Chromium) tự nhảy lên trước và lấy bàn phím. Không chặn được từ AX, nên người dùng chọn để Teams ở trên suốt lúc đọc (kéo lên/hạ xuống mỗi chat khó chịu hơn); TeamsReader chỉ trả lại app đang dùng một lần khi đọc xong (`giveBackFocus`). Trong lúc đọc người dùng không gõ phím.
+- Khung tin Teams ảo hoá. Người dùng đồng ý (2026-12-01) cho app tự cuộn khung tin (AXScrollToVisible trên tin trên cùng) khi đọc theo ngày: `read_teams_chat(date: "today")` và `read_teams_today`. Gom tin cộng dồn qua mỗi lần cuộn vì Teams có thể bỏ tin dưới cùng khỏi AX; dừng khi thấy tiêu đề ngày cũ hơn mốc, không tải thêm, hoặc hết 10 s / 20 lần.

@@ -165,4 +165,18 @@ final class TeamsParseTests: XCTestCase {
         XCTAssertFalse(TeamsParse.isTodayChatTime("30/11"))
         XCTAssertFalse(TeamsParse.isTodayChatTime(""))
     }
+
+    func testHeaderDay() {
+        let tz = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 23))!
+        func iso(_ d: Date?) -> String? { d.map { TeamsParse.isoDay($0, tz: tz) } }
+        XCTAssertEqual(iso(TeamsParse.headerDay("", now: now, tz: tz)), "2026-12-01")
+        XCTAssertEqual(iso(TeamsParse.headerDay("Today", now: now, tz: tz)), "2026-12-01")
+        XCTAssertEqual(iso(TeamsParse.headerDay("Yesterday", now: now, tz: tz)), "2026-11-30")
+        XCTAssertEqual(iso(TeamsParse.headerDay("November 28", now: now, tz: tz)), "2026-11-28")
+        XCTAssertEqual(iso(TeamsParse.headerDay("Friday, November 28", now: now, tz: tz)), "2026-11-28")
+        XCTAssertEqual(iso(TeamsParse.headerDay("December 25, 2025", now: now, tz: tz)), "2025-12-25")
+        XCTAssertNil(TeamsParse.headerDay("Hello world", now: now, tz: tz))
+    }
 }

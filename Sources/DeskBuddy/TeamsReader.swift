@@ -12,7 +12,9 @@ enum TeamsReader {
 
     // MARK: read chat
 
-    static func readChat(date: String?, limit: Int?) throws -> [String: Any] {
+    /// `scrollBackTo`: cuộn khung tin lên cho tới khi thấy tin trước ngày này (Teams ảo hoá danh sách,
+    /// chỉ đưa ra AX phần gần khung nhìn). Mặc định: date == "today" → cuộn về đầu hôm nay.
+    static func readChat(date: String?, limit: Int?, scrollBackTo: Date? = nil) throws -> [String: Any] {
         let (app, _) = try ax.teamsApp()
         guard let win = ax.mainWindow(app) else {
             throw TeamsError(code: .windowNotFound, hint: "Không thấy cửa sổ Teams. Nhờ người dùng mở cửa sổ Teams (không thu nhỏ).")
@@ -27,15 +29,27 @@ enum TeamsReader {
                              detail: "win='\(winTitle)'")
         }
         let (node, _) = ax.snapshot(container, limits: ax.target("chatMessages")?.snapshot ?? .snapshot)
-        var msgs = TeamsParse.chatMessages(node, dateFilter: date)
-        if msgs.isEmpty, TeamsParse.chatMessages(node).isEmpty {
+        let visible = TeamsParse.chatMessages(node)
+        if visible.isEmpty {
             ax.forget("chatMessages")
             throw TeamsError(code: .nothingVisible, hint: "Chat đang mở nhưng chưa đọc được tin nào. Thử lại; nếu vẫn lỗi, chạy diagnose.",
                              detail: "nodes=\(node.nodeCount)")
         }
         let chatName = TeamsParse.chatTitle(fromWindowTitle: winTitle)
-        // Lưu mọi tin đang hiện (không theo bộ lọc) để sau này hỏi lại không cần mở chat.
-        let all = TeamsParse.chatMessages(node)
+        var all = visible
+        var scrolls = 0
+        var reachedTarget = false
+        let target = scrollBackTo ?? (date?.lowercased() == "today" ? Calendar.current.startOfDay(for: Date()) : nil)
+        if let target {
+            (all, scrolls, reachedTarget) = scrollBack(container: container, initial: visible, to: target)
+        }
+        var msgs: [TeamsParse.Message]
+        if let target, scrollBackTo != nil {
+            msgs = all.filter { (TeamsParse.headerDay($0.dateHeader) ?? target) >= target }
+        } else {
+            msgs = TeamsParse.filter(all, dateFilter: date)
+        }
+        // Lưu mọi tin đã thấy (không theo bộ lọc) để sau này hỏi lại không cần mở chat.
         MeetingStore.shared.saveTeamsMessages(chat: chatName, all.map {
             (day: TeamsParse.resolveDayHeader($0.dateHeader), time: $0.time, sender: $0.sender, text: $0.text)
         })
@@ -44,10 +58,44 @@ enum TeamsReader {
             "chat": chatName,
             "saved": true,
             "message_count": msgs.count,
-            "partial": true,
-            "note": "Teams chỉ cho đọc phần đang hiện trên màn hình. Muốn đọc thêm, người dùng cuộn lên trong Teams rồi gọi lại.",
+            "partial": target == nil || !reachedTarget,
+            "scrolled": scrolls,
+            "note": target == nil
+                ? "Chỉ đọc phần đang hiện. Muốn đọc cả ngày, gọi lại với date='today' (app tự cuộn lên)."
+                : (reachedTarget ? "Đã tự cuộn lên tới tin trước mốc ngày cần đọc." : "Đã cuộn hết mức cho phép mà chưa tới mốc ngày; có thể còn tin cũ hơn."),
             "messages": msgs.map { ["sender": $0.sender, "text": $0.text, "time": $0.time, "date": $0.dateHeader] },
         ]
+    }
+
+    /// Cuộn khung tin lên (AXScrollToVisible trên tin trên cùng) và gom tin cũ dần. Teams có thể bỏ
+    /// tin dưới cùng khỏi AX khi cuộn → gom cộng dồn, không chỉ lấy ảnh chụp cuối.
+    private static func scrollBack(container: AXUIElement, initial: [TeamsParse.Message], to day: Date,
+                                   budget: TimeInterval = 10) -> ([TeamsParse.Message], Int, Bool) {
+        guard let t = ax.target("chatMessages"), let m = t.item else { return (initial, 0, false) }
+        func key(_ x: TeamsParse.Message) -> String { x.dateHeader + "|" + x.sender + "|" + x.text }
+        func older(_ ms: [TeamsParse.Message]) -> Bool {
+            ms.contains { (TeamsParse.headerDay($0.dateHeader) ?? day) < day }
+        }
+        var acc = initial
+        var seen = Set(initial.map(key))
+        var scrolls = 0
+        let end = Date().addingTimeInterval(budget)
+        while !older(acc), Date() < end, scrolls < 20 {
+            let hits = ax.search(from: container, match: m, limits: t.search ?? .search,
+                                 prune: Set(t.prune ?? []), stopAfter: 1).hits
+            guard let top = hits.first, ax.perform(top.element, "AXScrollToVisible") else { break }
+            scrolls += 1
+            Thread.sleep(forTimeInterval: 0.7)
+            let (node, _) = ax.snapshot(container, limits: t.snapshot ?? .snapshot)
+            let now = TeamsParse.chatMessages(node)
+            // Tin mới thấy ở phía trên (trước tin đầu tiên đã biết) → thêm vào đầu danh sách.
+            let fresh = now.prefix(while: { !seen.contains(key($0)) })
+            if fresh.isEmpty { break }   // không tải thêm → đã tới đầu cuộc chat
+            acc = Array(fresh) + acc
+            fresh.forEach { seen.insert(key($0)) }
+        }
+        DiagLog.write("teams", "scrollBack scrolls=\(scrolls) msgs=\(acc.count) reached=\(older(acc))")
+        return (acc, scrolls, older(acc))
     }
 
     // MARK: Mở chat khác, đọc, trả lại trạng thái
@@ -205,9 +253,8 @@ enum TeamsReader {
                 ax.forget("chatMessages")
                 Thread.sleep(forTimeInterval: 0.6)
             }
-            let filter: String? = Calendar.current.isDateInToday(sinceDay) ? "today" : nil
-            var res = try? readChat(date: filter, limit: nil)
-            if res == nil { Thread.sleep(forTimeInterval: 0.6); ax.forget("chatMessages"); res = try? readChat(date: filter, limit: nil) }
+            var res = try? readChat(date: nil, limit: nil, scrollBackTo: sinceDay)
+            if res == nil { Thread.sleep(forTimeInterval: 0.6); ax.forget("chatMessages"); res = try? readChat(date: nil, limit: nil, scrollBackTo: sinceDay) }
             entry["messages"] = res?["messages"] ?? [Any]()
             if wasUnread { entry["marked_unread"] = markLastMessageUnread(win: win, wa: wa) }
             chats.append(entry)
