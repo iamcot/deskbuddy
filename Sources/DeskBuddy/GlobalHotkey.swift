@@ -50,15 +50,23 @@ final class GlobalHotkey: @unchecked Sendable {
                                   EventParamType(typeEventHotKeyID), nil,
                                   MemoryLayout<EventHotKeyID>.size, nil, &hkID)
                 let hotkey = Unmanaged<GlobalHotkey>.fromOpaque(userData).takeUnretainedValue()
-                if hkID.signature == hotkey.hotkeyID.signature && hkID.id == hotkey.hotkeyID.id {
-                    DispatchQueue.main.async { hotkey.handler() }
+                // Mỗi hotkey cài một handler riêng trên cùng application target; Carbon gọi handler
+                // cài sau trước. Không phải phím của mình thì PHẢI trả eventNotHandledErr để event đi
+                // tiếp, nếu trả noErr thì handler cuối (⌘⇧K) nuốt luôn ⌥Space và ⌘⇧R.
+                guard hkID.signature == hotkey.hotkeyID.signature && hkID.id == hotkey.hotkeyID.id else {
+                    return OSStatus(eventNotHandledErr)
                 }
+                DispatchQueue.main.async { hotkey.handler() }
                 return noErr
             },
             1, &eventType, selfPtr, &eventHandler)
 
-        RegisterEventHotKey(keyCode, modifiers.rawValue, hotkeyID,
-                            GetApplicationEventTarget(), 0, &hotKeyRef)
+        let status = RegisterEventHotKey(keyCode, modifiers.rawValue, hotkeyID,
+                                         GetApplicationEventTarget(), 0, &hotKeyRef)
+        if status != noErr {
+            // Thường là eventHotKeyExistsErr (-9878): app khác (Raycast, ChatGPT, Spotlight…) đã giữ tổ hợp này.
+            DiagLog.write("hotkey", "register id=\(hotkeyID.id) key=\(keyCode) mods=\(modifiers.rawValue) failed status=\(status)")
+        }
     }
 
     func unregister() {

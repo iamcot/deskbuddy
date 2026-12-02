@@ -133,3 +133,7 @@
 - Teams 26304: container "Live Captions" có 2 con (vùng phụ đề + thanh nút menu), dòng phụ đề (`fui-ChatMessageCompact__body`, 2 StaticText tên + chữ) nằm sâu 3 lớp, xen nhóm rỗng. `captionRows` chọn lớp (≤ 4 lớp dưới container) có nhiều con là nhóm có chữ nhất, bỏ qua nút bấm; không thấy thì bóc lớp một con như cũ.
 - Đa số cuộc họp nói tiếng Anh, một số nói tiếng Việt (người dùng xác nhận 2026-12-02). Bộ não phải tóm tắt cả hai, không từ chối vì phụ đề tiếng Việt nhận dạng kém, không khuyên đổi ngôn ngữ phụ đề.
 - Lệnh app tự sinh (`[catchup]`, `[meeting-…]`, `[summary]`, `[actions]`) không kèm app-hint (từng gợi ý nhầm `list_teams_calendar`). Catch up ghi sẵn `get_transcript(meeting_id: N, from: …)`.
+
+## Global hotkey: handler không phải phím mình thì trả eventNotHandledErr (2026-12-02)
+- Mỗi `GlobalHotkey` cài một Carbon handler trên application target; Carbon gọi handler cài sau trước. Handler trả `noErr` cho mọi hotkey nên ⌘⇧K (đăng ký cuối) nuốt ⌥Space và ⌘⇧R.
+- Bài học: handler chỉ trả `noErr` khi đúng `EventHotKeyID` của nó, còn lại trả `eventNotHandledErr`. `RegisterEventHotKey` lỗi (thường app khác đã giữ tổ hợp) thì ghi DiagLog `hotkey`.
