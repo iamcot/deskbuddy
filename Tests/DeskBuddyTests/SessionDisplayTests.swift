@@ -30,6 +30,26 @@ final class SessionDisplayTests: XCTestCase {
         XCTAssertEqual(o, [.waitingForUser, .stale, .working, .working, .idle])
     }
 
+    func testStacksLeftAndRight() {
+        let a = [(0.2, 0.75), (0.8, 0.76), (0.57, 0.94)]
+        let st = SessionDisplay.stackPoints(a)
+        XCTAssertEqual(st.count, 2)
+        XCTAssertEqual(st[0].0, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(st[1].0, 0.8, accuracy: 1e-9)
+        // còn một bên (bên kia cầm ly) → một xấp
+        XCTAssertEqual(SessionDisplay.stackPoints([(0.2, 0.75), (0.3, 0.9)]).count, 1)
+    }
+
+    func testStackLayoutAlternatesAndCaps() {
+        let l = SessionDisplay.stackLayout(count: 12, stacks: [(0.2, 0.75), (0.8, 0.76)])
+        XCTAssertEqual(l.count, 8)                       // 2 xấp × 4 tờ
+        XCTAssertLessThan(l[0].x, 0.5); XCTAssertGreaterThan(l[1].x, 0.5)
+        XCTAssertEqual(l[2].depth, 1)
+        XCTAssertLessThan(l[2].x, l[0].x)                // tờ sau lệch ra ngoài
+        XCTAssertLessThan(l[2].y, l[0].y)                // và lên trên
+        XCTAssertEqual(SessionDisplay.stackLayout(count: 9, stacks: [(0.2, 0.75)]).count, 4)
+    }
+
     func testPixelFontHasAllGlyphs() {
         for ch in "0123456789+" { XCTAssertEqual(PixelFont.glyphs[ch]?.count, 5, "\(ch)") }
         XCTAssertEqual(PixelFont.width(of: "8+"), 7)

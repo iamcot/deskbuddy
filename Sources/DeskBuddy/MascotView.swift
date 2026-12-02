@@ -135,6 +135,30 @@ enum SessionDisplay {
         return anchors.filter { hypot($0.0 - r.0, $0.1 - r.1) >= radius }
     }
 
+    static let perStack = 4
+
+    /// Điểm cầm xấp giấy: đầu xúc tu ngoài cùng trái và phải. Hai điểm quá gần nhau (bị phụ kiện
+    /// chiếm một bên) thì chỉ còn một xấp.
+    static func stackPoints(_ anchors: [(Double, Double)]) -> [(Double, Double)] {
+        guard let l = anchors.min(by: { $0.0 < $1.0 }), let r = anchors.max(by: { $0.0 < $1.0 }) else { return [] }
+        return r.0 - l.0 < 0.2 ? [l] : [l, r]
+    }
+
+    /// Vị trí từng tờ: tờ i vào xấp i % số xấp, tờ sau lệch ra ngoài và lên trên, nghiêng thêm,
+    /// mỗi xấp tối đa `perStack` tờ. Toạ độ chuẩn hoá 0–1, chưa lật.
+    static func stackLayout(count: Int, stacks: [(Double, Double)])
+        -> [(x: Double, y: Double, rotation: Double, depth: Int)] {
+        guard !stacks.isEmpty else { return [] }
+        let n = min(count, perStack * stacks.count)
+        return (0..<max(0, n)).map { i in
+            let s = stacks[i % stacks.count]
+            let j = i / stacks.count
+            let out: Double = s.0 < 0.5 ? -1 : 1
+            return (x: s.0 + out * 0.02 * Double(j), y: s.1 - 0.03 * Double(j),
+                    rotation: out * (6 + 7 * Double(j)), depth: j)
+        }
+    }
+
     /// Số tờ giấy cầm trên xúc tu: bằng số session, tối đa 8 (và tối đa số đầu xúc tu có).
     static func paperCount(count: Int, anchors: Int) -> Int {
         max(0, min(count, maxPapers, anchors))
@@ -195,6 +219,10 @@ struct PlacedPaper: Identifiable {
     let anchor: NormPoint
     /// Trạng thái session mà tờ giấy này đại diện (nil = không biết, không vẽ dấu).
     var status: SessionState? = nil
+    /// Nghiêng (độ) quanh tâm tờ giấy; xấp giấy xoè ra ngoài.
+    var rotation: Double = 0
+    /// Thứ tự trong xấp: 0 = tờ trước nhất (vẽ sau cùng).
+    var depth: Int = 0
 }
 
 /// Lớp số session + giấy của skin có bảng tên. nil = skin dùng badge tròn.
@@ -214,15 +242,19 @@ struct PlateOverlay {
         // Xúc tu đang cầm phụ kiện (ly cà phê ở slot hand) thì không cầm giấy.
         let anchors = SessionDisplay.freeAnchors(meta.paperAnchors(state: state, frame: frame),
                                                  reserved: reserved.map { (Double($0.x), Double($0.y)) })
-        let k = SessionDisplay.paperCount(count: n, anchors: anchors.count)
-        // Session quan trọng nhất (chờ duyệt, treo) cầm ở xúc tu ngoài cùng, dễ thấy nhất.
+        // Giấy gom thành tối đa 2 xấp ở xúc tu ngoài cùng trái/phải (không rải mỗi xúc tu một tờ):
+        // gọn mắt, và lúc working hai xúc tu trước gõ phím thì hai xúc tu bên vẫn rảnh.
+        let stacks = SessionDisplay.stackPoints(anchors)
+        let layout = SessionDisplay.stackLayout(count: min(n, SessionDisplay.maxPapers), stacks: stacks)
+        // Session quan trọng nhất (chờ duyệt, treo) là tờ trước nhất của xấp.
         let ordered = SessionDisplay.paperOrder(statuses)
         var papers: [PlacedPaper] = []
-        for i in 0..<k {
+        for (i, l) in layout.enumerated() {
             guard let img = MascotSprites.paper(i, skin: skin) else { continue }
             papers.append(PlacedPaper(id: i, image: img,
-                                      anchor: NormPoint(CGFloat(anchors[i].0), CGFloat(anchors[i].1)),
-                                      status: i < ordered.count ? ordered[i] : nil))
+                                      anchor: NormPoint(CGFloat(l.x), CGFloat(l.y)),
+                                      status: i < ordered.count ? ordered[i] : nil,
+                                      rotation: l.rotation, depth: l.depth))
         }
         return PlateOverlay(plate: plate, text: SessionDisplay.plateText(count: n), papers: papers,
                             paperScale: CGFloat(meta.paperScale),
@@ -302,23 +334,27 @@ struct PaperLayer: View {
     var body: some View {
         let g = MascotGeometry(size: size, padding: 0, flipped: false)
         ZStack(alignment: .topLeading) {
-            ForEach(overlay.papers) { p in
+            // tờ sau vẽ trước, tờ trước nhất (depth 0) nằm trên cùng
+            ForEach(overlay.papers.sorted { $0.depth > $1.depth }) { p in
                 let w = overlay.paperScale * size
                 let h = w * p.image.size.height / max(p.image.size.width, 1)
                 let c = g.itemCenter(slot: p.anchor, pivot: overlay.paperPivot, itemSize: CGSize(width: w, height: h))
-                Image(nsImage: p.image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: w, height: h)
-                    .position(x: c.x, y: c.y)
-                if let st = p.status, !(st == .waitingForUser && !blinkOn) {
-                    // Dấu trạng thái ở góc trên phải tờ giấy (lật cùng nhóm, nên khi đi sang trái nằm góc trái).
-                    let px = max(1, (size / 64 * 2).rounded() / 2)
-                    PaperStatusMark(status: st, px: px)
-                        .frame(width: px * 4, height: px * 4)
-                        .position(x: ((c.x + w / 2 - px) * 2).rounded() / 2,
-                                  y: ((c.y - h / 2 + px) * 2).rounded() / 2)
+                let px = max(1, (size / 64 * 2).rounded() / 2)
+                ZStack(alignment: .topTrailing) {
+                    Image(nsImage: p.image)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: w, height: h)
+                    // Dấu trạng thái ở góc trên phía ngoài tờ giấy (lật cùng nhóm).
+                    if let st = p.status, !(st == .waitingForUser && !blinkOn) {
+                        PaperStatusMark(status: st, px: px)
+                            .frame(width: px * 4, height: px * 4)
+                            .offset(x: px, y: -px)
+                    }
                 }
+                .frame(width: w, height: h)
+                .rotationEffect(.degrees(p.rotation))
+                .position(x: c.x, y: c.y)
             }
         }
         .frame(width: size, height: size)

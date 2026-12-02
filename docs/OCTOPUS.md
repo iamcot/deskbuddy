@@ -18,7 +18,7 @@ Quy tắc hiện:
 - Hơn 8: bảng ghi `8+`, 8 tờ giấy (`SessionDisplay`, có test).
 - Mỗi tờ giấy là một session và có dấu trạng thái 4×4 ô pixel ở góc trên (`PaperStatusMark`): vàng nhấp nháy = chờ bạn duyệt, đỏ = treo, cam = đang chạy, xanh = xong/idle. Session quan trọng hơn cầm ở xúc tu ngoài cùng (`SessionDisplay.paperOrder`: chờ duyệt → treo → đang chạy → idle).
 - Màu số = màu badge cũ: cam (đang chạy/chờ), xanh (xong hết), đỏ (lỗi).
-- Thứ tự giấy: ngoài cùng trái, ngoài cùng phải, giữa đáy, rồi xen kẽ hai bên vào trong (`fill_order` trong script), để vài tờ đầu không chồng nhau.
+- Giấy gom thành **tối đa 2 xấp** ở đầu xúc tu ngoài cùng trái và phải (`SessionDisplay.stackPoints`/`stackLayout`), mỗi xấp tối đa 4 tờ, tờ sau lệch ra ngoài, lên trên và nghiêng thêm cho xoè ra. Rải mỗi xúc tu một tờ thì trông lộn xộn (người dùng góp ý 2026-12-02), và lúc `working` hai xúc tu trước đang gõ phím. Bên nào cầm ly cà phê thì chỉ còn một xấp (tối đa 4 tờ, số trên bảng tên vẫn đúng).
 - Bảng tên trong ảnh chỉ khoảng 11×6 pt khi pet 104 pt, chữ 3×5 vẽ vào đó không đọc được. Vì vậy app vẽ đè một thẻ riêng, ô pixel = size/64 (1,5 pt ở 104 pt), thẻ "3" khoảng 10×10 pt, "8+" khoảng 16×10 pt.
 - State nào không muốn cầm giấy (ví dụ `sleeping` cuộn tròn) thì chạy script với `--no-papers sleeping` → `paperAnchors.sleeping = []`.
 
