@@ -385,21 +385,55 @@ enum TeamsParse {
         var path: [Int]
     }
 
-    /// Đọc các dòng phụ đề đang hiện. Container có thể bọc thêm vài lớp một con;
-    /// đi xuống tới lớp có nhiều con nhất (tối đa 3 lớp). Dòng không có tên kế thừa dòng trên.
+    /// Vai trò nút bấm trong khung phụ đề (menu "Closed captions overflow menu", "Hide live captions"):
+    /// không phải chữ phụ đề.
+    static let captionControlRoles: Set<String> = ["AXButton", "AXPopUpButton", "AXMenuButton", "AXCheckBox", "AXRadioButton"]
+
+    /// Đọc các dòng phụ đề đang hiện.
+    /// Lớp chứa dòng = nút (sâu ≤ 4 dưới container, trong ảnh chụp đã giới hạn) có nhiều con nhất
+    /// là nhóm (không phải lá) có chữ. Teams 26304: container "Live Captions" có 2 con
+    /// (vùng phụ đề + thanh nút), dòng nằm sâu 3 lớp (`fui-ChatMessageCompact__body`, mỗi dòng
+    /// 2 StaticText tên + chữ). Bản cũ chỉ bóc lớp một con nên gộp cả khung thành 1 dòng.
+    /// Không tìm được lớp nào → bóc lớp một con như cũ. Dòng không có tên kế thừa dòng trên.
     static func captionRows(_ container: AXNode) -> [CaptionRow] {
+        func hasText(_ n: AXNode) -> Bool {
+            var found = false
+            n.walk { c, _ in
+                if found || captionControlRoles.contains(c.attrs.role) { return false }
+                if !c.attrs.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   c.attrs.role == "AXStaticText" || c.children.isEmpty { found = true; return false }
+                return true
+            }
+            return found
+        }
+        func score(_ n: AXNode) -> Int {
+            n.children.filter { !$0.children.isEmpty && !captionControlRoles.contains($0.attrs.role) && hasText($0) }.count
+        }
         var level = container
         var levelPath: [Int] = []
-        for _ in 0..<3 {
-            guard level.children.count == 1, !level.children[0].children.isEmpty else { break }
-            level = level.children[0]; levelPath.append(0)
+        var best = (score: 0, path: [Int]())
+        container.walk { n, path in
+            if captionControlRoles.contains(n.attrs.role) { return false }
+            let sc = score(n)
+            if sc > best.score { best = (sc, path) }   // bằng điểm → giữ lớp nông hơn (pre-order)
+            return path.count < 4
+        }
+        if best.score > 0, let n = container.node(at: best.path) {
+            level = n; levelPath = best.path
+        } else {
+            for _ in 0..<3 {
+                guard level.children.count == 1, !level.children[0].children.isEmpty else { break }
+                level = level.children[0]; levelPath.append(0)
+            }
         }
         var out: [CaptionRow] = []
         var lastSpeaker: String?
         for (i, row) in level.children.enumerated() {
             var texts: [String] = []
+            if captionControlRoles.contains(row.attrs.role) { continue }
             row.walk { n, path in
                 if path.isEmpty { return true }
+                if captionControlRoles.contains(n.attrs.role) { return false }
                 let t = n.attrs.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if n.attrs.role == "AXStaticText" || (n.children.isEmpty && !t.isEmpty) {
                     if !t.isEmpty, texts.last != t { texts.append(t) }

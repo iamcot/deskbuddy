@@ -100,6 +100,28 @@ final class TeamsParseTests: XCTestCase {
         XCTAssertEqual(r[2].path, [0, 2])
     }
 
+    /// Teams 26304 (gói chẩn đoán 2026-12-02): "Live Captions" có 2 con (vùng phụ đề + thanh nút),
+    /// dòng nằm sâu 3 lớp, xen nhóm rỗng. Trước đây gộp cả khung thành 1 dòng + 1 dòng nút menu.
+    func testCaptionRowsTeams26304Layout() {
+        func row(_ who: String, _ say: String) -> AXNode {
+            .make("AXGroup", domClasses: ["fui-ChatMessageCompact__body"], children: [
+                .make("AXStaticText", value: who), .make("AXStaticText", value: say)])
+        }
+        let empty = AXNode.make("AXGroup", subrole: "AXEmptyGroup")
+        let list = AXNode.make("AXGroup", children: [empty, empty, row("MR Room (Video)", "Câu một."),
+                                                       empty, row("MR Room (Video)", "Câu hai."),
+                                                       empty, row("Le, Long", "Câu ba.")])
+        let pane = AXNode.make("AXGroup", children: [.make("AXGroup", children: [list])])
+        let toolbar = AXNode.make("AXGroup", children: [
+            .make("AXPopUpButton", title: "Closed captions overflow menu", desc: "Closed captions overflow menu"),
+            .make("AXButton", title: "Hide live captions", desc: "Hide live captions")])
+        let container = AXNode.make("AXGroup", title: "Live Captions", desc: "Live Captions", children: [pane, toolbar])
+        let r = TeamsParse.captionRows(container)
+        XCTAssertEqual(r.map { $0.speaker }, ["MR Room (Video)", "MR Room (Video)", "Le, Long"])
+        XCTAssertEqual(r.map { $0.text }, ["Câu một.", "Câu hai.", "Câu ba."])
+        XCTAssertEqual(r.map { $0.path }, [[0, 0, 0, 2], [0, 0, 0, 4], [0, 0, 0, 6]])
+    }
+
     func testWindowTitles() {
         XCTAssertEqual(TeamsParse.chatTitle(fromWindowTitle: "Chat | La, Vy | Microsoft Teams"), "La, Vy")
         // Teams 26304+: không còn hậu tố "| Microsoft Teams"

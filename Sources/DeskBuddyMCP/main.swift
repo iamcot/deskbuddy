@@ -880,7 +880,7 @@ func listMeetings(since: String?, limit: Int?) throws -> JSONValue {
     defer { sqlite3_close(db) }
     var sql = "SELECT id, title, started_at, ended_at, status, source FROM meetings"
     var conds: [String] = []
-    if let s = since { conds.append("started_at >= '\(s)'") }
+    if let s = since.flatMap(dbTimeFilter) { conds.append("started_at >= '\(s)'") }
     if !conds.isEmpty { sql += " WHERE " + conds.joined(separator: " AND ") }
     sql += " ORDER BY started_at DESC"
     if let l = limit { sql += " LIMIT \(l)" }
@@ -889,7 +889,8 @@ func listMeetings(since: String?, limit: Int?) throws -> JSONValue {
     defer { sqlite3_finalize(stmt) }
     var rows: [JSONValue] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
-        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        // Cột NULL (vd. ended_at lúc đang ghi) → sqlite3_column_text trả nil; String(cString:) với nil làm MCP crash.
+        func col(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
         let startedAt = col(2)
         let endedAt = col(3)
         var dur = ""
@@ -915,8 +916,8 @@ func getTranscript(meetingId: Int64, from: String?, to: String?) throws -> JSONV
     let db = try openMeetingDB()
     defer { sqlite3_close(db) }
     var sql = "SELECT speaker, text, start_ts, end_ts FROM meeting_lines WHERE meeting_id=?"
-    if let f = from { sql += " AND start_ts >= '\(f)'" }
-    if let t = to   { sql += " AND start_ts <= '\(t)'" }
+    if let f = from.flatMap(dbTimeFilter) { sql += " AND start_ts >= '\(f)'" }
+    if let t = to.flatMap(dbTimeFilter)   { sql += " AND start_ts <= '\(t)'" }
     sql += " ORDER BY start_ts ASC"
     var stmt: OpaquePointer?
     guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
@@ -927,7 +928,8 @@ func getTranscript(meetingId: Int64, from: String?, to: String?) throws -> JSONV
     // Group consecutive lines by same speaker into markdown
     var lines: [(speaker: String, text: String, ts: String)] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
-        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        // Cột NULL (vd. ended_at lúc đang ghi) → sqlite3_column_text trả nil; String(cString:) với nil làm MCP crash.
+        func col(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
         lines.append((speaker: col(0), text: col(1), ts: col(2)))
     }
     var md = ""
@@ -947,7 +949,7 @@ func searchMeetings(query: String, since: String?) throws -> JSONValue {
     let db = try openMeetingDB()
     defer { sqlite3_close(db) }
     var conds = ["meeting_lines_fts MATCH ?"]
-    if let s = since { conds.append("ml.start_ts >= '\(s)'") }
+    if let s = since.flatMap(dbTimeFilter) { conds.append("ml.start_ts >= '\(s)'") }
     let sql = """
     SELECT m.id, m.title, m.started_at, snippet(meeting_lines_fts, 0, '**', '**', '…', 20) as snippet,
            ml.start_ts, ml.speaker
@@ -963,7 +965,8 @@ func searchMeetings(query: String, since: String?) throws -> JSONValue {
     sqlite3_bind_text(stmt, 1, (query as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
     var rows: [JSONValue] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
-        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        // Cột NULL (vd. ended_at lúc đang ghi) → sqlite3_column_text trả nil; String(cString:) với nil làm MCP crash.
+        func col(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
         rows.append(.object([
             "meeting_id": .int(Int(sqlite3_column_int64(stmt, 0))),
             "meeting_title": .string(col(1)),
@@ -989,7 +992,8 @@ func getMeetingActions(meetingId: Int64?, mineOnly: Bool) throws -> JSONValue {
     defer { sqlite3_finalize(stmt) }
     var rows: [JSONValue] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
-        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        // Cột NULL (vd. ended_at lúc đang ghi) → sqlite3_column_text trả nil; String(cString:) với nil làm MCP crash.
+        func col(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
         rows.append(.object([
             "id": .int(Int(sqlite3_column_int64(stmt, 0))),
             "meeting_id": .int(Int(sqlite3_column_int64(stmt, 1))),
@@ -1051,6 +1055,27 @@ private func parseISO(_ s: String) -> Date? {
     if let d = f.date(from: s) { return d }
     f.formatOptions = [.withInternetDateTime]
     return f.date(from: s)
+}
+
+/// Đổi mốc thời gian bộ não gửi (ISO có offset như +07:00, hoặc chỉ ngày yyyy-MM-dd theo giờ máy)
+/// sang đúng dạng app lưu trong DB (UTC, "…Z" có phần lẻ giây) để so sánh chuỗi cho đúng.
+/// Chuỗi không đọc được → nil (bỏ bộ lọc, không nhét chuỗi lạ vào SQL).
+func dbTimeFilter(_ s: String) -> String? {
+    let t = s.trimmingCharacters(in: .whitespaces)
+    var date = parseISO(t)
+    if date == nil {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone.current
+        for fmt in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm", "yyyy-MM-dd"] {
+            f.dateFormat = fmt
+            if let d = f.date(from: t) { date = d; break }
+        }
+    }
+    guard let d = date else { return nil }
+    let out = ISO8601DateFormatter()
+    out.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return out.string(from: d)
 }
 
 private func formatTranscriptTS(_ iso: String) -> String {
@@ -1160,7 +1185,8 @@ func searchInbox(query: String, filters: JSONObject?) throws -> [JSONValue] {
 
     var results: [JSONValue] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
-        func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(stmt, i)) }
+        // Cột NULL (vd. ended_at lúc đang ghi) → sqlite3_column_text trả nil; String(cString:) với nil làm MCP crash.
+        func col(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
         let entry: JSONObject = [
             "id": .string(col(0)),
             "date": .string(col(1)),

@@ -572,9 +572,9 @@ struct ChatView: View {
             onSend("Hôm nay có chat Teams nào tôi cần quan tâm? Đọc hết các chat có tin hôm nay rồi tóm tắt.", [])
         case "catchup":
             if let bar = model.meetingBar, case .recording(_, let mid, _) = bar {
-                onSend("[catchup] Tóm tắt nhanh 10 phút gần nhất cuộc họp #\(mid).", [])
+                onSend(BrainSession.catchupPrompt(meetingId: mid), [])
             } else {
-                onSend("[catchup] Tóm tắt nhanh 10 phút gần nhất cuộc họp đang ghi.", [])
+                onSend(BrainSession.catchupPrompt(meetingId: nil), [])
             }
         case "summary":
             if let bar = model.meetingBar {
@@ -584,7 +584,7 @@ struct ChatView: View {
                 case .ended(_, let m, _): mid = m
                 default: onSend("[summary] Không có cuộc họp nào đang ghi hoặc vừa xong.", []); return
                 }
-                onSend("[meeting-summary] Tóm tắt cuộc họp #\(mid). Dùng get_transcript rồi save_meeting_summary.", [])
+                onSend("[meeting-summary] Tóm tắt cuộc họp #\(mid). Dùng get_transcript(meeting_id: \(mid)) rồi save_meeting_summary(meeting_id: \(mid)).", [])
             } else {
                 onSend("[summary] Dùng list_meetings để tìm cuộc họp gần nhất và tóm tắt.", [])
             }

@@ -126,3 +126,9 @@
 ## Không đếm phiên bộ não là session (2026-12-02)
 - Trước đây chỉ loại phiên bộ não bằng `brainSessionId` gán **một lần** lúc khởi động; lần đầu chạy, xoá chat hay sang ngày mới thì id đổi nên bộ não ("cotlet-brain", cwd `~/.deskbuddy/workspace`) hiện thành một session thường, đếm vào badge và cầm thêm một tờ giấy.
 - Giờ `StatusMonitor` đọc id bộ não **mỗi lần refresh** (`excludedSessionIdProvider`) và loại luôn mọi phiên có cwd là workspace của bộ não (`excludedCwds`, `isExcludedCwd` có test). Không mở session Claude thường trong `~/.deskbuddy/workspace`.
+
+## Không thấy meeting id / phụ đề gộp một dòng (2026-12-02, từ diag 135258)
+- MCP đọc SQLite **phải chịu được cột NULL**: `String(cString: sqlite3_column_text(...))` với NULL làm DeskBuddyMCP crash, bộ não chỉ thấy "Connection closed". `list_meetings` crash mỗi khi có cuộc họp đang ghi (`ended_at` NULL), nên bộ não không lấy được meeting id. Luôn dùng `sqlite3_column_text(...).map { String(cString: $0) } ?? ""`.
+- DB lưu giờ dạng UTC `…Z`; bộ não gửi `from/to/since` có offset (`+07:00`) hoặc chỉ ngày. So chuỗi trực tiếp thì sai (lọc ra rỗng). MCP đổi mọi mốc giờ qua `dbTimeFilter` trước khi đưa vào SQL; chuỗi không đọc được thì bỏ bộ lọc.
+- Teams 26304: container "Live Captions" có 2 con (vùng phụ đề + thanh nút menu), dòng phụ đề (`fui-ChatMessageCompact__body`, 2 StaticText tên + chữ) nằm sâu 3 lớp, xen nhóm rỗng. `captionRows` chọn lớp (≤ 4 lớp dưới container) có nhiều con là nhóm có chữ nhất, bỏ qua nút bấm; không thấy thì bóc lớp một con như cũ.
+- Lệnh app tự sinh (`[catchup]`, `[meeting-…]`, `[summary]`, `[actions]`) không kèm app-hint (từng gợi ý nhầm `list_teams_calendar`). Catch up ghi sẵn `get_transcript(meeting_id: N, from: …)`.

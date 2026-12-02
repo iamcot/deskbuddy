@@ -262,7 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             let mid: Int64?
             if case .recording(_, let m, _) = self.model.meetingBar { mid = m } else { mid = nil }
-            let prompt = "[catchup] Tóm tắt nhanh 10 phút gần nhất\(mid.map { " cuộc họp #\($0)" } ?? "")."
+            let prompt = BrainSession.catchupPrompt(meetingId: mid)
             self.brain.send(prompt, imagePaths: [])
         }
         catchupHotkey.register()

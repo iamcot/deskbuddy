@@ -74,7 +74,7 @@ final class CaptionReader: @unchecked Sendable {
         setVisible(true)
 
         let limits = ax.target("captionContainer")?.snapshot ?? AXLimits(maxDepth: 6, maxNodes: 600, maxSeconds: 1)
-        let (node, elements) = ax.snapshot(container, limits: limits, elementsUpTo: 4)
+        let (node, elements) = ax.snapshot(container, limits: limits, elementsUpTo: 6)
         let rows = TeamsParse.captionRows(node)
 
         // Token theo CFEqual với phần tử dòng của snapshot trước.

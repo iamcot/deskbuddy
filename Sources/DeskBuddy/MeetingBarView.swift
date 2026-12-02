@@ -110,7 +110,7 @@ struct MeetingBarView: View {
                     .foregroundColor(.secondary)
                 Spacer()
                 Button("Catch up") {
-                    onSendPrompt?("[catchup] Tóm tắt nhanh 10 phút gần nhất của cuộc họp #\(meetingId) đang diễn ra.")
+                    onSendPrompt?(BrainSession.catchupPrompt(meetingId: meetingId))
                 }
                 .buttonStyle(MeetingBarButtonStyle(color: .accentColor))
                 Button("Stop") {

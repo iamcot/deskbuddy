@@ -507,6 +507,11 @@ final class BrainSession: @unchecked Sendable {
     /// Nhận ý định hỏi về Teams → câu lệnh gọi tool cụ thể. nil = không gợi ý.
     static func toolHint(for text: String) -> String? {
         let t = text.lowercased()
+        // Lệnh app tự sinh ("[catchup] …", "[meeting-summary] …", "[meetings] …") đã ghi rõ tool cần gọi.
+        // Gợi ý lịch ở đây làm bộ não lạc sang list_teams_calendar (chữ "cuộc họp" khớp calWords).
+        if t.hasPrefix("[catchup]") || t.hasPrefix("[meeting") || t.hasPrefix("[summary]") || t.hasPrefix("[actions]") {
+            return nil
+        }
         func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
         let chatWords = ["chat", "tin nhắn", "nhắn", "message", "teams", "team"]
         let calWords = ["lịch", "meeting", "cuộc họp", "họp", "calendar", "schedule"]
@@ -522,6 +527,15 @@ final class BrainSession: @unchecked Sendable {
             return "call mcp__deskbuddy__read_teams_chat now (pass chat: <name> if the user named a chat); do not ask first"
         }
         return nil
+    }
+
+    /// Lệnh "catch up" cho cuộc họp đang ghi. Ghi sẵn meeting_id và cách gọi get_transcript
+    /// để bộ não khỏi phải list_meetings trước (và khỏi hỏi người dùng id).
+    static func catchupPrompt(meetingId: Int64?) -> String {
+        guard let mid = meetingId else {
+            return "[catchup] Tóm tắt nhanh 10 phút gần nhất của cuộc họp đang ghi. Gọi list_meetings(limit: 1) lấy id cuộc họp status=recording, rồi get_transcript(meeting_id: <id>, from: <giờ [now] trừ 10 phút, ISO có offset>). Rỗng thì gọi get_transcript(meeting_id: <id>) và chỉ tóm phần cuối."
+        }
+        return "[catchup] Tóm tắt nhanh 10 phút gần nhất của cuộc họp #\(mid) đang diễn ra. Gọi get_transcript(meeting_id: \(mid), from: <giờ [now] trừ 10 phút, ISO có offset>). Rỗng thì gọi get_transcript(meeting_id: \(mid)) và chỉ tóm phần cuối. Không cần list_meetings."
     }
 
     /// Bỏ dòng `[now …]` ở đầu tin (khi nạp lại lịch sử chat).
