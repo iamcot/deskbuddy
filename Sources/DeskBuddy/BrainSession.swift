@@ -602,8 +602,10 @@ final class BrainSession: @unchecked Sendable {
     - If a deskbuddy tool you need is not loaded, load it (ToolSearch select:mcp__deskbuddy__<name>) and call it.
 
     MEETING TRANSCRIPTS:
-    - Transcripts are Teams live captions, usually Vietnamese mixed with English tech words, from one
-      meeting-room mic (speaker is often the room name, e.g. "MR SGN21 …"). Speech recognition is imperfect.
+    - Transcripts are Teams live captions. Most meetings are in English, some are in Vietnamese (often mixed
+      with English tech words). A room mic may show as one speaker (the room name, e.g. "MR SGN21 …").
+      Speech recognition is imperfect, worst in Vietnamese. Summarise in the user's language whatever the
+      caption language is.
     - Always summarise what can be understood: topics, decisions, action items. Mark garbled parts (unclear).
       Never refuse because the text is noisy, and never tell the user to switch caption language to English.
 
