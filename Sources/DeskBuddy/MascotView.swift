@@ -115,6 +115,13 @@ enum SessionDisplay {
         return count > maxPapers ? "\(maxPapers)+" : "\(count)"
     }
 
+    /// Bỏ các đầu xúc tu gần điểm đang cầm phụ kiện (khoảng cách chuẩn hoá < radius), giữ thứ tự.
+    static func freeAnchors(_ anchors: [(Double, Double)], reserved: (Double, Double)?,
+                            radius: Double = 0.15) -> [(Double, Double)] {
+        guard let r = reserved else { return anchors }
+        return anchors.filter { hypot($0.0 - r.0, $0.1 - r.1) >= radius }
+    }
+
     /// Số tờ giấy cầm trên xúc tu: bằng số session, tối đa 8 (và tối đa số đầu xúc tu có).
     static func paperCount(count: Int, anchors: Int) -> Int {
         max(0, min(count, maxPapers, anchors))
@@ -185,10 +192,12 @@ struct PlateOverlay {
 
     @MainActor
     static func make(meta: SpriteSheetMeta?, skin: MascotSkin, state: String, frame: Int,
-                     count: Int, visible: Bool) -> PlateOverlay? {
+                     count: Int, visible: Bool, reserved: NormPoint? = nil) -> PlateOverlay? {
         guard let meta, meta.usesPlate, let plate = meta.plate(state: state, frame: frame) else { return nil }
         let n = visible ? count : 0
-        let anchors = meta.paperAnchors(state: state, frame: frame)
+        // Xúc tu đang cầm phụ kiện (ly cà phê ở slot hand) thì không cầm giấy.
+        let anchors = SessionDisplay.freeAnchors(meta.paperAnchors(state: state, frame: frame),
+                                                 reserved: reserved.map { (Double($0.x), Double($0.y)) })
         let k = SessionDisplay.paperCount(count: n, anchors: anchors.count)
         var papers: [PlacedPaper] = []
         for i in 0..<k {
@@ -388,7 +397,9 @@ struct MascotView: View {
                      badgeAnchor: NormPoint(CGFloat(rawAnchor.0), CGFloat(rawAnchor.1)),
                      badgeBounce: badgeBounce,
                      plate: PlateOverlay.make(meta: meta, skin: skin, state: artState.rawValue, frame: frame,
-                                              count: badgeCount, visible: badgeColor != nil))
+                                              count: badgeCount, visible: badgeColor != nil,
+                                              reserved: accessories.activeAccessories["hand"] == nil ? nil
+                                                  : resolveSlotPoint(slot: "hand", state: artState, frame: frame, meta: meta)))
         .id(tickerInterval)
         .onReceive(ticker) { _ in
             frame = (frame + 1) % mascotFrameCount

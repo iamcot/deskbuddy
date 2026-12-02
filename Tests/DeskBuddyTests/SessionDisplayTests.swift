@@ -17,6 +17,14 @@ final class SessionDisplayTests: XCTestCase {
         XCTAssertEqual(SessionDisplay.paperCount(count: 0, anchors: 8), 0)
     }
 
+    func testFreeAnchorsSkipsHandSlot() {
+        let a = [(0.2, 0.75), (0.8, 0.76), (0.57, 0.94)]
+        let f = SessionDisplay.freeAnchors(a, reserved: (0.84, 0.8))
+        XCTAssertEqual(f.count, 2)
+        XCTAssertEqual(f[1].0, 0.57, accuracy: 1e-9)   // giữ thứ tự, tờ thứ 2 sang giữa đáy
+        XCTAssertEqual(SessionDisplay.freeAnchors(a, reserved: nil).count, 3)
+    }
+
     func testPixelFontHasAllGlyphs() {
         for ch in "0123456789+" { XCTAssertEqual(PixelFont.glyphs[ch]?.count, 5, "\(ch)") }
         XCTAssertEqual(PixelFont.width(of: "8+"), 7)

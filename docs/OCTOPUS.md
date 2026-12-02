@@ -351,7 +351,7 @@ between them. Flat solid magenta #FF00FF background, no shadow, no glow, no text
 
 ## 5. Phụ kiện
 
-- Slot phụ kiện đọc theo skin (`slots` trong `<skin>_sheet.json`, `SpriteConfigStore.setSkin`). Bạch tuộc: ly cà phê ở xúc tu bên phải (0.84, 0.80), mũ trên đỉnh đầu (0.5, 0.32), cà vạt ngay dưới bảng tên (0.5, 0.775), để không che số. Chạy lại script thì giữ nguyên `slots` đã có. Chỉnh thêm bằng kéo thả trong Gallery (chọn skin Octopus) rồi Export.
+- Slot phụ kiện đọc theo skin (`slots` trong `<skin>_sheet.json`, `SpriteConfigStore.setSkin`). Bạch tuộc: ly cà phê ở xúc tu bên phải (0.84, 0.80), mũ trên đỉnh đầu (0.5, 0.32), cà vạt ngay dưới bảng tên (0.5, 0.775), để không che số. Khi đang cầm phụ kiện ở slot `hand`, các đầu xúc tu cách slot đó < 0.15 không cầm giấy nữa (`SessionDisplay.freeAnchors`), tờ giấy chuyển sang xúc tu kế tiếp. Chạy lại script thì giữ nguyên `slots` đã có. Chỉnh thêm bằng kéo thả trong Gallery (chọn skin Octopus) rồi Export.
 
 ## 6. Chưa làm
 

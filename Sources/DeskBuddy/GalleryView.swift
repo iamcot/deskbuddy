@@ -152,7 +152,9 @@ struct GalleryView: View {
                              badgeCount: previewCount, badgeColor: Color(red: 0.851, green: 0.467, blue: 0.337),
                              badgeAnchor: NormPoint(CGFloat(raw.0), CGFloat(raw.1)),
                              plate: PlateOverlay.make(meta: meta, skin: skin, state: selectedState.rawValue,
-                                                      frame: frameIdx, count: previewCount, visible: true))
+                                                      frame: frameIdx, count: previewCount, visible: true,
+                                                      reserved: accessories.activeAccessories["hand"] == nil ? nil
+                                                          : store.slotPoint("hand", state: selectedState, frame: frameIdx, meta: meta)))
                     .position(x: padding + displaySize / 2, y: padding + displaySize / 2)
             }
 
