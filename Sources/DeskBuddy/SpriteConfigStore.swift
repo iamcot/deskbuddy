@@ -34,6 +34,14 @@ struct MascotGeometry {
         let a = toView(anchor)
         return CGPoint(x: a.x - badgeSize / 2, y: a.y - badgeSize * 0.75)
     }
+
+    /// Khung bảng tên (pt). Khi lật, gương cả khung để số vẫn nằm đúng trên bảng
+    /// (bản thân số không bị lật vì vẽ ngoài nhóm sprite).
+    func plateRect(_ r: PlateRect) -> CGRect {
+        let x = flipped ? 1 - r.x - r.w : r.x
+        return CGRect(x: padding + CGFloat(x) * size, y: padding + CGFloat(r.y) * size,
+                      width: CGFloat(r.w) * size, height: CGFloat(r.h) * size)
+    }
 }
 
 // MARK: - SpriteConfigStore

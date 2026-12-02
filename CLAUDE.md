@@ -5,6 +5,7 @@ Tất cả nằm trong `docs/`:
 - `docs/DECISIONS.md`: **các quyết định kiến trúc và bài học đã rút ra. Luôn đọc trước khi sửa AX, IPC, phụ đề, sprite/badge/item.** Muốn làm khác thì hỏi người dùng trước.
 - `docs/PLAN.md`: kế hoạch tổng thể (hooks, main session, Outlook, AI).
 - `docs/SPRITES.md`: sprite sheet, animation, badge.
+- `docs/OCTOPUS.md`: skin bạch tuộc, số session trên bảng tên, giấy trên xúc tu, prompt ChatGPT.
 - `docs/ITEMS.md`: vẽ phụ kiện lên sprite.
 - `docs/CALIBRATE.md`: công cụ kéo thả chỉnh slot/item trong Gallery.
 - `docs/BEHAVIORS.md`: hành vi của pet.

@@ -4,11 +4,11 @@
 
 ## 1. Tổng quan
 
-- App Swift trên macOS, máy công ty. Nhân vật pixel (con cua CRT, có skin mèo terminal) trên desktop.
+- App Swift trên macOS, máy công ty. Nhân vật pixel (con cua CRT, có skin mèo terminal và bạch tuộc) trên desktop.
 - **Bộ não = một phiên Claude Code headless** (main session) dùng cấu hình Claude CLI có sẵn (qua proxy công ty). Các tool riêng của app được cung cấp qua một MCP server nhỏ.
 - Main session làm được mọi việc như Claude CLI, cộng thêm: giao việc cho các session Claude khác, đọc Outlook/Teams, tóm tắt cuộc họp.
 - Lưu trữ: **một database SQLite duy nhất** của app (đã có bảng ghi chú). Tính năng mới thêm bảng bằng migration, không tạo database mới.
-- Tài liệu chi tiết: `PLAN.md` (tổng thể), `SPRITES.md`, `ITEMS.md`, `CALIBRATE.md`, `BEHAVIORS.md`, `MEETINGS.md`.
+- Tài liệu chi tiết: `PLAN.md` (tổng thể), `SPRITES.md`, `OCTOPUS.md`, `ITEMS.md`, `CALIBRATE.md`, `BEHAVIORS.md`, `MEETINGS.md`.
 
 ## 2. Bảo mật và dữ liệu
 
@@ -87,6 +87,7 @@
 - Sprite + item nằm trong **một view**, chung **một frame index**. Lật ngang cả nhóm; badge nằm ngoài nhóm để số không bị lật.
 - Panel chừa đệm quanh sprite; pet di chuyển thì chỉ di chuyển panel.
 - Tâm item và góc badge cũng qua `MascotGeometry` (`itemCenter`, `badgeOrigin`).
+- **Skin bạch tuộc (`octopus`, 2026-12-01, xem `OCTOPUS.md`)**: số session không nằm trong ảnh mà app vẽ một thẻ tên pixel riêng (`PixelTag`, chữ 3×5, ô pixel = size/64) đè lên **bảng tên trống**, tâm trùng tâm `plates[state][frame]` (bảng trong ảnh chỉ ~11×6 pt, vẽ chữ vào đó không đọc được), mỗi session một tờ giấy (`octopus_paper_<i>.png`) tại `paperAnchors[state][frame][i]` (đầu xúc tu). Quá 8 thì ghi `8+` và 8 tờ. Json có `plates` thì `MascotFigure` dùng bảng tên thay badge tròn; giấy lật cùng thân, số thì không lật (gương khung qua `MascotGeometry.plateRect`). Ảnh ChatGPT vẽ 2×2 frame mỗi state trên nền magenta, `tools/prepare_octopus.py` tự tìm nhân vật, chuẩn cỡ theo bề rộng bảng tên, dò bảng tên + đầu xúc tu. Skin chỉ hiện trong menu khi bundle đã có ảnh.
 - **Gallery và cửa sổ pet dùng chung một view `MascotFigure`** (sprite + item + badge; `MascotView` bọc nó thêm ticker/tương tác). Chỉnh trong Gallery bằng kéo thả, lưu vào `~/Library/Application Support/DeskBuddy/Sprites/`, có nút "Export to project" để ghi vào source.
 
 ## 7. Cách làm việc

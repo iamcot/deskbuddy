@@ -117,7 +117,7 @@ Thêm một cửa sổ debug (menu bar → Debug → Sprite Gallery):
 
 ## 7. Skin
 
-- Setting chọn skin: `crab` (mặc định), `cat`.
+- Setting chọn skin: `crab` (mặc định), `cat`, `octopus` (số session vẽ trên bảng tên + giấy trên xúc tu, xem `OCTOPUS.md`).
 - Thêm skin mới chỉ cần thả `<skin>_sheet.png` + `.json` vào `Resources/Sprites/`, không phải sửa code.
 
 ## 8. Tiêu chí xong

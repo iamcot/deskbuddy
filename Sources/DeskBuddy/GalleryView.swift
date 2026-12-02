@@ -43,7 +43,8 @@ struct GalleryView: View {
     @State private var applyScope: SlotScope = .currentState
     @FocusState private var focused: Bool
 
-    private let skin: MascotSkin = .crab
+    @State private var skin: MascotSkin = .current
+    @State private var previewCount: Int = 3
     private let padding: CGFloat = 32
 
     var geo: MascotGeometry {
@@ -104,6 +105,15 @@ struct GalleryView: View {
                 Toggle("Debug", isOn: $showDebug)
             }
             HStack {
+                Text("Skin").frame(width: 40, alignment: .trailing)
+                Picker("", selection: $skin) {
+                    ForEach(MascotSkin.allCases.filter { $0.isAvailable || $0 == skin }, id: \.self) { s in Text(s.displayName).tag(s) }
+                }
+                .frame(width: 150)
+                Stepper("Sessions \(previewCount)", value: $previewCount, in: 0...12)
+                    .frame(width: 140)
+            }
+            HStack {
                 Text("Size:").frame(width: 40, alignment: .trailing)
                 Picker("", selection: $displaySize) {
                     Text("64").tag(CGFloat(64))
@@ -137,8 +147,10 @@ struct GalleryView: View {
                 // Cùng view với cửa sổ pet (MascotFigure), có badge mẫu để chỉnh anchor.
                 let raw = meta?.badgeAnchor(state: selectedState.rawValue, frame: frameIdx) ?? (0.574, 0.18)
                 MascotFigure(image: img, items: items, size: displaySize, flipped: flipped,
-                             badgeCount: 2, badgeColor: Color(red: 0.851, green: 0.467, blue: 0.337),
-                             badgeAnchor: NormPoint(CGFloat(raw.0), CGFloat(raw.1)))
+                             badgeCount: previewCount, badgeColor: Color(red: 0.851, green: 0.467, blue: 0.337),
+                             badgeAnchor: NormPoint(CGFloat(raw.0), CGFloat(raw.1)),
+                             plate: PlateOverlay.make(meta: meta, skin: skin, state: selectedState.rawValue,
+                                                      frame: frameIdx, count: previewCount, visible: true))
                     .position(x: padding + displaySize / 2, y: padding + displaySize / 2)
             }
 
@@ -162,6 +174,23 @@ struct GalleryView: View {
             .stroke(Color.blue.opacity(0.4), lineWidth: 1)
             .frame(width: displaySize, height: displaySize)
             .position(x: padding + displaySize / 2, y: padding + displaySize / 2)
+
+        // Skin bạch tuộc: khung bảng tên (tím) + 8 đầu xúc tu (đỏ, số = thứ tự hiện giấy)
+        if let meta, let plate = meta.plate(state: selectedState.rawValue, frame: frameIdx) {
+            let r = geo.plateRect(plate)
+            Rectangle()
+                .stroke(Color.purple, lineWidth: 1)
+                .frame(width: r.width, height: r.height)
+                .position(x: r.midX, y: r.midY)
+            let tips = meta.paperAnchors(state: selectedState.rawValue, frame: frameIdx)
+            ForEach(Array(tips.enumerated()), id: \.offset) { i, t in
+                let v = geo.toView(NormPoint(CGFloat(t.0), CGFloat(t.1)))
+                Text("\(i)")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundColor(.red)
+                    .position(x: v.x, y: v.y)
+            }
+        }
 
         // Slot handles
         let slotNames = ["head", "hand", "body"]
