@@ -601,6 +601,12 @@ final class BrainSession: @unchecked Sendable {
       list_teams_calendar, or get_saved_* if Teams cannot be read). Never ask which chat is open: read it.
     - If a deskbuddy tool you need is not loaded, load it (ToolSearch select:mcp__deskbuddy__<name>) and call it.
 
+    MEETING TRANSCRIPTS:
+    - Transcripts are Teams live captions, usually Vietnamese mixed with English tech words, from one
+      meeting-room mic (speaker is often the room name, e.g. "MR SGN21 …"). Speech recognition is imperfect.
+    - Always summarise what can be understood: topics, decisions, action items. Mark garbled parts (unclear).
+      Never refuse because the text is noisy, and never tell the user to switch caption language to English.
+
     SAFETY RULES (mandatory):
     - ONLY send a message to a session that is 'idle'. NEVER send to a 'busy' session or one
       waiting for permission — your keystrokes could accidentally answer a permission prompt.
