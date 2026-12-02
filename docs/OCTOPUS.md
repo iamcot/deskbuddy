@@ -9,7 +9,7 @@
 | Lớp | Ở đâu | Ai vẽ |
 |---|---|---|
 | Thân | `octopus_<state>_<i>.png`, bảng tên **để trống**, **không** có giấy | ChatGPT (mục 3), cắt bằng `tools/prepare_octopus.py` |
-| Số session | chữ pixel 3×5 trên bảng tên (`PixelText`), tại `plates[state][frame]` | App, không bị lật khi pet đi sang trái |
+| Số session | thẻ tên pixel (`PixelTag`: nền trắng ngà, viền charcoal, chữ 3×5) đặt đè, tâm trùng tâm `plates[state][frame]` | App, không bị lật khi pet đi sang trái |
 | Giấy | `octopus_paper_0..7.png`, đặt tại `paperAnchors[state][frame][i]` | ChatGPT (mục 3), app vẽ k tờ, lật cùng thân |
 
 Quy tắc hiện:
@@ -17,7 +17,8 @@ Quy tắc hiện:
 - 1–8 session: số đúng, n tờ giấy.
 - Hơn 8: bảng ghi `8+`, 8 tờ giấy (`SessionDisplay`, có test).
 - Màu số = màu badge cũ: cam (đang chạy/chờ), xanh (xong hết), đỏ (lỗi).
-- Thứ tự giấy: ngoài cùng trái, ngoài cùng phải, rồi vào dần giữa (`fill_order` trong script).
+- Thứ tự giấy: ngoài cùng trái, ngoài cùng phải, giữa đáy, rồi xen kẽ hai bên vào trong (`fill_order` trong script), để vài tờ đầu không chồng nhau.
+- Bảng tên trong ảnh chỉ khoảng 11×6 pt khi pet 104 pt, chữ 3×5 vẽ vào đó không đọc được. Vì vậy app vẽ đè một thẻ riêng, ô pixel = size/64 (1,5 pt ở 104 pt), thẻ "3" khoảng 10×10 pt, "8+" khoảng 16×10 pt.
 - State nào không muốn cầm giấy (ví dụ `sleeping` cuộn tròn) thì chạy script với `--no-papers sleeping` → `paperAnchors.sleeping = []`.
 
 ## 2. Định dạng `octopus_sheet.json`
@@ -30,7 +31,7 @@ Toạ độ chuẩn hoá 0–1 trong ô, gốc trên trái, như mọi sprite kh
   "badgeAnchors": { "idle": [[0.5, 0.62], ...] },          // = giữa cạnh trên bảng tên, để slot item nhún theo
   "plates":       { "idle": [[x, y, w, h], ... 4 frame] },   // phần trắng bên trong bảng tên
   "paperAnchors": { "idle": [[[x, y] × 8], ... 4 frame] },   // đầu xúc tu, đã xếp theo thứ tự hiện giấy
-  "paper": { "scale": 0.16, "pivot": [0.5, 0.7] }            // bề rộng giấy (% ô) và điểm cầm trong ảnh giấy
+  "paper": { "scale": 0.12, "pivot": [0.5, 0.5] }            // bề rộng giấy (% ô) và điểm cầm trong ảnh giấy
 }
 ```
 
@@ -344,7 +345,7 @@ between them. Flat solid magenta #FF00FF background, no shadow, no glow, no text
    ```
    python3 tools/prepare_octopus.py Resources/octopus_raw --no-papers sleeping
    ```
-   Script: xoá nền (màu viền ảnh, ưu tiên magenta), tự tìm 4 nhân vật dù không đúng lưới (dính nhau thì cắt theo lưới 2×2), gom hiệu ứng nhỏ (z, !, ✓) vào nhân vật gần nhất, chuẩn kích thước giữa các ảnh theo **bề rộng bảng tên**, đặt thân giữa ô và đáy thân ở baseline 0.95 (trừ `--keep-y celebrate` giữ độ cao lúc nhảy), dò bảng tên (vùng trắng hình chữ nhật dưới tâm thân) và 8 đầu xúc tu (cực đại khoảng cách tới tâm, nửa dưới thân).
+   Script: xoá nền (màu viền ảnh, ưu tiên magenta), tự tìm 4 nhân vật dù không đúng lưới (dính nhau thì cắt theo lưới 2×2), gom hiệu ứng nhỏ (z, !, ✓) vào nhân vật gần nhất, chuẩn kích thước giữa các ảnh theo **bề rộng bảng tên**, đặt thân giữa ô và đáy thân ở baseline 0.95 (trừ `--keep-y celebrate` giữ độ cao lúc nhảy), dò bảng tên (vùng trắng hình chữ nhật dưới tâm thân) và 8 đầu xúc tu (cực đại khoảng cách tới tâm, chỉ phần dưới bảng tên; xúc tu cuộn sát nhau thì bù bằng điểm viền xa tâm).
 3. Mở `Resources/octopus_raw/preview.png`: khung tím = bảng tên, số đỏ = thứ tự đầu xúc tu, 3 tờ giấy mẫu. Dòng `⚠` trong log là frame cần xem lại (không thấy bảng tên, ít hơn 8 đầu xúc tu, tràn ô). Sửa bằng cách vẽ lại ảnh đó hoặc sửa tay số trong json.
 4. Build, chọn Cài đặt > Skin > Octopus (chỉ hiện khi đã có `octopus_idle_0.png`). Sprite Gallery có chọn skin và ô "Sessions" 0–12 để xem số và giấy, khung tím/số đỏ hiện khi bật Debug.
 

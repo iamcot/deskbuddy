@@ -201,7 +201,7 @@ def dilate(m, r):
     return out
 
 
-def detect_tips(bodymask, body, want=8):
+def detect_tips(bodymask, body, want=8, min_y=None):
     """Đầu xúc tu = điểm viền xa tâm nhất trong vùng bán kính r (cực đại cục bộ), quét từ
     bên phải (0°) qua đáy sang bên trái (180°), chỉ phần dưới tâm thân. Trả tối đa `want` điểm, xếp trái → phải."""
     m = bodymask
@@ -211,7 +211,10 @@ def detect_tips(bodymask, body, want=8):
     ang = np.degrees(np.arctan2(ys - cy, xs - cx))     # y xuống: 90° = đáy
     ang = np.where(ang < -90, ang + 360, ang)
     # chỉ nửa dưới tâm thân (đầu tròn hai bên cũng là cực đại, phải bỏ)
-    keep = (ang >= 0) & (ang <= 180) & (ys >= cy + 0.05 * (body["bbox"][3] - body["bbox"][1]))
+    # chỉ phần dưới bảng tên (xúc tu); không có bảng tên thì dưới tâm thân
+    if min_y is None:
+        min_y = cy + 0.05 * (body["bbox"][3] - body["bbox"][1])
+    keep = (ang >= -10) & (ang <= 190) & (ys >= min_y)
     ys, xs, ang = ys[keep], xs[keep], ang[keep]
     if len(ys) > 4000:                                   # thưa bớt cho nhanh
         step = len(ys) // 4000 + 1
@@ -236,25 +239,35 @@ def detect_tips(bodymask, body, want=8):
         if len(tips) >= want:
             break
     if len(tips) < want:
+        # xúc tu cuộn sát nhau: bù bằng điểm viền xa tâm, cách các điểm đã chọn đủ xa
+        r = 0.08 * bw
+        for i in np.argsort(-dist):
+            if len(tips) >= want:
+                break
+            if all(math.hypot(ys[i] - ys[j], xs[i] - xs[j]) > r for j in tips):
+                tips.append(i)
+    if len(tips) < want:
         print(f"    ⚠ chỉ thấy {len(tips)} đầu xúc tu")
     tips.sort(key=lambda i: -ang[i])                   # trái (180°) → phải (0°)
     hb = body["bbox"][3] - body["bbox"][1]
     out = []
     for i in tips:
         d = dist[i]
-        k = max(0.0, (d - 0.04 * hb) / d) if d > 0 else 1   # lùi vào trong để giấy nằm trên xúc tu
+        k = max(0.0, (d - 0.01 * hb) / d) if d > 0 else 1   # lùi vào một chút để giấy chạm xúc tu
         out.append((cx + (xs[i] - cx) * k, cy + (ys[i] - cy) * k))
     return out
 
 
 def fill_order(k):
-    """Thứ tự hiện giấy: ngoài cùng hai bên trước rồi vào dần giữa (k=8 → 0,7,2,5,1,6,3,4)."""
-    order = []
-    for start in (0, 1):
-        for i in range(start, (k + 1) // 2, 2):
-            for j in (i, k - 1 - i):
-                if j not in order:
-                    order.append(j)
+    """Thứ tự hiện giấy: trái ngoài cùng, phải ngoài cùng, giữa đáy, rồi xen kẽ hai bên vào trong
+    (k=8 → 0,7,4,1,6,2,5,3) để vài tờ đầu không chồng lên nhau."""
+    if k <= 2:
+        return list(range(k))
+    order = [0, k - 1, k // 2]
+    for i in range(1, k):
+        for j in (i, k - 1 - i):
+            if j not in order:
+                order.append(j)
     return order[:k]
 
 
@@ -319,7 +332,7 @@ def main():
     ap.add_argument("--keep-y", default="celebrate", help="state giữ chuyển động dọc (nhảy), phân cách bằng dấu phẩy")
     ap.add_argument("--no-papers", default="", help="state không cầm giấy, ví dụ sleeping")
     ap.add_argument("--paper-width", type=int, default=48, help="bề rộng file giấy (px)")
-    ap.add_argument("--paper-scale", type=float, default=0.16, help="bề rộng giấy khi vẽ, % chiều rộng ô")
+    ap.add_argument("--paper-scale", type=float, default=0.12, help="bề rộng giấy khi vẽ, % chiều rộng ô")
     args = ap.parse_args()
 
     keep_y = {s for s in args.keep_y.split(",") if s}
@@ -389,7 +402,7 @@ def main():
             badge[state].append([round(pr[0] + pr[2] / 2, 4), round(pr[1], 4)])
             if state in no_papers:
                 continue
-            tips = detect_tips(f["bodymask"], f["body"])
+            tips = detect_tips(f["bodymask"], f["body"], min_y=p[1] if p else None)
             tips_all[state].append([list(to_norm(*tips[j])) for j in fill_order(len(tips))])
         if state in no_papers:
             tips_all[state] = []
@@ -411,7 +424,7 @@ def main():
         "badgeAnchors": badge,
         "plates": plates,
         "paperAnchors": tips_all,
-        "paper": {"scale": args.paper_scale, "pivot": [0.5, 0.7]},
+        "paper": {"scale": args.paper_scale, "pivot": [0.5, 0.5]},
     }
     jp = os.path.join(args.out, f"{args.prefix}sheet.json")
     with open(jp, "w") as fh:
@@ -438,7 +451,7 @@ def write_preview(path, cells, plates, tips, papers, paper_scale, cell, count=3)
                     w = round(paper_scale * cell)
                     h = round(p.height * w / p.width)
                     pi = p.resize((w, h), Image.NEAREST)
-                    sheet.alpha_composite(pi, (round(ox + t[0] * cell - w * 0.5), round(oy + t[1] * cell - h * 0.7)))
+                    sheet.alpha_composite(pi, (round(ox + t[0] * cell - w * 0.5), round(oy + t[1] * cell - h * 0.5)))
                 d.text((ox + t[0] * cell - 3, oy + t[1] * cell - 5), str(i), fill=(255, 60, 60))
             x, y, w, h = plates[s][c]
             d.rectangle([ox + x * cell, oy + y * cell, ox + (x + w) * cell, oy + (y + h) * cell], outline=(200, 80, 255))

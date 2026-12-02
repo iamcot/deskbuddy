@@ -233,10 +233,15 @@ struct MascotFigure: View {
             if let plate {
                 if let text = plate.text, let color = badgeColor {
                     let r = MascotGeometry(size: size, padding: 0, flipped: flipped).plateRect(plate.plate)
-                    PixelText(text: text, color: color)
-                        .frame(width: r.width, height: r.height)
+                    // Bảng tên trong ảnh chỉ ~11×6 pt ở 104 pt: vẽ đè một thẻ pixel riêng,
+                    // ô pixel ≈ size/64 (làm tròn 0.5 pt), tâm trùng tâm bảng tên.
+                    let px = max(1, (size / 64 * 2).rounded() / 2)
+                    let tag = PixelTag.size(text: text, px: px)
+                    PixelTag(text: text, color: color, px: px)
+                        .frame(width: tag.width, height: tag.height)
                         .scaleEffect(badgeBounce)
-                        .offset(x: r.minX, y: r.minY)
+                        .offset(x: ((r.midX - tag.width / 2) * 2).rounded() / 2,   // bám lưới 0.5 pt (Retina)
+                                y: ((r.midY - tag.height / 2) * 2).rounded() / 2)
                         .zIndex(10)
                 }
             } else if badgeCount >= 1, let color = badgeColor {
@@ -300,24 +305,29 @@ enum PixelFont {
     static func width(of text: String) -> Int { max(0, text.count * 4 - 1) }
 }
 
-struct PixelText: View {
+/// Thẻ tên pixel: nền trắng ngà, viền charcoal 1 ô, số màu trạng thái ở giữa
+/// (cách viền 1 ô theo ngang, sát viền theo dọc cho thẻ thấp gọn).
+struct PixelTag: View {
     let text: String
     let color: Color
+    let px: CGFloat
+
+    /// Kích thước thẻ (pt): ngang = chữ + 1 ô lề + 1 ô viền mỗi bên; dọc = 5 + 1 ô viền mỗi bên.
+    static func size(text: String, px: CGFloat) -> CGSize {
+        CGSize(width: CGFloat(PixelFont.width(of: text) + 4) * px, height: CGFloat(5 + 2) * px)
+    }
 
     var body: some View {
         Canvas { ctx, sz in
-            let cols = CGFloat(PixelFont.width(of: text))
-            guard cols > 0 else { return }
-            // Ô pixel nguyên (pt), vừa 80% rộng và 70% cao của bảng.
-            let px = max(1, floor(min(sz.width * 0.8 / cols, sz.height * 0.7 / 5)))
-            let ox = ((sz.width - cols * px) / 2).rounded()
-            let oy = ((sz.height - 5 * px) / 2).rounded()
+            let full = CGRect(origin: .zero, size: sz)
+            ctx.fill(Path(full), with: .color(Color(red: 0.122, green: 0.118, blue: 0.114)))
+            ctx.fill(Path(full.insetBy(dx: px, dy: px)), with: .color(Color(red: 0.99, green: 0.98, blue: 0.95)))
             var path = Path()
             for (i, ch) in text.enumerated() {
                 guard let rows = PixelFont.glyphs[ch] else { continue }
                 for (r, bits) in rows.enumerated() {
                     for c in 0..<3 where (bits >> (2 - c)) & 1 == 1 {
-                        path.addRect(CGRect(x: ox + CGFloat(i * 4 + c) * px, y: oy + CGFloat(r) * px,
+                        path.addRect(CGRect(x: CGFloat(2 + i * 4 + c) * px, y: CGFloat(1 + r) * px,
                                             width: px, height: px))
                     }
                 }
