@@ -354,7 +354,7 @@ def main():
     ap.add_argument("--keep-y", default="celebrate", help="state giữ chuyển động dọc (nhảy), phân cách bằng dấu phẩy")
     ap.add_argument("--no-papers", default="", help="state không cầm giấy, ví dụ sleeping")
     ap.add_argument("--paper-width", type=int, default=48, help="bề rộng file giấy (px)")
-    ap.add_argument("--grip", type=float, default=0.6, help="vị trí cầm giấy dọc xúc tu: 0 = gốc, 1 = đầu")
+    ap.add_argument("--grip", type=float, default=0.92, help="vị trí cầm giấy dọc xúc tu: 0 = gốc, 1 = đầu")
     ap.add_argument("--paper-scale", type=float, default=0.12, help="bề rộng giấy khi vẽ, % chiều rộng ô")
     args = ap.parse_args()
 
@@ -447,7 +447,7 @@ def main():
         "badgeAnchors": badge,
         "plates": plates,
         "paperAnchors": tips_all,
-        "paper": {"scale": args.paper_scale, "pivot": [0.5, 0.5]},
+        "paper": {"scale": args.paper_scale, "pivot": [0.5, 0.75]},
     }
     jp = os.path.join(args.out, f"{args.prefix}sheet.json")
     # slot phụ kiện (ly cà phê ở xúc tu phải, mũ trên đỉnh đầu, cà vạt dưới bảng tên).
