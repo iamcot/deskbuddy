@@ -45,6 +45,8 @@ struct GalleryView: View {
 
     @State private var skin: MascotSkin = .current
     @State private var previewCount: Int = 3
+    /// Trạng thái mẫu cho giấy khi xem trước (lặp lại nếu nhiều session hơn).
+    private let previewStates: [SessionState] = [.working, .waitingForUser, .idle, .stale]
     private let padding: CGFloat = 32
 
     var geo: MascotGeometry {
@@ -154,7 +156,9 @@ struct GalleryView: View {
                              plate: PlateOverlay.make(meta: meta, skin: skin, state: selectedState.rawValue,
                                                       frame: frameIdx, count: previewCount, visible: true,
                                                       reserved: accessories.activeAccessories["hand"] == nil ? nil
-                                                          : store.slotPoint("hand", state: selectedState, frame: frameIdx, meta: meta)))
+                                                          : store.slotPoint("hand", state: selectedState, frame: frameIdx, meta: meta),
+                                                      statuses: (0..<previewCount).map { previewStates[$0 % previewStates.count] }),
+                             blinkOn: frameIdx % 2 == 0)
                     .position(x: padding + displaySize / 2, y: padding + displaySize / 2)
             }
 

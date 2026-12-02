@@ -38,6 +38,7 @@ struct MascotRootView: View {
             }
 
             MascotView(mood: model.mood, isDND: model.isDND, badgeCount: model.badgeCount,
+                       sessionStates: model.sessions.map(\.state),
                        skin: model.skin, behaviorState: model.behaviorState, spriteFlipped: model.spriteFlipped,
                        accessories: model.accessories)
                 .help(tooltip)

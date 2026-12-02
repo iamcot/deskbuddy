@@ -115,6 +115,19 @@ enum SessionDisplay {
         return count > maxPapers ? "\(maxPapers)+" : "\(count)"
     }
 
+    /// Thứ tự session gắn vào giấy: chờ duyệt → treo → đang chạy → idle.
+    static func paperOrder(_ states: [SessionState]) -> [SessionState] {
+        func rank(_ s: SessionState) -> Int {
+            switch s {
+            case .waitingForUser: return 0
+            case .stale: return 1
+            case .working: return 2
+            case .idle: return 3
+            }
+        }
+        return states.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map { $0.element }
+    }
+
     /// Bỏ các đầu xúc tu gần điểm đang cầm phụ kiện (khoảng cách chuẩn hoá < radius), giữ thứ tự.
     static func freeAnchors(_ anchors: [(Double, Double)], reserved: (Double, Double)?,
                             radius: Double = 0.15) -> [(Double, Double)] {
@@ -180,6 +193,8 @@ struct PlacedPaper: Identifiable {
     let id: Int
     let image: NSImage
     let anchor: NormPoint
+    /// Trạng thái session mà tờ giấy này đại diện (nil = không biết, không vẽ dấu).
+    var status: SessionState? = nil
 }
 
 /// Lớp số session + giấy của skin có bảng tên. nil = skin dùng badge tròn.
@@ -192,18 +207,22 @@ struct PlateOverlay {
 
     @MainActor
     static func make(meta: SpriteSheetMeta?, skin: MascotSkin, state: String, frame: Int,
-                     count: Int, visible: Bool, reserved: NormPoint? = nil) -> PlateOverlay? {
+                     count: Int, visible: Bool, reserved: NormPoint? = nil,
+                     statuses: [SessionState] = []) -> PlateOverlay? {
         guard let meta, meta.usesPlate, let plate = meta.plate(state: state, frame: frame) else { return nil }
         let n = visible ? count : 0
         // Xúc tu đang cầm phụ kiện (ly cà phê ở slot hand) thì không cầm giấy.
         let anchors = SessionDisplay.freeAnchors(meta.paperAnchors(state: state, frame: frame),
                                                  reserved: reserved.map { (Double($0.x), Double($0.y)) })
         let k = SessionDisplay.paperCount(count: n, anchors: anchors.count)
+        // Session quan trọng nhất (chờ duyệt, treo) cầm ở xúc tu ngoài cùng, dễ thấy nhất.
+        let ordered = SessionDisplay.paperOrder(statuses)
         var papers: [PlacedPaper] = []
         for i in 0..<k {
             guard let img = MascotSprites.paper(i, skin: skin) else { continue }
             papers.append(PlacedPaper(id: i, image: img,
-                                      anchor: NormPoint(CGFloat(anchors[i].0), CGFloat(anchors[i].1))))
+                                      anchor: NormPoint(CGFloat(anchors[i].0), CGFloat(anchors[i].1)),
+                                      status: i < ordered.count ? ordered[i] : nil))
         }
         return PlateOverlay(plate: plate, text: SessionDisplay.plateText(count: n), papers: papers,
                             paperScale: CGFloat(meta.paperScale),
@@ -223,13 +242,14 @@ struct MascotFigure: View {
     let badgeAnchor: NormPoint
     var badgeBounce: CGFloat = 1.0
     var plate: PlateOverlay? = nil
+    var blinkOn: Bool = true
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let img = image {
                 ZStack(alignment: .topLeading) {
                     MascotBody(spriteImage: img, items: items, size: size)
-                    if let plate { PaperLayer(overlay: plate, size: size) }
+                    if let plate { PaperLayer(overlay: plate, size: size, blinkOn: blinkOn) }
                 }
                 .frame(width: size, height: size)
                 .scaleEffect(x: flipped ? -1 : 1, y: 1, anchor: .center)
@@ -276,6 +296,8 @@ struct MascotFigure: View {
 struct PaperLayer: View {
     let overlay: PlateOverlay
     let size: CGFloat
+    /// Dấu "chờ duyệt" nhấp nháy theo frame sprite (cùng một frame index, DECISIONS §6).
+    var blinkOn: Bool = true
 
     var body: some View {
         let g = MascotGeometry(size: size, padding: 0, flipped: false)
@@ -289,9 +311,46 @@ struct PaperLayer: View {
                     .resizable()
                     .frame(width: w, height: h)
                     .position(x: c.x, y: c.y)
+                if let st = p.status, !(st == .waitingForUser && !blinkOn) {
+                    // Dấu trạng thái ở góc trên phải tờ giấy (lật cùng nhóm, nên khi đi sang trái nằm góc trái).
+                    let px = max(1, (size / 64 * 2).rounded() / 2)
+                    PaperStatusMark(status: st, px: px)
+                        .frame(width: px * 4, height: px * 4)
+                        .position(x: ((c.x + w / 2 - px) * 2).rounded() / 2,
+                                  y: ((c.y - h / 2 + px) * 2).rounded() / 2)
+                }
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// Dấu trạng thái 4×4 ô pixel trên tờ giấy: viền charcoal, ruột màu theo trạng thái.
+/// Vàng = chờ bạn duyệt (nhấp nháy), cam = đang chạy, đỏ = treo, xanh = xong/idle.
+struct PaperStatusMark: View {
+    let status: SessionState
+    let px: CGFloat
+
+    static func color(_ s: SessionState) -> Color {
+        switch s {
+        case .waitingForUser: return Color(red: 0.98, green: 0.80, blue: 0.20)
+        case .working:        return Color(red: 0.851, green: 0.467, blue: 0.337) // #D97757
+        case .stale:          return Color(red: 0.95, green: 0.35, blue: 0.33)
+        case .idle:           return Color(red: 0.435, green: 0.702, blue: 0.478) // #6FB37A
+        }
+    }
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let full = CGRect(origin: .zero, size: sz)
+            // bo góc kiểu pixel: bỏ 4 ô góc
+            var outer = Path()
+            outer.addRect(CGRect(x: px, y: 0, width: sz.width - 2 * px, height: sz.height))
+            outer.addRect(CGRect(x: 0, y: px, width: sz.width, height: sz.height - 2 * px))
+            ctx.fill(outer, with: .color(Color(red: 0.122, green: 0.118, blue: 0.114)))
+            ctx.fill(Path(full.insetBy(dx: px, dy: px)), with: .color(Self.color(status)))
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -353,6 +412,8 @@ struct MascotView: View {
     var mood: MascotMood
     var isDND: Bool
     var badgeCount: Int
+    /// Trạng thái từng session (skin bạch tuộc: mỗi tờ giấy một dấu màu).
+    var sessionStates: [SessionState] = []
     var skin: MascotSkin = .current
     var behaviorState: MascotSprites.State? = nil
     var spriteFlipped: Bool = false
@@ -399,7 +460,9 @@ struct MascotView: View {
                      plate: PlateOverlay.make(meta: meta, skin: skin, state: artState.rawValue, frame: frame,
                                               count: badgeCount, visible: badgeColor != nil,
                                               reserved: accessories.activeAccessories["hand"] == nil ? nil
-                                                  : resolveSlotPoint(slot: "hand", state: artState, frame: frame, meta: meta)))
+                                                  : resolveSlotPoint(slot: "hand", state: artState, frame: frame, meta: meta),
+                                              statuses: sessionStates),
+                     blinkOn: frame % 2 == 0)
         .id(tickerInterval)
         .onReceive(ticker) { _ in
             frame = (frame + 1) % mascotFrameCount

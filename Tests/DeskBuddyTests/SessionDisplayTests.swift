@@ -25,6 +25,11 @@ final class SessionDisplayTests: XCTestCase {
         XCTAssertEqual(SessionDisplay.freeAnchors(a, reserved: nil).count, 3)
     }
 
+    func testPaperOrderPutsWaitingFirst() {
+        let o = SessionDisplay.paperOrder([.idle, .working, .waitingForUser, .stale, .working])
+        XCTAssertEqual(o, [.waitingForUser, .stale, .working, .working, .idle])
+    }
+
     func testPixelFontHasAllGlyphs() {
         for ch in "0123456789+" { XCTAssertEqual(PixelFont.glyphs[ch]?.count, 5, "\(ch)") }
         XCTAssertEqual(PixelFont.width(of: "8+"), 7)
