@@ -205,6 +205,9 @@
   },
   "cell": 256,
   "cols": 4,
+  "hiddenItems": [
+    "headphones"
+  ],
   "paper": {
     "pivot": [
       0.5,

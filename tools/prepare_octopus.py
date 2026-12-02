@@ -453,12 +453,15 @@ def main():
     # slot phụ kiện (ly cà phê ở xúc tu phải, mũ trên đỉnh đầu, cà vạt dưới bảng tên).
     # Đã chỉnh trong Gallery rồi thì giữ nguyên.
     meta["slots"] = DEFAULT_SLOTS
+    meta["hiddenItems"] = ["headphones"]   # bạch tuộc đã đeo tai nghe trong ảnh
     if os.path.exists(jp):
         try:
             with open(jp) as fh:
                 old = json.load(fh)
             if "slots" in old:
                 meta["slots"] = old["slots"]
+            if "hiddenItems" in old:
+                meta["hiddenItems"] = old["hiddenItems"]
         except (OSError, ValueError):
             pass
     with open(jp, "w") as fh:

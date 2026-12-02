@@ -73,12 +73,26 @@ final class SpriteConfigStore: ObservableObject {
         skin = s
         slotHistory.removeAll()
         slots = loadSlots()
+        hiddenItems = loadHiddenItems()
+    }
+
+    /// Phụ kiện skin đã vẽ sẵn trong ảnh (bạch tuộc có tai nghe) → không vẽ đè thêm.
+    /// Khai báo `"hiddenItems": ["headphones"]` trong `<skin>_sheet.json`.
+    @Published private(set) var hiddenItems: Set<String> = []
+
+    private func loadHiddenItems() -> Set<String> {
+        guard let url = Bundle.module.url(forResource: skin.jsonName, withExtension: "json", subdirectory: "mascot"),
+              let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = json["hiddenItems"] as? [String] else { return [] }
+        return Set(list)
     }
 
     // MARK: - Load
 
     func load() {
         slots = loadSlots()
+        hiddenItems = loadHiddenItems()
         items = loadItems()
     }
 

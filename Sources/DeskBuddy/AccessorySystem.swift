@@ -197,7 +197,7 @@ final class AccessoryManager: ObservableObject {
         let store = SpriteConfigStore.shared
         let registry = ItemRegistry.shared
         var result: [PlacedItem] = []
-        for (slot, itemName) in activeAccessories {
+        for (slot, itemName) in activeAccessories where !store.hiddenItems.contains(itemName) {
             guard let def = store.items[itemName],
                   let img = registry.image(for: itemName, def: def)
             else { continue }
