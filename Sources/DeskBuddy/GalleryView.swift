@@ -74,7 +74,8 @@ struct GalleryView: View {
         .padding(.top, 12)
         .focusable()
         .focused($focused)
-        .onAppear { focused = true }
+        .onAppear { focused = true; store.setSkin(skin) }
+        .onDisappear { store.setSkin(.current) }   // trả slot về skin pet đang dùng
         .onKeyPress(.leftArrow)  { nudge(dx: -0.01, dy: 0);    return .handled }
         .onKeyPress(.rightArrow) { nudge(dx:  0.01, dy: 0);    return .handled }
         .onKeyPress(.upArrow)    { nudge(dx: 0, dy: -0.01);    return .handled }
@@ -110,6 +111,7 @@ struct GalleryView: View {
                     ForEach(MascotSkin.allCases.filter { $0.isAvailable || $0 == skin }, id: \.self) { s in Text(s.displayName).tag(s) }
                 }
                 .frame(width: 150)
+                .onChange(of: skin) { _, new in store.setSkin(new) }
                 Stepper("Sessions \(previewCount)", value: $previewCount, in: 0...12)
                     .frame(width: 140)
             }

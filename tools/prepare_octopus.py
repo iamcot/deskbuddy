@@ -36,6 +36,12 @@ from PIL import Image, ImageDraw
 STATES = ["idle", "working", "attention", "done", "error", "sleeping", "talking",
           "walk", "celebrate", "fetch", "sit"]
 
+DEFAULT_SLOTS = {
+    "head": {"default": [0.5, 0.32]},
+    "hand": {"default": [0.84, 0.8]},
+    "body": {"default": [0.5, 0.775]},
+}
+
 BODY_HEIGHT = 0.72   # chiều cao thân ở idle frame 0, theo % ô
 BASELINE = 0.95      # đáy thân nằm ở đây (% ô)
 
@@ -427,6 +433,17 @@ def main():
         "paper": {"scale": args.paper_scale, "pivot": [0.5, 0.5]},
     }
     jp = os.path.join(args.out, f"{args.prefix}sheet.json")
+    # slot phụ kiện (ly cà phê ở xúc tu phải, mũ trên đỉnh đầu, cà vạt dưới bảng tên).
+    # Đã chỉnh trong Gallery rồi thì giữ nguyên.
+    meta["slots"] = DEFAULT_SLOTS
+    if os.path.exists(jp):
+        try:
+            with open(jp) as fh:
+                old = json.load(fh)
+            if "slots" in old:
+                meta["slots"] = old["slots"]
+        except (OSError, ValueError):
+            pass
     with open(jp, "w") as fh:
         json.dump(meta, fh, indent=2, sort_keys=True)
     print(f"→ {jp}")

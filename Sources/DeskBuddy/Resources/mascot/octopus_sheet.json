@@ -1884,6 +1884,26 @@
     ]
   },
   "rows": 11,
+  "slots": {
+    "body": {
+      "default": [
+        0.5,
+        0.775
+      ]
+    },
+    "hand": {
+      "default": [
+        0.84,
+        0.8
+      ]
+    },
+    "head": {
+      "default": [
+        0.5,
+        0.32
+      ]
+    }
+  },
   "states": [
     "idle",
     "working",

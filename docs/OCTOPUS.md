@@ -349,7 +349,10 @@ between them. Flat solid magenta #FF00FF background, no shadow, no glow, no text
 3. Mở `Resources/octopus_raw/preview.png`: khung tím = bảng tên, số đỏ = thứ tự đầu xúc tu, 3 tờ giấy mẫu. Dòng `⚠` trong log là frame cần xem lại (không thấy bảng tên, ít hơn 8 đầu xúc tu, tràn ô). Sửa bằng cách vẽ lại ảnh đó hoặc sửa tay số trong json.
 4. Build, chọn Cài đặt > Skin > Octopus (chỉ hiện khi đã có `octopus_idle_0.png`). Sprite Gallery có chọn skin và ô "Sessions" 0–12 để xem số và giấy, khung tím/số đỏ hiện khi bật Debug.
 
-## 5. Chưa làm
+## 5. Phụ kiện
 
-- Slot phụ kiện (mũ, ly cà phê…) vẫn đọc từ `crab_sheet.json`, nên trên bạch tuộc có thể lệch. Bạch tuộc đã đeo tai nghe sẵn.
+- Slot phụ kiện đọc theo skin (`slots` trong `<skin>_sheet.json`, `SpriteConfigStore.setSkin`). Bạch tuộc: ly cà phê ở xúc tu bên phải (0.84, 0.80), mũ trên đỉnh đầu (0.5, 0.32), cà vạt ngay dưới bảng tên (0.5, 0.775), để không che số. Chạy lại script thì giữ nguyên `slots` đã có. Chỉnh thêm bằng kéo thả trong Gallery (chọn skin Octopus) rồi Export.
+
+## 6. Chưa làm
+
 - Gallery chưa kéo thả được bảng tên / đầu xúc tu; sửa trong json.

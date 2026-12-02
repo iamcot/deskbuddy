@@ -62,7 +62,18 @@ final class SpriteConfigStore: ObservableObject {
     private var slotHistory: [[String: [String: NormPoint]]] = []
     private var itemHistory: [[String: ItemDef]] = []
 
+    /// Slot đọc theo skin: mỗi skin có `slots` riêng trong `<skin>_sheet.json`
+    /// (bạch tuộc cầm ly ở xúc tu, không đè lên bảng tên như khi dùng slot của cua).
+    private(set) var skin: MascotSkin = .current
+
     private init() { load() }
+
+    func setSkin(_ s: MascotSkin) {
+        guard s != skin else { return }
+        skin = s
+        slotHistory.removeAll()
+        slots = loadSlots()
+    }
 
     // MARK: - Load
 
@@ -79,7 +90,7 @@ final class SpriteConfigStore: ObservableObject {
             return parseSlots(raw)
         }
         // Bundle fallback
-        if let url = Bundle.module.url(forResource: "crab_sheet", withExtension: "json", subdirectory: "mascot"),
+        if let url = Bundle.module.url(forResource: skin.jsonName, withExtension: "json", subdirectory: "mascot"),
            let data = try? Data(contentsOf: url),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let raw = json["slots"] as? [String: [String: [Double]]] {
@@ -178,7 +189,7 @@ final class SpriteConfigStore: ObservableObject {
         if let data = try? Data(contentsOf: url),
            let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             json = existing
-        } else if let bundleURL = Bundle.module.url(forResource: "crab_sheet", withExtension: "json", subdirectory: "mascot"),
+        } else if let bundleURL = Bundle.module.url(forResource: skin.jsonName, withExtension: "json", subdirectory: "mascot"),
                   let data = try? Data(contentsOf: bundleURL),
                   let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             json = existing
@@ -219,7 +230,7 @@ final class SpriteConfigStore: ObservableObject {
     func exportToProject(projectRoot: String) {
         let fm = FileManager.default
         let slotDst = URL(fileURLWithPath: projectRoot)
-            .appendingPathComponent("Sources/DeskBuddy/Resources/mascot/crab_sheet.json")
+            .appendingPathComponent("Sources/DeskBuddy/Resources/mascot/\(skin.jsonName).json")
         let itemDst = URL(fileURLWithPath: projectRoot)
             .appendingPathComponent("Sources/DeskBuddy/Resources/accessories/items.json")
         if let url = userSlotURL(), fm.fileExists(atPath: url.path) {
@@ -242,7 +253,7 @@ final class SpriteConfigStore: ObservableObject {
 
     private func userSlotURL() -> URL? {
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
-        return supportDir.appendingPathComponent("crab_sheet.json")
+        return supportDir.appendingPathComponent("\(skin.jsonName).json")
     }
 
     private func userItemURL() -> URL? {

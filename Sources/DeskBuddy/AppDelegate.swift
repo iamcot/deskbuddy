@@ -610,6 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let skin = MascotSkin(rawValue: raw) else { return }
         MascotSkin.current = skin
         model.skin = skin
+        SpriteConfigStore.shared.setSkin(skin)
         rebuildMenu()
     }
 
