@@ -112,3 +112,15 @@ final class SessionStateMachineTests: XCTestCase {
         XCTAssertEqual(m, .idle)
     }
 }
+
+/// Phiên của bộ não (cwd = ~/.deskbuddy/workspace) không được đếm như một session thường.
+final class BrainExclusionTests: XCTestCase {
+    func testExcludedCwd() {
+        let ws = "/Users/me/.deskbuddy/workspace"
+        XCTAssertTrue(StatusMonitor.isExcludedCwd(ws, excluded: [ws]))
+        XCTAssertTrue(StatusMonitor.isExcludedCwd(ws + "/", excluded: [ws]))
+        XCTAssertFalse(StatusMonitor.isExcludedCwd("/Users/me/sdf/crs_review", excluded: [ws]))
+        XCTAssertFalse(StatusMonitor.isExcludedCwd(nil, excluded: [ws]))
+        XCTAssertFalse(StatusMonitor.isExcludedCwd(ws, excluded: []))
+    }
+}

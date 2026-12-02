@@ -141,8 +141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
         model.runSelfCheck = { [weak self] in self?.runSelfCheck() }
         brain.start()
-        // Loại phiên bộ não khỏi danh sách theo dõi.
-        monitor.excludedSessionId = brain.brainSessionId
+        // Loại phiên bộ não khỏi danh sách theo dõi: theo id hiện tại (đọc lại mỗi lần, id đổi khi
+        // xoá chat / sang ngày) và theo thư mục workspace của bộ não.
+        let brainRef = brain   // BrainSession là Sendable; closure chạy trên queue của monitor
+        monitor.excludedSessionIdProvider = { brainRef.brainSessionId }
+        monitor.excludedCwds = [FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".deskbuddy/workspace").path]
 
         // Cửa sổ nhân vật
         panel = MascotPanel(model: model) { [weak self] in

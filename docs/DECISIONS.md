@@ -122,3 +122,7 @@
 - Lịch nằm trong iframe web area riêng ("Calendar - … - Outlook") bên trong web area chính; nút điều hướng nằm trong AXToolbar "Calendar toolbar" nên locator `calendarNav` không prune AXToolbar.
 - Timer làm mới lịch 5 phút/lần vẫn chỉ đọc khi tab Calendar đang mở, không bao giờ tự bấm.
 - Sau mỗi lần chuyển tuần phải **chờ Teams vẽ xong tuần đó** (có sự kiện mang ngày trong tuần) rồi mới đọc; bấm "Go to today"/tab khác lúc đang tải bị bỏ qua nên phải kiểm tra rồi thử lại (diag 233157). Không bấm next/previous lại khi chưa thấy tuần (tuần trống cũng không có sự kiện).
+
+## Không đếm phiên bộ não là session (2026-12-02)
+- Trước đây chỉ loại phiên bộ não bằng `brainSessionId` gán **một lần** lúc khởi động; lần đầu chạy, xoá chat hay sang ngày mới thì id đổi nên bộ não ("cotlet-brain", cwd `~/.deskbuddy/workspace`) hiện thành một session thường, đếm vào badge và cầm thêm một tờ giấy.
+- Giờ `StatusMonitor` đọc id bộ não **mỗi lần refresh** (`excludedSessionIdProvider`) và loại luôn mọi phiên có cwd là workspace của bộ não (`excludedCwds`, `isExcludedCwd` có test). Không mở session Claude thường trong `~/.deskbuddy/workspace`.

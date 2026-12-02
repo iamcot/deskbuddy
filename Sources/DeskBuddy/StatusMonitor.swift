@@ -159,7 +159,11 @@ final class StatusMonitor: @unchecked Sendable {
     private var pollTimer: DispatchSourceTimer?
 
     /// sessionId của chính main session do Cotlet spawn — tự loại khỏi danh sách.
-    var excludedSessionId: String?
+    /// Đọc lại mỗi lần refresh: id bộ não đổi khi xoá chat / sang ngày mới / lần đầu chạy.
+    var excludedSessionIdProvider: (() -> String?)?
+    /// Thư mục làm việc của bộ não (~/.deskbuddy/workspace). Phiên nào chạy ở đây là bộ não,
+    /// loại ra kể cả khi chưa biết sessionId (trước đây bị đếm trùng thành một session thường).
+    var excludedCwds: [String] = []
     /// pid của chính app — phòng khi app cũng có file session.
     var excludedPID: Int32?
 
@@ -209,6 +213,14 @@ final class StatusMonitor: @unchecked Sendable {
     /// Gọi khi tín hiệu quyền thay đổi để tính lại ngay, không đợi poll.
     func refreshNow() { queue.async { [weak self] in self?.refresh() } }
 
+    /// So đường dẫn đã chuẩn hoá (bỏ "/" cuối, giải symlink như /private/var).
+    static func isExcludedCwd(_ cwd: String?, excluded: [String]) -> Bool {
+        guard let cwd, !cwd.isEmpty, !excluded.isEmpty else { return false }
+        func norm(_ p: String) -> String { URL(fileURLWithPath: p).resolvingSymlinksInPath().standardizedFileURL.path }
+        let c = norm(cwd)
+        return excluded.contains { norm($0) == c }
+    }
+
     // MARK: - Refresh
 
     private func refresh() {
@@ -232,7 +244,8 @@ final class StatusMonitor: @unchecked Sendable {
             guard let pid = f.pid, isProcessAlive(pid) else { continue }
             let sid = f.sessionId ?? ""
             // Tự loại chính mình.
-            if let ex = excludedSessionId, !ex.isEmpty, sid == ex { continue }
+            if let ex = excludedSessionIdProvider?(), !ex.isEmpty, sid == ex { continue }
+            if Self.isExcludedCwd(f.cwd, excluded: excludedCwds) { continue }
             if let exPid = excludedPID, pid == exPid { continue }
 
             let waitKind = waiting[sid]
