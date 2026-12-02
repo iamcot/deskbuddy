@@ -10,7 +10,7 @@
 |---|---|---|
 | Thân | `octopus_<state>_<i>.png`, bảng tên **để trống**, **không** có giấy | ChatGPT (mục 3), cắt bằng `tools/prepare_octopus.py` |
 | Số session | thẻ tên pixel (`PixelTag`: nền trắng ngà, viền charcoal, chữ 3×5) đặt đè, tâm trùng tâm `plates[state][frame]` | App, không bị lật khi pet đi sang trái |
-| Giấy | `octopus_paper_0..7.png`, đặt tại `paperAnchors[state][frame][i]` | ChatGPT (mục 3), app vẽ k tờ, lật cùng thân |
+| Giấy | `octopus_paper_0..7.png`, đặt tại `paperAnchors[state][frame][i]` (giữa xúc tu: 60% quãng từ gốc dưới bảng tên tới đầu, `--grip`) | ChatGPT (mục 3), app vẽ k tờ, lật cùng thân |
 
 Quy tắc hiện:
 - 0 session: bảng trống, không có giấy. DND cũng vậy (giống badge crab bị ẩn).
