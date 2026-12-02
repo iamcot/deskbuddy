@@ -38,7 +38,7 @@ App chạy nền, hiện ra như **một nhân vật nhỏ trên màn hình**, c
 
 Nguyên tắc:
 - **Đơn giản**: thuần Swift + SwiftUI/AppKit. Không server, không mở cổng mạng, hạn chế tối đa dependency.
-- **Local-first**: dữ liệu nằm trên máy. Ra ngoài mạng **chỉ** qua proxy AI công ty.
+- **Local-first**: dữ liệu nằm trên máy; gọi mạng chỉ khi tính năng cần, không telemetry.
 - **Ít làm phiền**: nhân vật chỉ lên tiếng khi thật sự quan trọng.
 - **Chỉ đọc**: không tự gửi email, không tự sửa lịch.
 
@@ -396,7 +396,7 @@ Vì nhắc cần-AI resume brain chính, phải giữ lịch sử chat **ngắn*
 
 ## 8. Yêu cầu chung
 - Hết mỗi phase thì dừng, tóm tắt những gì đã làm và cách test.
-- **Không có kết nối mạng ra ngoài nào khác ngoài proxy AI công ty**: không analytics, không crash reporting, không auto-updater, không tải asset từ mạng. Thêm một test grep toàn bộ URL trong source để kiểm tra.
+- **Không analytics, không crash reporting, không auto-updater, không tải asset từ mạng**; tính năng cần mạng thì được gọi (DECISIONS mục 2, cập nhật 2026-12-02). `NoNetworkTests` chặn SDK telemetry/auto-update.
 - Hạn chế package Swift bên thứ ba. Nếu cần dùng thì nêu lý do cho người dùng trước.
 - Unit test cho: state machine, merge `settings.json`, decode JSON từ AI.
 - README: build, cấp quyền (Screen Recording, Accessibility), install/uninstall hooks.

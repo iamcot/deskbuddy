@@ -19,8 +19,13 @@ enum BrainPermissions {
         "ListAgents", "SendMessage",
         "mcp__deskbuddy",
     ]
-    /// DECISIONS §2: không kết nối mạng ra ngoài ngoài proxy AI công ty.
+    /// Bộ não không dùng tool web có sẵn của claude; dữ liệu ngoài đi qua tool MCP (của app hoặc extension).
     static let disallowedTools = ["WebFetch", "WebSearch"]
+    /// Tool cho phép sẵn của bộ não, gồm tool đọc an toàn do extension khai báo (`allowedTools`
+    /// trong `extensions/*/mcp.json`). Tool khác của extension vẫn phải hỏi.
+    static func allowedToolsWithExtensions(root: URL = Extensions.rootURL) -> [String] {
+        allowedTools + Extensions.mcp(root: root).allowedTools
+    }
     /// Tool MCP mà claude gọi để hỏi quyền (xem DeskBuddyMCP `permission_prompt`).
     static let promptTool = "mcp__deskbuddy__permission_prompt"
 }

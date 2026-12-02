@@ -88,11 +88,11 @@ final class BrainSession: @unchecked Sendable {
             "--replay-user-messages",
             "--permission-mode", "default",
             // Quyền: xem PermissionRules.swift. Tool ngoài danh sách → thẻ Allow trong chat.
-            "--allowedTools", BrainPermissions.allowedTools.joined(separator: ","),
+            "--allowedTools", BrainPermissions.allowedToolsWithExtensions().joined(separator: ","),
             "--disallowedTools", BrainPermissions.disallowedTools.joined(separator: ","),
             "--permission-prompt-tool", BrainPermissions.promptTool,
             "--strict-mcp-config", "--mcp-config", Self.mcpConfig(),
-            "--append-system-prompt", Self.systemPrompt,
+            "--append-system-prompt", Self.fullSystemPrompt(),
         ]
         if isResume {
             args += ["--resume", sid]
@@ -535,8 +535,8 @@ final class BrainSession: @unchecked Sendable {
     You are the user's coordination assistant, embodied as a small desktop character.
     You have two jobs:
     1. COORDINATE the user's Claude Code sessions running in different repos.
-    2. Be a hands-on assistant: you can read/write files, and run commands. You have NO web access
-       (company policy: no network calls except the AI proxy).
+    2. Be a hands-on assistant: you can read/write files, and run commands. The built-in web tools
+       (WebFetch/WebSearch) are disabled; get outside data through MCP tools instead.
 
     Tools:
     - ListAgents: list the other running Claude Code sessions (name, idle/busy status).
@@ -597,14 +597,23 @@ final class BrainSession: @unchecked Sendable {
     Be concise and focused on the outcome the user needs. Reply in the user's own language.
     """
 
-    /// MCP config JSON trỏ tới DeskBuddyMCP binary cạnh app.
-    static func mcpConfig() -> String {
+    /// System prompt gốc + `extensions/*/prompt.md` (nếu có).
+    static func fullSystemPrompt(root: URL = Extensions.rootURL) -> String {
+        let extra = Extensions.prompts(root: root)
+        return extra.isEmpty ? systemPrompt : systemPrompt + "\n\n" + extra
+    }
+
+    /// MCP config JSON: server của app (DeskBuddyMCP cạnh app) + server của extension.
+    static func mcpConfig(root: URL = Extensions.rootURL) -> String {
         let execDir = Bundle.main.bundleURL
             .appendingPathComponent("Contents/MacOS").path
         let mcpBin = "\(execDir)/DeskBuddyMCP"
         let binExists = FileManager.default.isExecutableFile(atPath: mcpBin)
         let finalBin = binExists ? mcpBin :
             (ProcessInfo.processInfo.environment["DESKBUDDY_MCP_BIN"] ?? "DeskBuddyMCP")
-        return "{\"mcpServers\":{\"deskbuddy\":{\"command\":\"\(finalBin)\",\"args\":[]}}}"
+        var servers = Extensions.mcp(root: root).servers
+        servers[Extensions.reservedServer] = ["command": finalBin, "args": [String]()] as [String: Any]
+        let data = try? JSONSerialization.data(withJSONObject: ["mcpServers": servers], options: [.sortedKeys])
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{\"mcpServers\":{}}"
     }
 }
