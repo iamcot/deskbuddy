@@ -64,7 +64,20 @@ DeskBuddy.app (giữ quyền AX)
 - Tìm phần tử Teams bằng predicate trong `Resources/Meetings/teams_locators.json`, có giới hạn độ sâu/số node/thời gian, cache rồi kiểm tra lại. Không dùng path theo index, không quét cả cây.
 - Phụ đề: căn cửa sổ trượt giữa hai lần đọc (500 ms), mỗi câu INSERT một lần rồi UPDATE theo rowid.
 - Mỗi tin gửi bộ não kèm dòng `[now …+07:00 …]` để bộ não biết giờ và múi giờ địa phương.
-- Không kết nối mạng ra ngoài, trừ proxy AI (qua `claude`). Có test chặn URL trong source.
+- Không analytics, crash reporting hay auto-update; có test chặn SDK telemetry. Tính năng cần mạng thì gọi bình thường (xem `docs/DECISIONS.md` mục 2).
+
+## Extensions
+
+Thêm khả năng mà không sửa app: mỗi thư mục `~/.deskbuddy/extensions/<tên>/` có thể chứa (file nào cũng tuỳ chọn):
+
+| File | Tác dụng |
+|---|---|
+| `mcp.json` | `{"mcpServers": {...}, "allowedTools": [...]}`: server được gộp vào cấu hình MCP của bộ não. Tool của extension mặc định hỏi quyền; chỉ tool trong `allowedTools` (tên ngắn hoặc `mcp__server__tool`) được cho phép sẵn. Tên server `deskbuddy` bị bảo lưu. |
+| `prompt.md` | Nối vào system prompt của bộ não. |
+| `schedules.json` | `[{"time": "08:30", "days": ["mon","tue"], "prompt": "..."}]`; `days` bỏ trống = mọi ngày. Mỗi mục gửi cho bộ não tối đa một lần/ngày (bỏ qua nếu trễ quá 2 giờ). |
+| `notify.jsonl` | Thêm dòng `{"level","title","body"}` để hiện bong bóng (không tốn token; `level: "alert"` thì bong bóng giữ lại). |
+
+Khởi động lại bộ não để nạp `mcp.json`/`prompt.md`; lịch và thông báo được đọc liên tục. Gói chẩn đoán không chứa thư mục `extensions/`.
 
 ## MCP tools
 

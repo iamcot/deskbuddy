@@ -150,6 +150,7 @@ final class ReminderScheduler {
         guard !model.isDND else { return }
 
         checkCalendar(model: model, now: now)
+        checkExtensionSchedules(now: now)
 
         let tasks = TaskStore.shared.activeTasks()
         var pendingNudges: [NudgeItem] = []
@@ -201,6 +202,22 @@ final class ReminderScheduler {
                 Ledger.shared.nudgeSent(taskId: id, message: n.message, needsBrain: true)
             }
             Ledger.shared.briefSent(scenario: n.taskId == nil ? "brief" : "reminder")
+        }
+    }
+
+    // MARK: - Lịch của extension
+
+    private static let extFiredKey = "deskbuddy.extensionScheduleFired"
+
+    /// Gửi prompt trong `extensions/*/schedules.json` cho bộ não, mỗi mục một lần/ngày.
+    private func checkExtensionSchedules(now: Date) {
+        var fired = UserDefaults.standard.dictionary(forKey: Self.extFiredKey) as? [String: String] ?? [:]
+        let due = Extensions.dueSchedules(now: now, fired: &fired)
+        guard !due.isEmpty else { return }
+        UserDefaults.standard.set(fired, forKey: Self.extFiredKey)
+        for d in due {
+            brainSession?.send(d.prompt, imagePaths: [])
+            DiagLog.write("extensions", "schedule fired: \(d.key)")
         }
     }
 

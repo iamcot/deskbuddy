@@ -3,7 +3,7 @@ import ApplicationServices
 
 // MARK: - Diagnostics: tự kiểm tra + gói chẩn đoán cho đồng nghiệp gửi lại
 //
-// Không gửi gì ra mạng (DECISIONS §2): gói chẩn đoán là file zip trên Desktop,
+// Không tự gửi gì ra mạng (DECISIONS §2): gói chẩn đoán là file zip trên Desktop,
 // người dùng tự gửi. Mặc định KHÔNG chứa nội dung chat/phụ đề (chỉ cấu trúc AX + log sự kiện).
 
 struct DiagCheck: Sendable {
@@ -219,6 +219,12 @@ enum Diagnostics {
     // MARK: Bundle
 
     /// Tạo ~/Desktop/deskbuddy-diag-<time>.zip. Chạy nền; trả URL hoặc lỗi.
+    /// File cấu hình đưa vào gói chẩn đoán. Cố ý KHÔNG có `~/.deskbuddy/extensions/`
+    /// (cấu hình/dữ liệu của extension là của riêng người dùng, không gửi đi).
+    static var configFilesForBundle: [URL] {
+        [home.appendingPathComponent(".deskbuddy/permissions.json"), AXService.overrideURL]
+    }
+
     static func makeBundle(includeText: Bool) throws -> URL {
         let fm = FileManager.default
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
@@ -246,7 +252,7 @@ enum Diagnostics {
         // cấu hình: quyền đã lưu, locator override
         let cfg = work.appendingPathComponent("config")
         try fm.createDirectory(at: cfg, withIntermediateDirectories: true)
-        for src in [home.appendingPathComponent(".deskbuddy/permissions.json"), AXService.overrideURL] where fm.fileExists(atPath: src.path) {
+        for src in configFilesForBundle where fm.fileExists(atPath: src.path) {
             try? fm.copyItem(at: src, to: cfg.appendingPathComponent(src.lastPathComponent))
         }
 

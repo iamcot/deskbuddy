@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var chatPanel: ChatPanel?
     private var reminderScheduler: ReminderScheduler!
+    private var extensionNotifier: ExtensionNotifier!
     private var behaviorEngine: BehaviorEngine!
 
     private var lastMood: MascotMood = .noSession
@@ -161,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Reminder scheduler
         reminderScheduler = ReminderScheduler(appModel: model, brainSession: brain)
         reminderScheduler.start()
+        extensionNotifier = ExtensionNotifier(appModel: model)
+        extensionNotifier.start()
 
         // Behavior engine (ngáp nhắc nghỉ, etc.)
         behaviorEngine = BehaviorEngine(appModel: model, brainSession: brain)
@@ -293,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissions.stop()
         brain.stop()
         reminderScheduler.stop()
+        extensionNotifier?.stop()
         behaviorEngine.stop()
         model.accessories.stop()
         meetingMonitor.stop()
