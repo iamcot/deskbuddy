@@ -62,6 +62,7 @@
 - Cài đặt: `AXService` (mọi call AX, queue, cache, `locate`) → `AXNode` thuần (chụp có giới hạn) → `TeamsParse` thuần (test bằng fixture) → `TeamsReader` (handler socket). Lỗi trả mã `TeamsError` (`teams_not_running`, `no_chat_open`, …) để bộ não **đọc trước, chỉ hỏi người dùng khi có lỗi**.
 - Công cụ dò: tool MCP `debug_teams`, `teams_find`, `teams_snapshot` (mặc định chỉ cấu trúc, chữ thay bằng độ dài) và menu Developer > Snapshot Teams AX. Parser phải test được trên snapshot JSON, không cần mở Teams. Đã bỏ `ax-dump` trong MCP (MCP không giữ quyền AX).
 - Cửa sổ cuộc họp = cửa sổ Teams không floating mà tiêu đề không khớp `mainWindowTitle`. Không lấy "cửa sổ đầu tiên".
+- Cửa sổ cuộc họp chỉ dùng để **phát hiện** cuộc họp. **Đang ghi** thì coi là còn họp nếu còn bất kỳ dấu hiệu nào: cửa sổ cuộc họp, cửa sổ có tiêu đề chứa tên cuộc họp đang ghi ("Chat | <tên họp>"), cửa sổ floating/nhỏ của Teams (khung họp thu gọn), hoặc đang thấy phụ đề (xem mục bên dưới).
 
 ## 5. Phụ đề cuộc họp: chống trùng
 
@@ -137,3 +138,8 @@
 ## Global hotkey: handler không phải phím mình thì trả eventNotHandledErr (2026-12-02)
 - Mỗi `GlobalHotkey` cài một Carbon handler trên application target; Carbon gọi handler cài sau trước. Handler trả `noErr` cho mọi hotkey nên ⌘⇧K (đăng ký cuối) nuốt ⌥Space và ⌘⇧R.
 - Bài học: handler chỉ trả `noErr` khi đúng `EventHotKeyID` của nó, còn lại trả `eventNotHandledErr`. `RegisterEventHotKey` lỗi (thường app khác đã giữ tổ hợp) thì ghi DiagLog `hotkey`.
+
+## Ghi phụ đề tự tắt khi mở chat Teams (2026-12-04, từ diag 215617)
+- Mở chat trong lúc họp: cửa sổ họp đổi tiêu đề thành `Chat | <tên họp>` (khớp `mainWindowTitle`) và khung phụ đề bị giấu. Luật cũ "không còn cửa sổ cuộc họp 10 s → dừng" nên dừng ghi sau 10 s.
+- Luật mới (`MeetingMonitor.meetingAlive`, có test): đang ghi chỉ dừng khi Teams tắt, hoặc **không còn dấu hiệu cuộc họp nào và không thấy phụ đề** quá 10 s. Còn dấu hiệu họp mà mất phụ đề thì vẫn ghi tiếp (quay lại màn hình họp là đọc tiếp cùng cuộc họp); chỉ dừng khi mất phụ đề quá **15 phút** (trước là 60 s).
+- Bài học: đừng suy ra "hết họp" từ một tín hiệu giao diện (tiêu đề, focus, khung đang hiện). Người dùng chuyển tab/cửa sổ trong Teams là chuyện thường; dừng ghi phải cần mọi tín hiệu cùng tắt.
