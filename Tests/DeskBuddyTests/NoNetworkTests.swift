@@ -1,33 +1,30 @@
 import XCTest
 
-/// Bảo vệ nguyên tắc "không kết nối mạng ngoài proxy AI" (PLAN mục 7):
-/// không được có URL http(s) nào trong source — không analytics, crash-report,
-/// auto-updater, hay tải asset từ mạng.
+/// DECISIONS mục 2: app được gọi mạng khi tính năng cần, nhưng không có analytics,
+/// crash reporting hay auto-update. Test này chặn các SDK telemetry/updater quen thuộc
+/// xuất hiện trong source hoặc Package.swift.
 final class NoNetworkTests: XCTestCase {
-    func testNoHTTPURLsInSource() throws {
+    private let banned = ["Sentry", "Firebase", "Crashlytics", "Mixpanel", "Amplitude",
+                          "AppCenter", "PostHog", "Bugsnag", "SUUpdater", "SPUUpdater"]
+
+    func testNoTelemetryOrAutoUpdateSDKs() throws {
         let thisFile = URL(fileURLWithPath: #filePath)
-        // Tests/DeskBuddyTests/ → lên 2 cấp = repo root
+        // Tests/DeskBuddyTests/ → lên 3 cấp = repo root
         let root = thisFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let sources = root.appendingPathComponent("Sources")
-
         let fm = FileManager.default
-        guard let en = fm.enumerator(at: sources, includingPropertiesForKeys: nil) else {
-            return XCTFail("Không tìm thấy thư mục Sources tại \(sources.path)")
+        var files = [root.appendingPathComponent("Package.swift")]
+        if let en = fm.enumerator(at: root.appendingPathComponent("Sources"), includingPropertiesForKeys: nil) {
+            for case let url as URL in en where url.pathExtension == "swift" { files.append(url) }
         }
-
-        // Cho phép tài liệu docs.claude.com (chỉ trong comment, không phải request).
-        let allowed = ["docs.claude.com", "docs.swift.org"]
         var offenders: [String] = []
-
-        for case let url as URL in en where url.pathExtension == "swift" {
+        for url in files {
             let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
             for (i, line) in text.components(separatedBy: "\n").enumerated() {
-                guard line.range(of: #"https?://"#, options: .regularExpression) != nil else { continue }
-                if allowed.contains(where: { line.contains($0) }) { continue }
-                offenders.append("\(url.lastPathComponent):\(i + 1): \(line.trimmingCharacters(in: .whitespaces))")
+                if let w = banned.first(where: { line.contains($0) }) {
+                    offenders.append("\(url.lastPathComponent):\(i + 1): \(w)")
+                }
             }
         }
-
-        XCTAssertTrue(offenders.isEmpty, "Tìm thấy URL mạng trong source:\n" + offenders.joined(separator: "\n"))
+        XCTAssertTrue(offenders.isEmpty, "Tìm thấy SDK telemetry/auto-update:\n" + offenders.joined(separator: "\n"))
     }
 }
