@@ -307,7 +307,7 @@ struct GalleryView: View {
 
             if let slot = selectedSlot,
                let itemName = accessories.activeAccessories[slot],
-               var def = store.items[itemName] {
+               store.items[itemName] != nil {
                 Text("Slot: \(slot)").font(.caption).foregroundColor(.secondary)
                 Text("Item: \(itemName)").font(.caption2)
 
@@ -379,7 +379,6 @@ struct GalleryView: View {
 
     private func nudge(dx: CGFloat, dy: CGFloat) {
         guard let slot = selectedSlot else { return }
-        let meta = MascotSprites.meta(skin: skin)
         var pt = store.slotPoint(slot, state: selectedState, frame: 0, meta: nil)
         pt = NormPoint(pt.x + dx, pt.y + dy)
         store.setSlotLive(slot, point: pt, scope: applyScope, state: selectedState)

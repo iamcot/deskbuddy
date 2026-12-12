@@ -31,6 +31,19 @@ final class ExtensionsTests: XCTestCase {
         return dir
     }
 
+    func testLocalInventoryShowsOnlyNames() throws {
+        try makeEcho()
+        let answer = LocalAgent.inventory(root: root)
+        XCTAssertTrue(answer.contains("mcp__echo__read_thing"))
+        XCTAssertFalse(answer.contains("/bin/echo"))
+        XCTAssertFalse(answer.contains("evil"))
+        XCTAssertFalse(answer.contains("mcp__other__x"))
+        guard case .turn(let route, _) = ModelRouter.decide(typed: "kiểm tra danh sách mcp đang có đi",
+            pasted: [], mode: ModelRouter.only) else { return XCTFail() }
+        XCTAssertEqual(route.skill, "mcp-inventory")
+        XCTAssertFalse(route.isCloud)
+    }
+
     // MARK: Không có extension → như cũ
 
     func testMissingRootChangesNothing() {

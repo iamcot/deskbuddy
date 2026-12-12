@@ -118,6 +118,7 @@ struct ChatInputView: NSViewRepresentable {
         }
     }
 
+    @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: ChatInputView
         let textView: ChatTextView

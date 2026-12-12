@@ -66,6 +66,11 @@ enum ModelRouter {
         func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
         let sensitive = Self.sensitive(prompt)
         let quoted = t.hasPrefix(">") || t.hasPrefix("\"") || t.hasPrefix("`")
+        if !quoted && pasted.isEmpty && (!explicit || tag == "@local") &&
+            has(["mcp"]) && has(["danh sách", "liệt kê", "mcp nào", "mcp gì", "list mcp", "mcp đang có"]) {
+            return .turn(ModelRoute(model: "MCP", provider: "DeskBuddy", skill: "mcp-inventory",
+                                    reason: "Cấu hình trên máy", allowedSkills: []), question)
+        }
         let candidates = quoted ? [] : LocalSkill.select(question)
         let category: Category
         if has(["báo cáo tài chính", "bctc", "phân tích mã cổ phiếu", "đầu tư", "cổ phiếu", "định giá", "phân tích tài chính", "investment", "stock analysis"]) ||

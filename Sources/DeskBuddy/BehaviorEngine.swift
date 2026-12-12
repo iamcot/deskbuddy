@@ -110,7 +110,7 @@ final class BehaviorEngine {
         // 10–20 phút ngẫu nhiên (DEBUG: 5s)
         let delay = Double.random(in: 600...1200)
         walkScheduleTimer?.invalidate()
-        walkScheduleTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+        walkScheduleTimer = MainRunLoopTimer.schedule(withTimeInterval: delay, repeats: false) { [weak self] _ in
             self?.attemptWalk()
         }
     }
@@ -159,7 +159,7 @@ final class BehaviorEngine {
         // Di chuyển panel
         let speed: CGFloat = 40.0 / 30.0
         var walkTimer: Timer?
-        walkTimer = Timer.scheduledTimer(withTimeInterval: 1/30.0, repeats: true) { [weak self, weak panel] t in
+        walkTimer = MainRunLoopTimer.schedule(withTimeInterval: 1/30.0, repeats: true) { [weak self, weak panel] t in
             guard let self, let panel, let model = self.appModel else { t.invalidate(); return }
             // Abort nếu có việc quan trọng hoặc user đang thao tác
             let idleSecs = CGEventSource.secondsSinceLastEventType(
@@ -201,7 +201,7 @@ final class BehaviorEngine {
 
         var t: Timer?
         let speed: CGFloat = 80.0 / 30.0  // về nhanh hơn
-        t = Timer.scheduledTimer(withTimeInterval: 1/30.0, repeats: true) { [weak self, weak panel] timer in
+        t = MainRunLoopTimer.schedule(withTimeInterval: 1/30.0, repeats: true) { [weak self, weak panel] timer in
             guard let self, let panel else { timer.invalidate(); return }
             let cur = panel.frame.origin
             let dx = home.x - cur.x, dy = home.y - cur.y
@@ -244,7 +244,7 @@ final class BehaviorEngine {
 
     private func schedulePapersClear() {
         papersTimer?.invalidate()
-        papersTimer = Timer.scheduledTimer(withTimeInterval: papersTimeout, repeats: false) { [weak self] _ in
+        papersTimer = MainRunLoopTimer.schedule(withTimeInterval: papersTimeout, repeats: false) { [weak self] _ in
             self?.clearPapers()
         }
     }

@@ -30,6 +30,16 @@ final class LocalAgentTests: XCTestCase {
         XCTAssertTrue(LocalAgent.taskFilter(all, prompt: "Task đang mở và đã xong").arguments.isEmpty)
     }
 
+    func testMixedInventoryExcludesSkippedAndDone() throws {
+        let wrong = LocalCall(name: "list_tasks", arguments: ["status": "skipped"])
+        XCTAssertEqual(LocalAgent.taskFilter(wrong, prompt: "task còn gì?").arguments["status"], "active")
+        let mixed = #"[{"status":"skipped","title":"Bỏ"},{"status":"done","title":"Xong"},{"status":"active","title":"Báo cáo"}]"#
+        let rows = try LocalAgent.activeRows(mixed)
+        XCTAssertEqual(LocalAgent.activeList(rows), "Còn 1 việc đang mở.\n1. Báo cáo · chưa có hạn")
+        XCTAssertEqual(LocalAgent.activeList([]), "Không có việc đang mở.")
+        XCTAssertThrowsError(try LocalAgent.activeRows("[{}]"))
+    }
+
     func testBoundedLoop() throws {
         let tool = #"{"function":{"name":"list_tasks","arguments":{}}}"#
         for calls in ["", tool + "," + tool] {

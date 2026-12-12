@@ -272,7 +272,7 @@ final class BrainSession: @unchecked Sendable {
         }
         var history: [[String: String]] = (route.isCloud || route.isInvestment) ? [] : LocalContext.history(messages, prompt: text)
         history.insert(["role":"system", "content": route.isInvestment ? guide : Self.nowStamp() +
-            " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
+            " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. You cannot query bank balances or extension MCP servers in local mode. For bank queries explain this limitation without guessing account data. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
         let id = UUID()
         routedTurn = id
         var question = ChatMessage(role: .user, text: display ?? text)
@@ -296,6 +296,11 @@ final class BrainSession: @unchecked Sendable {
                     }
                     try Task.checkCancellation()
                     self?.appendRouted(response, id: id)
+                    self?.endRouted(id, error: nil)
+                    return
+                }
+                if route.skill == "mcp-inventory" {
+                    self?.appendRouted(LocalAgent.inventory(), id: id)
                     self?.endRouted(id, error: nil)
                     return
                 }

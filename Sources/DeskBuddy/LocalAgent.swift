@@ -2,6 +2,19 @@ import AppKit
 
 /// One model-selected operation per user turn. The synthesis pass has no tools.
 enum LocalAgent {
+    static func inventory(root: URL = Extensions.rootURL) -> String {
+        let names = LocalSkill.allCases.filter { (try? $0.instructions()) != nil }.map { $0.rawValue }
+        let config = Extensions.mcp(root: root)
+        let servers = config.servers.keys.sorted()
+        let allowed = Set(config.allowedTools).sorted()
+        let permissions = allowed.isEmpty ? "" : "\nTool được cấp quyền sẵn cho Claude · " + allowed.joined(separator: ", ")
+        let tools = names.isEmpty ? "không có công cụ đang bật" : names.joined(separator: ", ")
+        let extra = servers.isEmpty ? "Không thấy server trong cấu hình extension của DeskBuddy." :
+            "Extension cấu hình cho phiên Claude CLI cố định (chưa kiểm tra kết nối) · " + servers.joined(separator: ", ")
+        return "DeskBuddy MCP · Local được dùng " + tools + ".\n" + extra + permissions +
+            "\nLocal chưa gọi được các extension này hay tra số dư ngân hàng."
+    }
+
     struct Selection: Decodable {
         struct Message: Decodable {
             struct Call: Decodable { let function: LocalCall }
@@ -25,11 +38,32 @@ enum LocalAgent {
         let text = prompt.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
         func has(_ words: [String]) -> Bool { words.contains { (" " + text + " ").contains(" " + $0 + " ") } }
         let open = has(["chưa hoàn thành", "chưa xong", "chưa làm", "đang mở", "còn phải làm",
-                        "việc cần làm", "việc phải làm", "còn việc gì", "đang làm", "đang thực hiện", "active", "unfinished", "pending"])
-        let ignored = has(["bỏ qua", "skipped"])
+                        "đang làm", "đang thực hiện", "active", "unfinished", "pending"])
+        let ignored = has(["bỏ qua", "skipped", "đã skip", "đã bỏ"])
         let done = has(["đã hoàn thành", "đã xong", "đã làm", "done", "completed"])
-        guard [open, ignored, done].filter({ $0 }).count == 1 else { return call }
-        return LocalCall(name: call.name, arguments: ["status": open ? "active" : (ignored ? "skipped" : "done")])
+        let all = has(["tất cả", "toàn bộ", "mọi trạng thái", "lịch sử", "all tasks"])
+        let count = [open, ignored, done].filter { $0 }.count
+        if count > 1 || (count == 0 && all) { return LocalCall(name: call.name, arguments: [:]) }
+        let status = ignored ? "skipped" : (done ? "done" : "active")
+        return LocalCall(name: call.name, arguments: ["status": status])
+    }
+
+    static func activeRows(_ text: String) throws -> [[String: Any]] {
+        guard let rows = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]],
+              rows.allSatisfy({ $0["status"] is String && $0["title"] is String }) else {
+            throw LocalCall.Problem.unavailable
+        }
+        return rows.filter { $0["status"] as? String == "active" }
+    }
+
+    static func activeList(_ active: [[String: Any]]) -> String {
+        guard !active.isEmpty else { return "Không có việc đang mở." }
+        let lines = active.enumerated().map { index, row in
+            let title = row["title"] as? String ?? ""
+            let due = (row["deadline_local"] as? String) ?? (row["deadline"] as? String) ?? "chưa có hạn"
+            return "\(index + 1). \(title) · \(due)"
+        }
+        return (["Còn \(active.count) việc đang mở."] + lines).joined(separator: "\n")
     }
 
     static func body(client: OllamaClient, prompt: String, skills: [LocalSkill],
@@ -101,7 +135,15 @@ enum LocalAgent {
         let text = try await LocalMCP.execute(call, allowed: skills, approvedID: nil)
         try Task.checkCancellation()
         guard text.utf8.count <= 12000 else { return "Kết quả quá dài. Hãy thu hẹp ngày hoặc trạng thái công việc." }
-        let followup = try body(client: client, prompt: prompt, skills: [skill], history: [], result: (call, text))
+        var evidence = text
+        if skill == .tasks, call.arguments["status"] == "active" {
+            let active = try activeRows(text)
+            // Keep natural-language filtering for searches, dates and analysis.
+            let detail = ["hôm nay", "ngày mai", "tuần", "quá hạn", "ưu tiên", "liên quan", "tìm ", "phân tích", "deadline", "tháng", "của ", "về "]
+            if !detail.contains(where: { prompt.localizedCaseInsensitiveContains($0) }) { return activeList(active) }
+            evidence = String(decoding: try JSONSerialization.data(withJSONObject: active), as: UTF8.self)
+        }
+        let followup = try body(client: client, prompt: prompt, skills: [skill], history: [], result: (call, evidence))
         let data = try await client.agentResponse(followup)
         let summary = try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
         return skill == .calendar ? "Lịch đã lưu trong DeskBuddy · \n" + summary : summary

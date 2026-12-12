@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 
 // MARK: - AppSocketServer
 // Unix domain socket tại ~/.deskbuddy/run/app.sock
@@ -22,9 +23,9 @@ final class AppSocketServer: @unchecked Sendable {
     var axQueue: DispatchQueue { AXService.shared.queue }
 
     // Dispatcher: method name → handler
-    private var handlers: [String: ([String: Any]) throws -> Any] = [:]
+    private var handlers: [String: @Sendable ([String: Any]) throws -> Any] = [:]
     // Handler không đụng AX, được phép chờ lâu (vd hỏi quyền user): chạy ngoài axQueue.
-    private var waitingHandlers: [String: (timeout: TimeInterval, fn: ([String: Any]) throws -> Any)] = [:]
+    private var waitingHandlers: [String: (timeout: TimeInterval, fn: @Sendable ([String: Any]) throws -> Any)] = [:]
     private let waitQueue = DispatchQueue(label: "vn.deskbuddy.socket.wait", qos: .userInitiated, attributes: .concurrent)
 
     private init() {
@@ -51,7 +52,7 @@ final class AppSocketServer: @unchecked Sendable {
 
     // MARK: - Register handlers
 
-    func register(_ method: String, deadline: TimeInterval = 8, handler: @escaping ([String: Any]) throws -> Any) {
+    func register(_ method: String, deadline: TimeInterval = 8, handler: @escaping @Sendable ([String: Any]) throws -> Any) {
         handlers[method] = handler
         if deadline != 8 { axDeadlines[method] = deadline }
     }
@@ -59,7 +60,7 @@ final class AppSocketServer: @unchecked Sendable {
 
     /// Handler KHÔNG dùng AX, có thể chặn tới `timeout` giây (không giữ axQueue).
     func registerWaiting(_ method: String, timeout: TimeInterval,
-                         handler: @escaping ([String: Any]) throws -> Any) {
+                         handler: @escaping @Sendable ([String: Any]) throws -> Any) {
         waitingHandlers[method] = (timeout, handler)
     }
 
@@ -90,7 +91,7 @@ final class AppSocketServer: @unchecked Sendable {
         addr.sun_family = sa_family_t(AF_UNIX)
         let pathBytes = sockPath.utf8CString
         let maxLen = MemoryLayout.size(ofValue: addr.sun_path)
-        _ = withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+        withUnsafeMutableBytes(of: &addr.sun_path) { buf in
             pathBytes.withUnsafeBytes { src in
                 buf.copyMemory(from: UnsafeRawBufferPointer(start: src.baseAddress,
                                                             count: min(src.count, maxLen - 1)))
@@ -133,21 +134,21 @@ final class AppSocketServer: @unchecked Sendable {
               let json = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
               let reqId = json["id"] as? String
         else {
-            sendResponse(fd: fd, id: "?", ok: false, payload: .error("Invalid JSON"))
+            sendError(fd: fd, id: "?", message: "Invalid JSON")
             return
         }
 
         guard let reqToken = json["token"] as? String, reqToken == token else {
-            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("Unauthorized"))
+            sendError(fd: fd, id: reqId, message: "Unauthorized")
             return
         }
 
         guard let method = json["method"] as? String else {
-            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("Missing method"))
+            sendError(fd: fd, id: reqId, message: "Missing method")
             return
         }
 
-        let handler: ([String: Any]) throws -> Any
+        let handler: @Sendable ([String: Any]) throws -> Any
         let runQueue: DispatchQueue
         let deadline: TimeInterval
         if let h = handlers[method] {
@@ -156,23 +157,22 @@ final class AppSocketServer: @unchecked Sendable {
             handler = w.fn; runQueue = waitQueue; deadline = w.timeout
         } else {
             DiagLog.write("socket", "unknown method \(method)")
-            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("Unknown method: \(method)"))
+            sendError(fd: fd, id: reqId, message: "Unknown method: \(method)")
             return
         }
 
-        let params = json["params"] as? [String: Any] ?? [:]
+        let request = Data(line)
         let started = Date()
-
-        // AX handler chạy trên serial AX queue (deadline 8s); handler chờ chạy ở waitQueue.
+        // Only encoded data crosses queues. A late handler cannot write to a reused socket.
         let sem = DispatchSemaphore(value: 0)
-        var handlerResult: Result<Any, Error>?
+        let result = OSAllocatedUnfairLock(initialState: Optional<Result<Data, Error>>.none)
         runQueue.async {
-            do {
-                let r = try handler(params)
-                handlerResult = .success(r)
-            } catch {
-                handlerResult = .failure(error)
+            let outcome = Result<Data, Error> {
+                let object = try JSONSerialization.jsonObject(with: request) as? [String: Any]
+                let value = try handler(object?["params"] as? [String: Any] ?? [:])
+                return try JSONSerialization.data(withJSONObject: ["id": reqId, "ok": true, "result": value])
             }
+            result.withLock { $0 = outcome }
             sem.signal()
         }
         let timedOut = sem.wait(timeout: .now() + deadline) == .timedOut
@@ -180,37 +180,29 @@ final class AppSocketServer: @unchecked Sendable {
 
         if timedOut {
             DiagLog.write("socket", "\(method) TIMEOUT after \(Int(deadline))s")
-            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("ax_timeout: \(method) quá \(Int(deadline))s"))
+            sendError(fd: fd, id: reqId, message: "ax_timeout: \(method) quá \(Int(deadline))s")
             return
         }
-        switch handlerResult {
-        case .failure(let err): DiagLog.write("socket", "\(method) ERROR \(ms)ms: \(err.localizedDescription)")
-        default: DiagLog.write("socket", "\(method) ok \(ms)ms")
-        }
-
-        switch handlerResult {
-        case .success(let val):
-            sendResponse(fd: fd, id: reqId, ok: true, payload: .result(val))
+        switch result.withLock({ $0 }) {
+        case .success(let data):
+            DiagLog.write("socket", "\(method) ok \(ms)ms")
+            sendLine(fd: fd, data: data)
         case .failure(let err):
-            sendResponse(fd: fd, id: reqId, ok: false, payload: .error(err.localizedDescription))
+            DiagLog.write("socket", "\(method) ERROR \(ms)ms: \(err.localizedDescription)")
+            sendError(fd: fd, id: reqId, message: err.localizedDescription)
         case nil:
-            sendResponse(fd: fd, id: reqId, ok: false, payload: .error("No result"))
+            sendError(fd: fd, id: reqId, message: "No result")
         }
     }
 
-    private enum Payload {
-        case result(Any)
-        case error(String)
+    private func sendError(fd: Int32, id: String, message: String) {
+        let obj: [String: Any] = ["id": id, "ok": false, "error": message]
+        guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        sendLine(fd: fd, data: data)
     }
 
-    private func sendResponse(fd: Int32, id: String, ok: Bool, payload: Payload) {
-        var obj: [String: Any] = ["id": id, "ok": ok]
-        switch payload {
-        case .result(let v): obj["result"] = v
-        case .error(let e): obj["error"] = e
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: obj),
-              var line = String(data: data, encoding: .utf8)
+    private func sendLine(fd: Int32, data: Data) {
+        guard var line = String(data: data, encoding: .utf8)
         else { return }
         line += "\n"
         line.withCString { ptr in

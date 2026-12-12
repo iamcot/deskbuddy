@@ -41,19 +41,16 @@ final class MascotPanel: NSPanel {
         contentView = hosting
 
         // Observe hosting size để resize panel, giữ nguyên bottom-left corner
-        NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
-                                               object: hosting, queue: .main) { [weak self] _ in
-            guard let self, let hosting = self.contentView else { return }
-            let newH = hosting.frame.height
-            let oldH = self.frame.height
-            if newH > 0 && abs(newH - oldH) > 1 {
-                var f = self.frame
-                f.size.height = newH
-                self.setFrame(f, display: true, animate: false)
-            }
-        }
-
+        NotificationCenter.default.addObserver(self, selector: #selector(hostingResized(_:)),
+                                               name: NSView.frameDidChangeNotification, object: hosting)
         restorePosition()
+    }
+
+    @objc private func hostingResized(_ notification: Notification) {
+        guard let height = contentView?.frame.height, height > 0, abs(height - frame.height) > 1 else { return }
+        var resized = frame
+        resized.size.height = height
+        setFrame(resized, display: true, animate: false)
     }
 
     // Không bao giờ thành key window chính (không cướp focus), nhưng vẫn nhận chuột.
@@ -76,7 +73,7 @@ final class MascotPanel: NSPanel {
         walkTimer?.invalidate()
         walkTarget = target
         let speed: CGFloat = 40.0 / 30.0  // pt mỗi frame ở 30fps
-        walkTimer = Timer.scheduledTimer(withTimeInterval: 1/30.0, repeats: true) { [weak self] t in
+        walkTimer = MainRunLoopTimer.schedule(withTimeInterval: 1/30.0, repeats: true) { [weak self] t in
             guard let self else { t.invalidate(); return }
             let cur = self.frame.origin
             let dx = target.x - cur.x
