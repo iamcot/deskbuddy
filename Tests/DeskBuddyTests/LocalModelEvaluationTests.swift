@@ -72,7 +72,18 @@ final class LocalModelEvaluationTests: XCTestCase {
             let start = ContinuousClock.now
             do {
                 let data = try await infer(prompt, skills)
-                let call = try LocalAgent.select(data)
+                // Synthetic prompts only. Never print raw reasoning or personal chat in traces.
+                let call: LocalCall
+                do {
+                    call = try LocalAgent.select(data)
+                } catch LocalAgent.SelectionFailure.textOnly {
+                    if ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_PREVIEW"] == "1",
+                       let answer = try? OllamaClient.parse(data, status: 200, filterQwen: true) {
+                        let preview = String(answer.message.content.prefix(500))
+                        print(label, "textOnly", String(reflecting: preview))
+                    }
+                    throw LocalAgent.SelectionFailure.textOnly
+                }
                 let actual = try call.validated(for: skills)
                 print(label, model, prompt, skills.count, actual.rawValue, start.duration(to: ContinuousClock.now))
                 XCTAssertEqual(actual, expected, prompt)
