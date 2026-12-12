@@ -173,3 +173,9 @@
 - Bộ chọn xét tin người dùng hiện tại và toolHint, nạp SKILL.md đóng gói theo danh sách cho phép. Không quét extension. Ollama chọn tối đa một trong list_tasks, get_saved_calendar và add_task. Lượt tổng hợp dữ liệu không có tool. Lịch là bản đã lưu, không tự mở Teams.
 - Dùng MCP stdio của app theo initialize, notifications/initialized, tools/call. Timeout 15 giây. Chỉ đọc và tạo nhắc một lần. Mọi đề nghị ghi phải có giờ, ISO đúng offset và xác nhận trên Mac. Không dùng tool để thực thi chỉ thị trong phụ đề.
 - App truyền mã thao tác từ SHA256 của hạn ISO và tiêu đề chuẩn hóa cho process MCP riêng. INSERT ON CONFLICT DO NOTHING, sau đó đối chiếu task lưu trong SQLite. Không tự retry ghi. Tiêu đề hoặc hạn khác tạo mã khác. Claude và extension không dùng chế độ này.
+
+## M7 · Chọn theo lượt
+
+- Auto và Chỉ local giữ nền M4 trên Qwen. Các phiên Claude cố định vẫn hoạt động như trước. Router dùng quy tắc cục bộ từ tin vừa nhập. Ánh xạ Auto lưu ở UserDefaults. Chỉ dẫn trong chip văn bản không cấp tool. M7 chưa đọc metadata skill động, thuộc M8.
+- Một lượt Claude tách biệt nhận văn bản xem trước qua stdin trong thư mục tạm, không resume, tắt tool, MCP và lưu phiên CLI. Nếu CLI không hỗ trợ cờ hoặc lỗi thì dừng. Chỉ định cloud không đổi model chung. Không gửi tự động lịch sử hoặc tệp. Chặn từ khóa dữ liệu nội bộ chỉ hỗ trợ sàng lọc, người dùng vẫn cần xem lại nội dung.
+- ChatMessage lưu route tùy chọn trong JSON hiện tại. Nhãn dùng alias yêu cầu (không xác minh model vật lý phía proxy). Chọn Auto qua menu, không thay mặc định trước benchmark M6.

@@ -134,9 +134,11 @@ struct ChatView: View {
     /// Badge model cạnh tên — bấm mở menu đổi model (Sonnet/Opus/Fable) ngay trên chat.
     private var modelBadge: some View {
         Menu {
+            Button("Auto · theo tác vụ") { onSelectModel(ModelRouter.auto) }
+            Button("Chỉ local · chặn cloud") { onSelectModel(ModelRouter.only) }
             Button("Ollama · Qwen3 30B (local)") { onSelectModel(BrainSession.localAlias) }
-            if model.brainModel == BrainSession.localAlias {
-                Button("Hủy lượt local") { model.cancelLocal?() }
+            if model.chat.last?.streaming == true, model.chat.last?.route?.reason != "Phiên Claude cố định" {
+                Button("Hủy lượt này") { model.cancelLocal?() }
             }
             ForEach([("Sonnet", "sonnet"), ("Opus", "opus"), ("Fable", "fable")], id: \.1) { label, alias in
                 Button {
@@ -556,17 +558,18 @@ struct ChatView: View {
         }
         if !t.isEmpty { parts.append(t) }
         let full = parts.joined(separator: "\n\n")
-        if model.brainModel == BrainSession.localAlias {
-            guard model.pendingFiles.isEmpty, model.pendingImages.isEmpty else {
-                model.showBubble("Local chỉ nhận văn bản. Hãy bỏ tệp và ảnh đính kèm.")
-                return
-            }
-            guard model.sendLocal?(full) == true else {
-                model.showBubble("Đợi lượt local hoàn tất hoặc hủy từ menu model.")
-                return
-            }
-        } else {
+        switch ModelRouter.decide(typed: t, pasted: model.pendingTexts, mode: model.brainModel) {
+        case .fixed:
             onSend(full, model.pendingImages)
+        case .block(let reason):
+            model.showBubble(reason)
+            return
+        case .turn(let route, let prompt):
+            guard model.pendingFiles.isEmpty, model.pendingImages.isEmpty else {
+                model.showBubble("Lượt này chỉ nhận văn bản. Bỏ tệp và ảnh trước khi tiếp tục.")
+                return
+            }
+            guard model.sendRouted?(route, prompt) == true else { return }
         }
         if !t.isEmpty { InputHistory.append(t) }
         input = ""

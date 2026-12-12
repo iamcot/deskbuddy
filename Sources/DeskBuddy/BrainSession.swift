@@ -11,13 +11,14 @@ final class BrainSession: @unchecked Sendable {
     var onError: ((String) -> Void)?
 
     static let localAlias = "qwen3:30b"
-    static var isLocal: Bool { model == localAlias }
-    private var localTask: Task<Void, Never>?
-    private var localTurn: UUID?
+    static var isLocal: Bool { ModelRouter.localRuntime(model) }
+    private var routedTask: Task<Void, Never>?
+    private var routedTurn: UUID?
+    private var routedIndex: Int?
     private let conversationKey = "deskbuddy.chat.conversation"
     private var conversationID = ""
     private var savedCount = 0
-    var busy: Bool { localTurn != nil || currentAssistantIndex != nil }
+    var busy: Bool { routedTurn != nil || currentAssistantIndex != nil }
 
     private var host: (any EngineHost)?
 
@@ -167,9 +168,10 @@ final class BrainSession: @unchecked Sendable {
     }
 
     func stop() {
-        localTask?.cancel()
-        localTask = nil
-        localTurn = nil
+        routedTask?.cancel()
+        routedTask = nil
+        routedTurn = nil
+        routedIndex = nil
         markInterrupted()
         host?.stop()
         host = nil
@@ -221,7 +223,7 @@ final class BrainSession: @unchecked Sendable {
 
     private func persist() {
         guard !messages.isEmpty, !conversationID.isEmpty else { return }
-        let completed = messages.filter { !$0.streaming }
+        let completed = Array(messages.prefix { !$0.streaming })
         guard completed.count > savedCount else { return }
         if MeetingStore.shared.saveChat(Array(completed.dropFirst(savedCount)), session: conversationID,
                                         native: resumeSessionId(), offset: savedCount) {
@@ -233,58 +235,78 @@ final class BrainSession: @unchecked Sendable {
 
     /// Only the typed chat path enters here. Automation cannot fall through to Claude.
     @MainActor
-    func sendLocal(_ text: String) -> Bool {
-        guard Self.isLocal, !busy, let client = try? OllamaClient(model: Self.localAlias) else { return false }
-        var history = LocalContext.history(messages, prompt: text)
+    func sendRouted(_ route: ModelRoute, text: String,
+                    approve: @MainActor (ModelRoute, String) -> Bool = { CloudTurn.approve($0, prompt: $1) },
+                    runCloud: @escaping @Sendable (String, String) async throws -> String = { model, prompt in
+                        try await CloudTurn.run(model: model, prompt: prompt, cli: BrainSession.findClaude())
+                    }) -> Bool {
+        guard !busy else { onError?("Hãy chờ lượt hiện tại hoàn tất."); return false }
+        if route.isCloud {
+            let previousMode = Self.model
+            guard previousMode != ModelRouter.only, approve(route, text),
+                  previousMode == Self.model, !busy else { return false }
+        }
+        var history: [[String: String]] = route.isCloud ? [] : LocalContext.history(messages, prompt: text)
         history.insert(["role":"system", "content": Self.nowStamp() +
             " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. Reply in the user's language."], at: 0)
         let id = UUID()
-        localTurn = id
+        routedTurn = id
         var question = ChatMessage(role: .user, text: text)
-        question.localModel = Self.localAlias
+        question.localModel = route.isCloud ? nil : route.model
+        question.route = route
         var answer = ChatMessage(role: .assistant, streaming: true)
-        answer.localModel = Self.localAlias
+        answer.localModel = question.localModel
+        answer.route = route
         messages += [question, answer]
+        routedIndex = messages.count - 1
         onMessagesChanged?(messages)
-        localTask = Task { [weak self, history] in
+        routedTask = Task { [weak self, history] in
             do {
-                let skills = LocalSkill.select(text)
+                if route.isCloud {
+                    let response = try await runCloud(route.model, text)
+                    try Task.checkCancellation()
+                    self?.appendRouted(response, id: id)
+                    self?.endRouted(id, error: nil)
+                    return
+                }
+                let client = try OllamaClient(model: route.model)
+                let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
                 if skills.isEmpty {
                     try await client.stream(text, history: history) { [weak self] delta in
-                        await self?.appendLocal(delta, id: id)
+                        await self?.appendRouted(delta, id: id)
                     }
                 } else {
                     let response = try await LocalAgent.run(text, history: history, client: client, skills: skills) { call in
-                        guard let self, self.localTurn == id, let index = self.messages.indices.last else { return }
+                        guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
                         self.messages[index].toolCalls.append(ToolCall(name: call.name, argSummary: "DeskBuddy MCP", status: .running))
                         self.onMessagesChanged?(self.messages)
                     }
-                    self?.appendLocal(response, id: id)
+                    self?.appendRouted(response, id: id)
                 }
-                self?.endLocal(id, error: nil)
+                self?.endRouted(id, error: nil)
             } catch LocalCall.Problem.unverified {
-                self?.endLocal(id, error: "Chưa xác minh được nhắc việc. Kiểm tra danh sách trước khi thử lại.")
+                self?.endRouted(id, error: "Chưa xác minh được nhắc việc. Kiểm tra danh sách trước khi thử lại.")
             } catch LocalCall.Problem.unavailable {
-                self?.endLocal(id, error: "Không đọc được kết quả từ DeskBuddyMCP.")
+                self?.endRouted(id, error: "Không đọc được kết quả từ DeskBuddyMCP.")
             } catch is LocalCall.Problem {
-                self?.endLocal(id, error: "Cần một yêu cầu rõ hơn. Với nhắc việc, ghi ngày và giờ cụ thể cho một lần.")
+                self?.endRouted(id, error: "Cần một yêu cầu rõ hơn. Với nhắc việc, ghi ngày và giờ cụ thể cho một lần.")
             } catch {
-                self?.endLocal(id, error: "Ollama không trả lời đầy đủ. Kiểm tra qwen3:30b và localhost:11434.")
+                self?.endRouted(id, error: route.isCloud ? "Claude CLI không phản hồi. Kiểm tra cài đặt, đăng nhập và quyền dùng model. Không tự chuyển model." : "Ollama không trả lời đầy đủ. Kiểm tra qwen3:30b và localhost:11434.")
             }
         }
         return true
     }
 
     @MainActor
-    private func appendLocal(_ text: String, id: UUID) {
-        guard id == localTurn, let i = messages.indices.last else { return }
+    private func appendRouted(_ text: String, id: UUID) {
+        guard id == routedTurn, let i = routedIndex else { return }
         messages[i].text += text
         onMessagesChanged?(messages)
     }
 
     @MainActor
-    private func endLocal(_ id: UUID, error: String?) {
-        guard id == localTurn, let i = messages.indices.last else { return }
+    private func endRouted(_ id: UUID, error: String?) {
+        guard id == routedTurn, let i = routedIndex else { return }
         if let error {
             messages[i].failed = true
             messages[i].text += "\n[" + error + "]"
@@ -293,21 +315,22 @@ final class BrainSession: @unchecked Sendable {
             messages[i].toolCalls[index].status = error == nil ? .done : .error
         }
         messages[i].streaming = false
-        localTurn = nil
-        localTask = nil
+        routedTurn = nil
+        routedIndex = nil
+        routedTask = nil
         persist()
         onMessagesChanged?(messages)
     }
 
     @MainActor
     func cancelLocal() {
-        guard let id = localTurn else { return }
-        if messages.last?.toolCalls.last?.name == LocalSkill.reminder.rawValue {
+        guard let id = routedTurn else { return }
+        if let index = routedIndex, messages[index].toolCalls.last?.name == LocalSkill.reminder.rawValue {
             onError?("Đang xác minh nhắc việc đã duyệt. Chờ kết quả trước khi thử lại.")
             return
         }
-        localTask?.cancel()
-        endLocal(id, error: "Đã hủy")
+        routedTask?.cancel()
+        endRouted(id, error: "Đã hủy")
     }
 
     // MARK: - Gửi
@@ -353,6 +376,7 @@ final class BrainSession: @unchecked Sendable {
             guard let self, self.conversationID == generation, !Self.isLocal else { return }
             self.messages.append(display ?? ChatMessage(role: .user, text: trimmed, imagePaths: imagePaths))
             self.messages.append(ChatMessage(role: .assistant, streaming: true))
+            self.messages[self.messages.count - 1].route = ModelRoute(model: Self.model, provider: "Claude CLI", skill: "Chat", reason: "Phiên Claude cố định")
             self.currentAssistantIndex = self.messages.count - 1
             self.onMessagesChanged?(self.messages)
         }

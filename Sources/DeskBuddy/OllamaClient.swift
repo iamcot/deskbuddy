@@ -22,6 +22,7 @@ struct OllamaClient: Sendable {
     }
 
     private let url: URL
+    var isLocalEndpoint: Bool { url.host == "127.0.0.1" }
     private let model: String
     private let context: Int
     private let timeout: TimeInterval
@@ -69,6 +70,19 @@ struct OllamaClient: Sendable {
         guard !reply.message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw Failure.malformed }
         return reply
+    }
+
+    func installed() async throws -> Bool {
+        struct Catalog: Decodable {
+            struct Entry: Decodable { let name: String }
+            let models: [Entry]
+        }
+        guard isLocalEndpoint, let tags = URL(string: "http://127.0.0.1:11434/api/tags") else { throw Failure.remoteDisabled }
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(from: tags)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.malformed }
+        return try JSONDecoder().decode(Catalog.self, from: data).models.contains { $0.name == model }
     }
 
     func agentResponse(_ body: Data) async throws -> Data {

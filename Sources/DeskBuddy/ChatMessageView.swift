@@ -41,6 +41,7 @@ struct ChatMessageView: View {
     /// Bấm "Chọn chữ" → đổi Markdown sang SelectableText để bôi đen (Markdown không chọn được
     /// mà không nhấp nháy). Bấm lại hoặc copy xong thì về như cũ.
     @State private var selecting = false
+    @State private var showRoute = false
 
     var body: some View {
         Group {
@@ -92,6 +93,14 @@ struct ChatMessageView: View {
 
     private var assistantBubble: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let route = message.route {
+                Button(route.label) { showRoute.toggle() }
+                    .font(.caption.monospaced()).buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .popover(isPresented: $showRoute) {
+                        Text(route.reason + " · " + route.skill).padding()
+                    }
+            }
             if !message.toolCalls.isEmpty {
                 ToolCallsBlock(calls: message.toolCalls)
             }

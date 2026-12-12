@@ -70,7 +70,7 @@ enum LocalAgent {
             approved = call.actionID
         }
         try Task.checkCancellation()
-        guard BrainSession.isLocal else { throw CancellationError() }
+        guard client.isLocalEndpoint else { throw LocalCall.Problem.denied }
         record(call)
         if skill == .reminder {
             // A timeout can arrive after COMMIT. Read back the exact action before reporting success.

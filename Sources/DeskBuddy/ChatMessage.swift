@@ -13,6 +13,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     var streaming: Bool
     /// Đường dẫn ảnh đính kèm (lượt user). Rỗng nếu không có.
     var imagePaths: [String]
+    var route: ModelRoute?
     var localModel: String?
     var failed: Bool?
 

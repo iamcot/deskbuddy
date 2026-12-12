@@ -142,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.restartBrain = { [weak self] in self?.restartBrain() }
         model.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
         model.runSelfCheck = { [weak self] in self?.runSelfCheck() }
-        model.sendLocal = { [weak self] text in self?.brain.sendLocal(text) ?? false }
+        model.sendRouted = { [weak self] route, text in self?.brain.sendRouted(route, text: text) ?? false }
         model.cancelLocal = { [weak self] in self?.brain.cancelLocal() }
         brain.start()
         // Loại phiên bộ não khỏi danh sách theo dõi: theo id hiện tại (đọc lại mỗi lần, id đổi khi
@@ -532,13 +532,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let modelItem = NSMenuItem(title: "Model của bộ não", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for (label, alias) in [("Ollama · Qwen3 30B (local)", BrainSession.localAlias), ("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
+        for (label, alias) in [("Auto · theo tác vụ", ModelRouter.auto), ("Chỉ local · chặn cloud", ModelRouter.only), ("Ollama · Qwen3 30B (local)", BrainSession.localAlias), ("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
             mi.state = (BrainSession.model == alias) ? .on : .off
             modelMenu.addItem(mi)
         }
+        modelMenu.addItem(.separator())
+        for category in ModelRouter.Category.allCases {
+            let item = NSMenuItem(title: "Auto · " + category.rawValue, action: nil, keyEquivalent: "")
+            let options = NSMenu()
+            for name in ModelRouter.choices {
+                let option = NSMenuItem(title: name, action: #selector(changeRoute(_:)), keyEquivalent: "")
+                option.target = self
+                option.representedObject = [category.rawValue, name]
+                option.state = category.selection() == name ? .on : .off
+                options.addItem(option)
+            }
+            item.submenu = options
+            modelMenu.addItem(item)
+        }
+        let resetRoutes = NSMenuItem(title: "Khôi phục ánh xạ Auto", action: #selector(resetRouting), keyEquivalent: "")
+        resetRoutes.target = self
+        modelMenu.addItem(resetRoutes)
+        modelMenu.addItem(.separator())
+        let cliAvailable = FileManager.default.isExecutableFile(atPath: BrainSession.findClaude())
+        modelMenu.addItem(withTitle: cliAvailable ? "Claude CLI · đã cài" : "Claude CLI · chưa tìm thấy", action: nil, keyEquivalent: "")
+        modelMenu.addItem(withTitle: "Codex · chưa có adapter", action: nil, keyEquivalent: "")
+        let check = NSMenuItem(title: "Kiểm tra Ollama · Qwen3 30B", action: #selector(checkLocalModel), keyEquivalent: "")
+        check.target = self
+        modelMenu.addItem(check)
         modelItem.submenu = modelMenu
         settingsMenu.addItem(modelItem)
         let trial = NSMenuItem(title: "Thử Ollama…", action: #selector(showOllamaTrial), keyEquivalent: "")
@@ -623,6 +647,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rebuildMenu()
     }
 
+    @objc private func changeRoute(_ item: NSMenuItem) {
+        guard let pair = item.representedObject as? [String], pair.count == 2,
+              let category = ModelRouter.Category(rawValue: pair[0]), ModelRouter.choices.contains(pair[1]) else { return }
+        UserDefaults.standard.set(pair[1], forKey: category.key)
+        rebuildMenu()
+    }
+
+    @objc private func resetRouting() {
+        for category in ModelRouter.Category.allCases { UserDefaults.standard.removeObject(forKey: category.key) }
+        rebuildMenu()
+    }
+
+    @objc private func checkLocalModel() {
+        Task {
+            do {
+                let client = try OllamaClient(model: BrainSession.localAlias, timeout: 5)
+                let installed = try await client.installed()
+                model.showBubble(installed ? "Ollama · qwen3:30b đã cài" : "Ollama đang chạy, chưa thấy qwen3:30b.")
+            } catch {
+                model.showBubble("Không kết nối được Ollama tại 127.0.0.1:11434.")
+            }
+        }
+    }
+
     @objc private func selectModel(_ sender: NSMenuItem) {
         guard let alias = sender.representedObject as? String else { return }
         applyModel(alias)
@@ -659,12 +707,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.showBubble("Chờ lượt đang chạy kết thúc trước khi đổi model.")
             return
         }
-        if alias == BrainSession.localAlias || BrainSession.isLocal {
+        if ModelRouter.localRuntime(alias) || BrainSession.isLocal {
             let alert = NSAlert()
-            alert.messageText = alias == BrainSession.localAlias ? "Chat với Qwen3 30B trên Mac?" : "Quay lại Claude?"
-            alert.informativeText = alias == BrainSession.localAlias
-                ? "Gửi tin nhắn và các lượt gần đây đến Ollama tại 127.0.0.1. Chỉ hỗ trợ văn bản. Họp và tổng kết ngày dùng Ollama. MCP local đọc task, lịch đã lưu và tạo nhắc việc sau khi bạn duyệt. Lịch extension tạm dừng. Nhắc việc đã lưu vẫn chạy."
-                : "Các tin tiếp theo và tác vụ nền sẽ dùng Claude. Lượt chat local chỉ hiển thị trong ứng dụng, không tự gửi sang Claude."
+            switch alias {
+            case ModelRouter.auto:
+                alert.messageText = "Bật Auto?"
+                alert.informativeText = "Qwen xử lý chat nội bộ, lịch và nhắc việc. Đầu tư và nghiên cứu theo ánh xạ Auto. Mỗi lượt cloud đều cần duyệt. Tóm tắt họp và ngày dùng Ollama."
+            case ModelRouter.only, BrainSession.localAlias:
+                alert.messageText = "Dùng Qwen3 30B trên Mac?"
+                let policy = alias == ModelRouter.only ? "Chặn cả @opus và @sonnet." : "@opus và @sonnet cần duyệt từng lượt."
+                alert.informativeText = "Ollama tại 127.0.0.1 nhận các lượt gần đây, họp và tổng kết ngày. MCP đọc task, lịch đã lưu và tạo nhắc việc sau khi duyệt. Lịch extension tạm dừng. " + policy
+            default:
+                alert.messageText = "Quay lại Claude?"
+                alert.informativeText = "Tin tiếp theo và tác vụ nền sẽ dùng phiên Claude cố định. Không tự gửi các lượt local sang Claude."
+            }
             alert.addButton(withTitle: "Tiếp tục")
             alert.addButton(withTitle: "Hủy")
             guard alert.runModal() == .alertFirstButtonReturn, !brain.busy else { return }

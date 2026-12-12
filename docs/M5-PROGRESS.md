@@ -36,10 +36,10 @@
 - [ ] Duyệt model mặc định và thử quay về Claude
 
 ## M7 · Chọn model theo tác vụ
-- [ ] ModelRouter và thứ tự ưu tiên theo lượt, skill, mặc định
-- [ ] Model Settings, Auto, model cố định và trạng thái provider
-- [ ] Tách phiên cloud, xem trước dữ liệu, hủy gửi và bảo vệ dữ liệu local
-- [ ] Lưu model theo lượt, badge và cấu hình riêng cho job nền
+- [x] ModelRouter và thứ tự ưu tiên theo lượt, skill, mặc định
+- [x] Model Settings, Auto, model cố định và trạng thái provider
+- [x] Tách phiên cloud, xem trước dữ liệu, hủy gửi và bảo vệ dữ liệu local
+- [x] Lưu model theo lượt, badge và cấu hình riêng cho job nền
 - [ ] Kiểm thử Qwen → Opus → Qwen, mất mạng, khôi phục và tắt Auto
 - [ ] Tùy chọn Codex sau khi có adapter và kiểm thử
 
@@ -103,3 +103,12 @@ Kỳ vọng Lan gửi báo cáo thứ Sáu, ngày phát hành chưa chốt. Ghi 
 - Đã nối ba skill đóng gói cho chat chính local. Model đề xuất một tool mỗi lượt. App chỉ chạy tool thuộc nhóm được chọn. Chỉ ghi khi duyệt. Cửa sổ thử M2 vẫn không dùng tool.
 - SQL trong DB tạm đã qua tình huống commit thành công nhưng mất phản hồi, gọi lại cùng mã không tạo trùng và không mở lại task đã xong. Đã đối chiếu tên các skill với server.
 - Đã viết LocalAgentTests. Chưa chạy Swift, Ollama hay MCP thật trên Mac. Các bước M3 ghi tạm dừng MCP và M4 trong phần lịch sử đã được thay bằng [25 ca kiểm tra hiện tại](M5-EVALUATION.md).
+
+### M7 · Thử đổi model cho từng lượt
+
+Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục ánh xạ Auto trong cùng menu. Việc nâng cấp không tự bật Auto. Chỉ local chặn cả chỉ định cloud. Codex chưa có adapter. Đã kiểm tra cú pháp, chưa build hoặc chạy XCTest trong môi trường Linux.
+
+1. Dùng dữ liệu giả. Hỏi lịch hôm nay, sau đó “Phân tích cổ phiếu FPT”. Kiểm tra preview chỉ có câu hỏi đầu tư, không chứa lịch. Hủy phải giữ bản nháp. Duyệt để thử Opus. Hỏi “Mai nhắc tôi lúc 9h” và kiểm tra Qwen hoạt động lại. Không cần duyệt tạo task để kiểm tra router.
+2. Thử @local, @sonnet và @opus ở đầu tin. Thử chuyển sang Chỉ local, yêu cầu @opus và xác nhận bị chặn. Thử dừng Ollama và kiểm tra không tự chuyển cloud. Dùng CLI không có quyền Opus để kiểm tra báo lỗi.
+3. Mở lại app, bấm nhãn câu trả lời để kiểm tra lý do chọn model. Xác nhận job họp trong Auto vẫn xử lý local. Chuyển về model cố định và kiểm tra ánh xạ Auto không thay đổi.
+4. Khi tải Ollama lâu, chạy python3 scripts/watch-ollama.py ở tab Terminal khác. Script đọc file tạm của mọi lớp, không gửi yêu cầu tải. % là của từng lớp, không phải toàn model. Dùng ollama list để xác nhận đã cài.
