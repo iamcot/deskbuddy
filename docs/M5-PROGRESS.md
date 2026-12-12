@@ -31,6 +31,8 @@
 - [ ] Thử lỗi công cụ và dữ liệu gây nhiễu
 
 ## M6 · Đánh giá
+- [x] qwen3:30b đã nạp, 32768. Tóm tắt đúng trong 13,95 s, 977 token, 85,68 token/s. Hai tool giả đạt, lịch 1,57 s và công việc 3,60 s.
+- [ ] Chạy `DESKBUDDY_EVAL_MODEL=qwen3:30b swift test --filter LocalModelEvaluationTests` rồi thay bằng tag Instruct đã tải. Bật cả ba skill. Bốn câu thử dùng hướng dẫn và schema của app, kiểm tra tên và tham số, dừng trước khi chạy MCP.
 - [x] M5 Pro 48 GB, qwen3:30b, 32768, 100% GPU, 20 GB. Một lượt tóm tắt mất 15,75 s gồm 5,69 s nạp và 9,92 s sinh 842 token (84,90 token/s).
 - [x] Thêm probe chọn công cụ giả, không gọi MCP. Tag qwen3 có hậu tố -instruct dùng prompt gốc.
 - [ ] Chạy `./scripts/probe-ollama.sh qwen3:30b-instruct 32768 --tools` với tag đã tải và lặp lại khi model đã nạp. So với qwen3:30b cùng lệnh. Kiểm tra Lan, hạn gửi thứ Sáu, ngày phát hành chưa chốt và hai PASS.
