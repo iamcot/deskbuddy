@@ -74,7 +74,8 @@
 - [x] Dùng chung kết nối stdio cho DeskBuddyMCP với cơ chế xác nhận ghi hiện tại. Mỗi phiên đóng sau thao tác.
 - [x] Viết test khung JSON-RPC, phân trang, trùng tên, cấu hình và khám phá binary đã build.
 - [ ] Trên Mac chạy `swift build --product DeskBuddyMCP && swift test --filter MCPManagerTests`. Kiểm tra testBuiltServerDiscovery có chạy hay bị skip.
-- [ ] Build app. Chẩn đoán → Hiện menu Developer → Developer → Kiểm tra MCP. Chọn deskbuddy, xác nhận có list_tasks, get_saved_calendar, add_task. Chọn myfin nếu đang dùng stdio, kiểm tra finance_overview. Chat local vẫn chỉ được dùng ba tool cũ.
+- [ ] Build app. Chẩn đoán → Hiện menu Developer → Developer → Kiểm tra MCP. Chọn deskbuddy, xác nhận có list_tasks, get_saved_calendar, add_task. Chat local vẫn chỉ được dùng ba tool cũ.
+- [x] MyFin trên Mac đã trả 23 tool qua tools/list, gồm finance_overview. Chưa thực thi tool tài chính.
 - [ ] Thử lại xem việc đang mở và hủy tạo nhắc việc. Không gọi tool khi hủy. HTTP và phiên kết nối lâu dài chưa triển khai.
 - [ ] M8.3–M8.5 · Agent Loop, quyền theo skill, MyFin chỉ đọc.
 - [ ] M8.6–M8.8 · context hội thoại, vòng đời model và MyFin ghi có xác nhận.

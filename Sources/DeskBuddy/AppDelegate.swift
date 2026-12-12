@@ -1137,6 +1137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 alert.informativeText = "Đã đọc tools/list. Quyền gọi tool local giữ nguyên."
                 let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 410, height: 260))
                 let text = NSTextView(frame: scroll.bounds)
+                text.textContainerInset = NSSize(width: 12, height: 10)
+                text.autoresizingMask = [.width]
+                text.isHorizontallyResizable = false
+                text.textContainer?.widthTracksTextView = true
                 text.isEditable = false
                 text.isVerticallyResizable = true
                 text.string = names.joined(separator: "\n")
