@@ -34,6 +34,17 @@ final class LocalAgentTests: XCTestCase {
         XCTAssertNil(LocalAgent.inventoryCall("Tác vụ nào chưa xong?", skills: []))
     }
 
+    func testReminderClarificationBeforeExecution() throws {
+        let text = Data(#"{"done":true,"message":{"content":"Khi nào?"}}"#.utf8)
+        let proposal = Data(#"{"done":true,"message":{"tool_calls":[{"function":{"name":"add_task","arguments":{"title":"Gọi mẹ","deadline":"2030-01-01T09:00:00+07:00"}}}]}}"#.utf8)
+        for reply in [text, proposal] {
+            XCTAssertTrue(try LocalAgent.needsReminderTime(reply, prompt: "Nhắc mình gọi mẹ", skills: [.reminder]))
+            XCTAssertFalse(try LocalAgent.needsReminderTime(reply, prompt: "Nhắc sau 5 phút", skills: [.reminder]))
+            XCTAssertFalse(try LocalAgent.needsReminderTime(reply, prompt: "Nhắc lúc 09:00 ngày mai", skills: [.reminder]))
+            XCTAssertFalse(try LocalAgent.needsReminderTime(reply, prompt: "Liệt kê task", skills: [.tasks]))
+        }
+    }
+
     func testTaskStatus() {
         let all = LocalCall(name: "list_tasks", arguments: [:])
         for prompt in ["Tôi còn task nào chưa hoàn thành?", "Việc cần làm", "Task đang mở"] {

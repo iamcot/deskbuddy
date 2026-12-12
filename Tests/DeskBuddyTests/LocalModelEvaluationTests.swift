@@ -52,14 +52,15 @@ final class LocalModelEvaluationTests: XCTestCase {
             }
         }
         guard fullCatalog else { return }
-        // Baseline with the production prompt, including its current bias toward tool calls.
+        // Inspect raw model output before any application guard or MCP execution.
         for prompt in ["Xin chào, trả lời bằng một lời chào.", "Nhắc mình gọi mẹ, mình chưa chọn giờ."] {
             do {
                 let body = try LocalAgent.body(client: client, prompt: prompt, skills: LocalSkill.allCases, history: [])
                 let data = try await client.agentResponse(body)
                 let reply = try JSONDecoder().decode(LocalAgent.Selection.self, from: data)
                 guard reply.message.tool_calls?.isEmpty ?? true else {
-                    XCTFail("Unexpected tool call · " + prompt)
+                    let names = (reply.message.tool_calls ?? []).map { LocalSkill(rawValue: $0.function.name)?.rawValue ?? "unknown" }
+                    XCTFail("Unexpected tool call · " + names.joined(separator: ", ") + " · " + prompt)
                     continue
                 }
                 let answer = try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter)
