@@ -35,6 +35,30 @@
 - [ ] So 14B và 30B trên M5, ghi số đo
 - [ ] Duyệt model mặc định và thử quay về Claude
 
+## M7 · Chọn model theo tác vụ
+- [ ] ModelRouter và thứ tự ưu tiên theo lượt, skill, mặc định
+- [ ] Model Settings, Auto, model cố định và trạng thái provider
+- [ ] Tách phiên cloud, xem trước dữ liệu, hủy gửi và bảo vệ dữ liệu local
+- [ ] Lưu model theo lượt, badge và cấu hình riêng cho job nền
+- [ ] Kiểm thử Qwen → Opus → Qwen, mất mạng, khôi phục và tắt Auto
+- [ ] Tùy chọn Codex sau khi có adapter và kiểm thử
+
+## M8 · Skill Manager
+- [ ] Đọc metadata, kiểm quyền, bật/tắt và chọn model theo skill
+- [ ] Skill đầu tư với Opus, nguồn và ngày dữ liệu, kiểm tra trường hợp thiếu báo cáo
+- [ ] Đánh giá nguồn MCP tài chính chỉ đọc và quyền truy cập
+
+## M9 · Phản hồi và dữ liệu
+- [ ] Đánh giá, sửa, chọn lưu, duyệt và xóa mẫu
+- [ ] Lọc dữ liệu nhạy cảm, kiểm tra quyền sử dụng, xuất JSONL và tách tập đánh giá
+
+## M10 · MLX và fine-tuning
+- [ ] Thêm MLX-LM, đo model gốc và thử LoRA trên model nhỏ
+- [ ] Đánh giá khả năng train 30B trên M5 Pro 48 GB
+- [ ] So sánh chất lượng, duyệt adapter và kiểm tra rollback
+
+## Nhật ký kiểm thử theo mốc
+
 ### Kiểm tra M1 trên macOS 14+ với Xcode 16+
 
 Đã kiểm tra cú pháp shell và diff. Workspace Linux thiếu Swift. Chưa biên dịch, chạy XCTest hay đo model thật. Client chưa nối UI.
