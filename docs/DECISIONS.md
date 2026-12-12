@@ -184,3 +184,7 @@
 
 - Chỉ đọc bốn skill đóng gói. Metadata hỗ trợ scalar đơn giản và danh sách nội dòng. Tên thư mục, provider, model và tool phải khớp danh sách trong code. Skill cũ không có header dùng mặc định. Cấu hình sai hoặc skill bị tắt thì dừng.
 - Báo cáo được trích xuất ngoài main thread. Chỉ xử lý tài liệu được chọn trong lượt đầu tư. Không dùng lịch sử để phân tích đầu tư, không cấp MCP tài chính khi chưa có nguồn được phép. Phạm vi quyền, giới hạn và ca thử nằm trong [M8-SKILLS.md](M8-SKILLS.md).
+
+## Qwen3 · Tách câu trả lời
+
+Probe cho thấy think=false vẫn có thể nhận tiền tố chỉ có thẻ đóng trong message.content. Thêm /no_think cho Qwen3 và lọc trước khi lưu. Stream Qwen3 đợi thẻ đóng hoặc khung cuối, do đó câu trả lời không có thẻ có thể hiện một lần. Tốc độ sinh tính cả token bị ẩn.

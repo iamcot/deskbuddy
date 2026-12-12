@@ -30,7 +30,7 @@ enum LocalAgent {
         let guides = try skills.map { try $0.instructions() }.joined(separator: "\n")
         var messages: [[String: Any]] = [["role":"system", "content":policy + "\n" + guides]]
         for item in history where item["role"] != "system" { messages.append(item) }
-        messages.append(["role":"user", "content":prompt])
+        messages.append(["role":"user", "content":client.userPrompt(prompt)])
         if let (call, text) = result {
             let function: [String: Any] = ["name":call.name, "arguments":call.arguments]
             messages.append(["role":"assistant", "content":"", "tool_calls":[["function":function]]])
@@ -89,7 +89,7 @@ enum LocalAgent {
         guard text.utf8.count <= 12000 else { return "Kết quả quá dài. Hãy thu hẹp ngày hoặc trạng thái công việc." }
         let followup = try body(client: client, prompt: prompt, skills: [skill], history: [], result: (call, text))
         let data = try await client.agentResponse(followup)
-        let summary = try OllamaClient.parse(data, status: 200).message.content
+        let summary = try OllamaClient.parse(data, status: 200, filterQwen: client.isQwen3).message.content
         return skill == .calendar ? "Lịch đã lưu trong DeskBuddy · \n" + summary : summary
     }
 }

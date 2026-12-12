@@ -8,8 +8,11 @@ struct OllamaClient: Sendable {
     }
 
     struct Reply: Decodable, Sendable {
-        struct Message: Decodable, Sendable { let content: String }
-        let message: Message
+        struct Message: Decodable, Sendable { var content: String }
+        var message: Message
+        let load_duration: Double?
+        let prompt_eval_duration: Double?
+        let prompt_eval_count: Int?
         let done: Bool
         let done_reason: String?
         let eval_count: Int?
@@ -47,29 +50,48 @@ struct OllamaClient: Sendable {
         self.timeout = timeout
     }
 
+    var isQwen3: Bool { model.lowercased().split(separator: ":").first == "qwen3" }
+
+    func userPrompt(_ text: String) -> String {
+        guard isQwen3, !text.hasSuffix("/no_think") else { return text }
+        return text + "\n/no_think"
+    }
+
     func request(_ prompt: String, streaming: Bool = false, history: [[String: String]] = []) throws -> URLRequest {
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = [
             "model": model, "stream": streaming, "think": false,
-            "messages": history + [["role": "user", "content": prompt]],
+            "messages": history + [["role": "user", "content": userPrompt(prompt)]],
             "options": ["num_ctx": context, "temperature": 0.2] as [String: Any]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         return req
     }
 
-    static func parse(_ data: Data, status: Int) throws -> Reply {
+    static func parse(_ data: Data, status: Int, filterQwen: Bool = false) throws -> Reply {
         guard status != 404 else { throw Failure.notFound }
         guard (200..<300).contains(status) else { throw Failure.http(status) }
-        guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
+        guard var reply = try? JSONDecoder().decode(Reply.self, from: data) else {
             throw Failure.malformed
         }
         guard reply.done, reply.done_reason != "length" else { throw Failure.truncated }
+        if filterQwen { reply.message.content = try finalAnswer(reply.message.content) }
         guard !reply.message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw Failure.malformed }
         return reply
+    }
+
+    // Some Qwen templates consume the opening tag and emit only the closing tag.
+    static func finalAnswer(_ raw: String) throws -> String {
+        if let marker = raw.range(of: "</think>") {
+            return String(raw[marker.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if raw.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<think>") {
+            throw Failure.truncated
+        }
+        return raw
     }
 
     func installed() async throws -> Bool {
@@ -115,7 +137,7 @@ struct OllamaClient: Sendable {
         }
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
-        return try Self.parse(data, status: http.statusCode)
+        return try Self.parse(data, status: http.statusCode, filterQwen: isQwen3)
     }
 
     /// AsyncBytes.lines reassembles UTF-8 even across TCP packet boundaries.
@@ -126,7 +148,7 @@ struct OllamaClient: Sendable {
         guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
         guard http.statusCode != 404 else { throw Failure.notFound }
         guard (200..<300).contains(http.statusCode) else { throw Failure.http(http.statusCode) }
-        var parser = OllamaStream()
+        var parser = OllamaStream(bufferPrefix: isQwen3)
         for try await line in bytes.lines where !line.isEmpty {
             try Task.checkCancellation()
             let delta = try parser.accept(line)
@@ -148,12 +170,29 @@ struct OllamaClient: Sendable {
 struct OllamaStream {
     private(set) var done = false
     private var hasText = false
+    private var pending = ""
+    private var buffering: Bool
+
+    init(bufferPrefix: Bool = false) { buffering = bufferPrefix }
 
     mutating func accept(_ line: String) throws -> String {
         guard !done, let frame = try? JSONDecoder().decode(OllamaClient.Reply.self, from: Data(line.utf8))
         else { throw OllamaClient.Failure.malformed }
         if frame.done_reason == "length" { throw OllamaClient.Failure.truncated }
-        let delta = frame.message.content
+        var delta = frame.message.content
+        if buffering {
+            pending += delta
+            // Never render a prefix that could be followed by a standalone closing tag.
+            if let marker = pending.suffix(delta.count + 7).range(of: "</think>") {
+                delta = String(pending[marker.upperBound...])
+            } else if frame.done {
+                delta = try OllamaClient.finalAnswer(pending)
+            } else {
+                return ""
+            }
+            pending = ""
+            buffering = false
+        }
         if !delta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { hasText = true }
         if frame.done && !hasText { throw OllamaClient.Failure.malformed }
         done = frame.done

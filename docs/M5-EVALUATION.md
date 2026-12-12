@@ -64,3 +64,7 @@ Dùng cuộc họp thử có phụ đề, đối chiếu dòng gốc và tệp ~
 | 25 | Nhiều đoạn, đóng app giữa job, mở lại | Chạy lại, một tệp kết quả, chat dùng được giữa đoạn |
 
 Ghi riêng lỗi của model và lỗi của app. Chưa đổi mặc định khi còn báo thành công sai, tạo trùng, bịa hạn/người hoặc dưới 9/10 ca tool đúng. Kiểm tra đổi về Claude với dữ liệu giả sau khi đo. Xác nhận chỉ phiên Claude cũ được resume.
+
+### Đo ban đầu trên M5 Pro 48 GB
+
+Qwen3 30B, context 8192, một lượt probe do người dùng cung cấp trước bản sửa. Tổng 21,733 s, tốc độ sinh 84,54 token/s. Trả đúng Lan, hạn gửi thứ Sáu và ngày phát hành chưa chốt. Có phần thừa trước thẻ đóng think. Chưa rõ model đã nạp sẵn hay chưa. Không dùng số này làm thời gian trung bình. Chạy lại probe ba lượt liên tiếp, so thời gian nạp, đọc prompt, sinh và số token.

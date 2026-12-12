@@ -16,7 +16,15 @@ struct OllamaProbe {
             Tóm tắt bằng tiếng Việt, nêu người phụ trách, hạn và điều chưa quyết định.
             """)
             print("Tổng thời gian", start.duration(to: clock.now))
-            if let speed = reply.tokensPerSecond { print("Token/s", speed) }
+            func report(_ label: String, _ ns: Double?) {
+                if let ns { print(label, String(format: "%.3f s", ns / 1e9)) }
+            }
+            report("Nạp model", reply.load_duration)
+            report("Đọc prompt", reply.prompt_eval_duration)
+            report("Sinh token", reply.eval_duration)
+            if let count = reply.prompt_eval_count { print("Token đầu vào", count) }
+            if let count = reply.eval_count { print("Token sinh (gồm cả phần bị lọc)", count) }
+            if let speed = reply.tokensPerSecond { print(String(format: "%.2f token/s", speed)) }
             print(reply.message.content)
         } catch {
             print("Ollama:", error)

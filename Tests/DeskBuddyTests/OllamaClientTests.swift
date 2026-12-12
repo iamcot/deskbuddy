@@ -10,7 +10,8 @@ final class OllamaClientTests: XCTestCase {
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(body["stream"] as? Bool, false)
         XCTAssertEqual(body["model"] as? String, "qwen3:14b")
-        XCTAssertEqual((body["messages"] as? [[String: String]])?.first?["content"], "Chào")
+        XCTAssertEqual((body["messages"] as? [[String: String]])?.first?["content"], "Chào\n/no_think")
+        XCTAssertEqual(body["think"] as? Bool, false)
         XCTAssertEqual((body["options"] as? [String: Any])?["num_ctx"] as? Int, 8192)
     }
 
@@ -46,5 +47,27 @@ final class OllamaClientTests: XCTestCase {
                 XCTAssertEqual($0 as? OllamaClient.Failure, expected)
             }
         }
+    }
+
+    func testQwenCompatibility() throws {
+        XCTAssertEqual(try OllamaClient(model: "qwen3:30b").userPrompt("x"), "x\n/no_think")
+        XCTAssertEqual(try OllamaClient(model: "other").userPrompt("x"), "x")
+        XCTAssertEqual(try OllamaClient.finalAnswer("<think>x</think>\nLan"), "Lan")
+        XCTAssertThrowsError(try OllamaClient.finalAnswer("<think>x"))
+        let data = Data(#"{"message":{"content":"x</think>\nLan"},"done":true,"eval_count":40,"eval_duration":500000000,"load_duration":1000000000}"#.utf8)
+        let result = try OllamaClient.parse(data, status: 200, filterQwen: true)
+        XCTAssertEqual(result.message.content, "Lan")
+        XCTAssertEqual(result.tokensPerSecond, 80)
+        XCTAssertEqual(result.load_duration, 1e9)
+    }
+
+    func testQwenFrames() throws {
+        var parser = OllamaStream(bufferPrefix: true)
+        XCTAssertEqual(try parser.accept(#"{"message":{"content":"x</thi"},"done":false}"#), "")
+        XCTAssertEqual(try parser.accept(#"{"message":{"content":"nk>Lan"},"done":false}"#), "Lan")
+        XCTAssertEqual(try parser.accept(#"{"message":{"content":" gửi"},"done":true}"#), " gửi")
+        var plain = OllamaStream(bufferPrefix: true)
+        XCTAssertEqual(try plain.accept(#"{"message":{"content":"Thứ Sáu"},"done":false}"#), "")
+        XCTAssertEqual(try plain.accept(#"{"message":{"content":""},"done":true}"#), "Thứ Sáu")
     }
 }
