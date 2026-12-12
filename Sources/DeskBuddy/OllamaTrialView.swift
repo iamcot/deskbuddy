@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 struct OllamaTrialView: View {
     @State private var endpoint = UserDefaults.standard.string(forKey: "deskbuddy.trial.endpoint") ?? "http://127.0.0.1:11434"
-    @AppStorage("deskbuddy.trial.model") private var model = "qwen3:14b"
+    @AppStorage("deskbuddy.trial.model") private var model = BrainSession.localAlias
     @State private var prompt = ""
     @State private var transcript = ""
     @State private var status = ""
@@ -27,12 +27,14 @@ struct OllamaTrialView: View {
                 }
                 GridRow {
                     Text("Model")
-                    TextField("qwen3:14b", text: $model)
+                    TextField(BrainSession.localAlias, text: $model)
+                    Button("Dùng 30B") { model = BrainSession.localAlias }
+                        .disabled(model == BrainSession.localAlias)
                 }
             }
             .disabled(busy)
             .onChange(of: endpoint) { _, _ in reset() }
-            .onChange(of: model) { _, _ in reset() }
+            .onChange(of: model) { _, _ in reset(keepTranscript: true) }
             HStack {
                 Button("Thử kết nối") { submit("Hãy trả lời đúng một từ: OK") }.disabled(busy)
                 Text(status).font(.caption).foregroundStyle(.secondary)
@@ -69,20 +71,21 @@ struct OllamaTrialView: View {
         .onDisappear { reset() }
     }
 
-    private func reset() {
+    private func reset(keepTranscript: Bool = false) {
         host?.onEvent = nil
         host?.stop()
         host = nil
         busy = false
         approvedEndpoint = nil
-        transcript = ""
+        if !keepTranscript { transcript = "" }
         status = ""
     }
 
     private func submit(_ text: String) {
         do {
             if host == nil {
-                let client = try OllamaClient(endpoint: endpoint, allowRemote: approvedEndpoint == endpoint, model: model)
+                let selectedModel = model
+                let client = try OllamaClient(endpoint: endpoint, allowRemote: approvedEndpoint == endpoint, model: selectedModel)
                 UserDefaults.standard.set(endpoint, forKey: "deskbuddy.trial.endpoint")
                 let engine = OllamaHost(client: client)
                 engine.onEvent = { event in
@@ -91,13 +94,13 @@ struct OllamaTrialView: View {
                         busy = true
                         start = Date()
                         status = "Đang chạy…"
-                        transcript += "Bạn · " + input + "\nOllama · "
+                        transcript += "Bạn · " + input + "\nOllama · " + selectedModel + "\n"
                     case .text(_, let delta):
                         transcript += delta
                     case .ended(_, let reason):
                         busy = false
                         status = reason ?? String(format: "%.1f s", Date().timeIntervalSince(start))
-                        if let reason { transcript += "\n[" + reason + "]" }
+                        transcript += "\n[" + status + "]"
                         transcript += "\n\n"
                     }
                 }
