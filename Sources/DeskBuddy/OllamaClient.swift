@@ -3,7 +3,7 @@ import Foundation
 /// Ollama chat transport. No automatic fallback, tools, transcript access or redirects.
 struct OllamaClient: Sendable {
     static let defaultModel = "qwen3:30b-instruct"
-    static let evidenceRule = "Chỉ ghi đã hoàn thành khi nguồn xác nhận rõ. Nhận làm, dự kiến và hạn chót là cam kết. Giữ nguyên trạng thái chưa chốt, chưa rõ hoặc chưa thực hiện."
+    static let evidenceRule = "Khi tóm tắt, chỉ nêu dữ kiện trong nguồn. Giữ đúng trạng thái từng việc. Chỉ ghi đã hoàn thành nếu nguồn xác nhận. Không lặp lại hướng dẫn."
 
     enum Failure: Error, Equatable {
         case invalidEndpoint, remoteDisabled, invalidSettings

@@ -780,7 +780,7 @@ func appSocketCall(_ method: String, params: [String: Any], timeout: Int = 30) t
     addr.sun_family = sa_family_t(AF_UNIX)
     let pathBytes = sockPath.utf8CString
     let maxLen = MemoryLayout.size(ofValue: addr.sun_path)
-    _ = withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+    withUnsafeMutableBytes(of: &addr.sun_path) { buf in
         pathBytes.withUnsafeBytes { src in
             buf.copyMemory(from: UnsafeRawBufferPointer(start: src.baseAddress,
                                                         count: min(src.count, maxLen - 1)))

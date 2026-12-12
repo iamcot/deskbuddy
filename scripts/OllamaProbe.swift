@@ -43,9 +43,10 @@ struct OllamaProbe {
             let clock = ContinuousClock()
             let start = clock.now
             let reply = try await client.chat("""
-            Biên bản giả lập. Lan nhận gửi báo cáo vào thứ Sáu. Nhóm chưa chốt ngày phát hành.
             \(OllamaClient.evidenceRule)
-            Tóm tắt bằng tiếng Việt, nêu người phụ trách, hạn và điều chưa quyết định.
+            Trả lời bằng tiếng Việt đúng 3 dòng ngắn, không có tiêu đề hay ghi chú.
+            Dòng 1 nêu người phụ trách và việc đã nhận. Dòng 2 nêu hạn. Dòng 3 nêu điều chưa quyết định.
+            Biên bản giả lập. Lan nhận gửi báo cáo vào thứ Sáu. Nhóm chưa chốt ngày phát hành.
             """)
             print("Tổng thời gian", start.duration(to: clock.now))
             func report(_ label: String, _ ns: Double?) {

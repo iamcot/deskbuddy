@@ -32,12 +32,15 @@
 
 ## M6 · Đánh giá
 - [x] qwen3:30b đã nạp, 32768. Tóm tắt đúng trong 13,95 s, 977 token, 85,68 token/s. Hai tool giả đạt, lịch 1,57 s và công việc 3,60 s.
-- [ ] Chạy `DESKBUDDY_EVAL_MODEL=qwen3:30b swift test --filter LocalModelEvaluationTests` rồi thay bằng tag Instruct đã tải. Bật cả ba skill. Bốn câu thử dùng hướng dẫn và schema của app, kiểm tra tên và tham số, dừng trước khi chạy MCP.
+- [x] Instruct 32K · `LocalModelEvaluationTests` đạt 4/4 tình huống trong 3,147 s. Đúng ngày lịch, done, active và nhắc 09:00 +07:00. Chỉ kiểm tra tên và tham số, chưa thực thi MCP.
+- [ ] Chạy đối chiếu `DESKBUDDY_EVAL_MODEL=qwen3:30b swift test --filter LocalModelEvaluationTests` với cả ba skill bật.
 - [x] M5 Pro 48 GB, qwen3:30b, 32768, 100% GPU, 20 GB. Một lượt tóm tắt mất 15,75 s gồm 5,69 s nạp và 9,92 s sinh 842 token (84,90 token/s).
 - [x] Thêm probe chọn công cụ giả, không gọi MCP. Tag qwen3 có hậu tố -instruct dùng prompt gốc.
 - [x] Instruct 32K trên M5, trước khi sửa prompt. Lạnh 6,63 s, nóng 0,70 s. Hai tool giả PASS, lịch 0,26 s và task 0,25 s. Cả hai lượt đều suy diễn Lan đã gửi.
 - [x] Mặc định local Instruct, Thinking chọn riêng, nạp trước khi vào chế độ local, giữ 30 phút. Claude cố định vẫn giữ nguyên.
-- [ ] Chạy lại `./scripts/probe-ollama.sh qwen3:30b-instruct 32768 --tools` sau chỉnh prompt. Lan nhận gửi, chưa xác nhận đã gửi. Kiểm tra chat thật với một task active và một skipped, chỉ đếm active khi hỏi việc chưa hoàn thành.
+- [x] Probe Instruct sau sửa lần 1 mất 2,15 s, 169 token, 85,07 token/s. Hai tool giả PASS. Không còn nói Lan đã gửi nhưng thêm ý xác nhận hoàn thành và lặp hướng dẫn.
+- [ ] Chạy lại `./scripts/probe-ollama.sh qwen3:30b-instruct 32768 --tools` sau sửa lần 2. Kiểm tra đúng ba dòng, chỉ ngày phát hành chưa chốt.
+- [ ] Kiểm tra chat thật với một task active và một skipped, chỉ đếm active khi hỏi việc chưa hoàn thành.
 - [x] Chuẩn bị 25 tình huống và đáp án
 - [ ] So 14B và 30B trên M5, ghi số đo
 - [ ] Duyệt model mặc định và thử quay về Claude
