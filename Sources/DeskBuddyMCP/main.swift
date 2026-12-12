@@ -128,13 +128,15 @@ func loadTasks() throws -> [TaskItem] {
     return out
 }
 
-func upsertTask(_ t: TaskItem) throws {
+func upsertTask(_ t: TaskItem, insertOnly: Bool = false) throws {
     let db = try openTasksDB()
     defer { sqlite3_close(db) }
     let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601; enc.outputFormatting = [.sortedKeys]
     guard let json = String(data: try enc.encode(t), encoding: .utf8) else { return }
     var stmt: OpaquePointer?
-    let sql = """
+    let sql = insertOnly
+        ? "INSERT INTO tasks(id,json,status,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(id) DO NOTHING"
+        : """
     INSERT INTO tasks (id, json, status, updated_at) VALUES (?, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET json=excluded.json, status=excluded.status, updated_at=excluded.updated_at
     """
@@ -291,7 +293,21 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         )
         // Tính nextFireAt nếu có recurrence
         item.nextFireAt = item.recurrence?.nextDate(after: Date())
-        try upsertTask(item)
+        if let action = ProcessInfo.processInfo.environment["DESKBUDDY_LOCAL_ACTION"] {
+            guard action.range(of: #"^local-[a-f0-9]{64}$"#, options: .regularExpression) != nil,
+                  let deadline = item.deadline, deadline > Date() else {
+                throw NSError(domain: "LocalReminder", code: -32602)
+            }
+            item.id = action
+            item.reminderRule = ReminderRule(offsets: ["0"], template: nil, needsBrain: false)
+            try upsertTask(item, insertOnly: true)
+            guard let saved = try loadTasks().first(where: { $0.id == action }),
+                  saved.status == .active, saved.deadline == deadline else {
+                throw NSError(domain: "LocalReminder", code: -32603)
+            }
+        } else {
+            try upsertTask(item)
+        }
         let due = item.deadline.map { ", deadline \(localString($0))" } ?? ""
         let next = item.nextFireAt.map { ", next \(localString($0))" } ?? ""
         return .string("Added task \(item.id): \(item.title)\(due)\(item.recurrence != nil ? " (recurring \(item.recurrence!.freq) at \(item.recurrence!.at) local\(next))" : ""). Tell the user these local times as-is.")

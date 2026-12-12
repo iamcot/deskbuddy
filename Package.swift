@@ -14,7 +14,8 @@ let package = Package(
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
             ],
             path: "Sources/DeskBuddy",
-            resources: [.copy("Resources/mascot"), .copy("Resources/accessories"), .copy("Resources/Meetings")],
+            resources: [.copy("Resources/mascot"), .copy("Resources/accessories"), .copy("Resources/Meetings"),
+                        .copy("Resources/LocalSkills")],
             linkerSettings: [
                 .linkedFramework("Carbon"),
                 .linkedLibrary("sqlite3"),

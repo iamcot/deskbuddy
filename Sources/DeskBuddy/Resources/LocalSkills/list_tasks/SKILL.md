@@ -1,0 +1,1 @@
+Use list_tasks for personal task inventory. For unfinished work select active. Only select done or skipped when the user asks. Omit status to list everything. Preserve task titles, deadlines and status. Distinguish missing deadlines from overdue tasks. Do not infer completion from the wording of a title.

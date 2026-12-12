@@ -663,7 +663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let alert = NSAlert()
             alert.messageText = alias == BrainSession.localAlias ? "Chat với Qwen3 30B trên Mac?" : "Quay lại Claude?"
             alert.informativeText = alias == BrainSession.localAlias
-                ? "Gửi tin nhắn và các lượt gần đây đến Ollama tại 127.0.0.1. Chỉ hỗ trợ văn bản. Họp và tổng kết ngày dùng Ollama. MCP và lịch extension tạm dừng. Nhắc việc đã lưu vẫn chạy."
+                ? "Gửi tin nhắn và các lượt gần đây đến Ollama tại 127.0.0.1. Chỉ hỗ trợ văn bản. Họp và tổng kết ngày dùng Ollama. MCP local đọc task, lịch đã lưu và tạo nhắc việc sau khi bạn duyệt. Lịch extension tạm dừng. Nhắc việc đã lưu vẫn chạy."
                 : "Các tin tiếp theo và tác vụ nền sẽ dùng Claude. Lượt chat local chỉ hiển thị trong ứng dụng, không tự gửi sang Claude."
             alert.addButton(withTitle: "Tiếp tục")
             alert.addButton(withTitle: "Hủy")

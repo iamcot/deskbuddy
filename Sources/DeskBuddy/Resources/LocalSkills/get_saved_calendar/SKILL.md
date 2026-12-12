@@ -1,0 +1,1 @@
+Use get_saved_calendar for the saved calendar. Resolve relative dates using the supplied local clock. For a single day set both from and to to that date. Include the saved timestamp when present. No saved events does not prove that the calendar is empty. Never claim to have opened Teams or contacted an organizer.

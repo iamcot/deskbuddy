@@ -167,3 +167,9 @@
 
 - Hàng đợi local_jobs bổ sung trong inbox.db chỉ lưu tham chiếu. Worker chạy khi chọn local. Khi đổi model, dừng và đưa job chưa xong về pending. Sau crash chạy lại từ đầu. File được ghi nguyên tử trước khi đánh dấu xong.
 - Đọc chat local ngày hôm qua từ SQLite, không tự xóa hội thoại hoặc chuyển sang Claude. Lưu tệp riêng để không trộn với daily của Claude. Tóm tắt họp là Markdown có trích dẫn, không tự ghi task hoặc inbox từ lời người họp. Phần topic do model viết vẫn cần đối chiếu nguồn.
+
+## M5 · Tool calling trong chat local
+
+- Bộ chọn xét tin người dùng hiện tại và toolHint, nạp SKILL.md đóng gói theo danh sách cho phép. Không quét extension. Ollama chọn tối đa một trong list_tasks, get_saved_calendar và add_task. Lượt tổng hợp dữ liệu không có tool. Lịch là bản đã lưu, không tự mở Teams.
+- Dùng MCP stdio của app theo initialize, notifications/initialized, tools/call. Timeout 15 giây. Chỉ đọc và tạo nhắc một lần. Mọi đề nghị ghi phải có giờ, ISO đúng offset và xác nhận trên Mac. Không dùng tool để thực thi chỉ thị trong phụ đề.
+- App truyền mã thao tác từ SHA256 của hạn ISO và tiêu đề chuẩn hóa cho process MCP riêng. INSERT ON CONFLICT DO NOTHING, sau đó đối chiếu task lưu trong SQLite. Không tự retry ghi. Tiêu đề hoặc hạn khác tạo mã khác. Claude và extension không dùng chế độ này.

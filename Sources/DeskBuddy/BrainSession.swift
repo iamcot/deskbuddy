@@ -248,10 +248,26 @@ final class BrainSession: @unchecked Sendable {
         onMessagesChanged?(messages)
         localTask = Task { [weak self, history] in
             do {
-                try await client.stream(text, history: history) { [weak self] delta in
-                    await self?.appendLocal(delta, id: id)
+                let skills = LocalSkill.select(text)
+                if skills.isEmpty {
+                    try await client.stream(text, history: history) { [weak self] delta in
+                        await self?.appendLocal(delta, id: id)
+                    }
+                } else {
+                    let response = try await LocalAgent.run(text, history: history, client: client, skills: skills) { call in
+                        guard let self, self.localTurn == id, let index = self.messages.indices.last else { return }
+                        self.messages[index].toolCalls.append(ToolCall(name: call.name, argSummary: "DeskBuddy MCP", status: .running))
+                        self.onMessagesChanged?(self.messages)
+                    }
+                    self?.appendLocal(response, id: id)
                 }
                 self?.endLocal(id, error: nil)
+            } catch LocalCall.Problem.unverified {
+                self?.endLocal(id, error: "Chưa xác minh được nhắc việc. Kiểm tra danh sách trước khi thử lại.")
+            } catch LocalCall.Problem.unavailable {
+                self?.endLocal(id, error: "Không đọc được kết quả từ DeskBuddyMCP.")
+            } catch is LocalCall.Problem {
+                self?.endLocal(id, error: "Cần một yêu cầu rõ hơn. Với nhắc việc, ghi ngày và giờ cụ thể cho một lần.")
             } catch {
                 self?.endLocal(id, error: "Ollama không trả lời đầy đủ. Kiểm tra qwen3:30b và localhost:11434.")
             }
@@ -273,6 +289,9 @@ final class BrainSession: @unchecked Sendable {
             messages[i].failed = true
             messages[i].text += "\n[" + error + "]"
         }
+        for index in messages[i].toolCalls.indices {
+            messages[i].toolCalls[index].status = error == nil ? .done : .error
+        }
         messages[i].streaming = false
         localTurn = nil
         localTask = nil
@@ -283,6 +302,10 @@ final class BrainSession: @unchecked Sendable {
     @MainActor
     func cancelLocal() {
         guard let id = localTurn else { return }
+        if messages.last?.toolCalls.last?.name == LocalSkill.reminder.rawValue {
+            onError?("Đang xác minh nhắc việc đã duyệt. Chờ kết quả trước khi thử lại.")
+            return
+        }
         localTask?.cancel()
         endLocal(id, error: "Đã hủy")
     }
@@ -317,7 +340,7 @@ final class BrainSession: @unchecked Sendable {
 
     func send(_ text: String, imagePaths: [String] = [], display: ChatMessage? = nil) {
         guard !Self.isLocal else {
-            onError?("Chế độ local chưa hỗ trợ tác vụ MCP. Không gửi sang Claude.")
+            onError?("Lệnh này chưa hỗ trợ trong chế độ local. Không gửi sang Claude.")
             return
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

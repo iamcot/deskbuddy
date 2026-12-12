@@ -26,12 +26,12 @@
 - [ ] Thử timeout, restart và họp dài
 
 ## M5 · Skills và MCP
-- [ ] Chọn skill, schema, thực thi tool đọc
-- [ ] Kiểm quyền, xác thực hạn và chống ghi trùng
+- [x] Chọn skill, schema, thực thi tool đọc
+- [x] Kiểm quyền, xác thực hạn và chống ghi trùng
 - [ ] Thử lỗi công cụ và dữ liệu gây nhiễu
 
 ## M6 · Đánh giá
-- [ ] Chuẩn bị 25 tình huống và đáp án
+- [x] Chuẩn bị 25 tình huống và đáp án
 - [ ] So 14B và 30B trên M5, ghi số đo
 - [ ] Duyệt model mặc định và thử quay về Claude
 
@@ -73,3 +73,9 @@ Kỳ vọng Lan gửi báo cáo thứ Sáu, ngày phát hành chưa chốt. Ghi 
 - Đã chạy SQL SQLite cho trùng khóa, khôi phục trạng thái running, backoff, giới hạn ba lần, retry thủ công, hoàn tất. Tree-sitter đọc được mã Swift. Chưa chạy XCTest hay Ollama thật.
 - Chọn local, kết thúc họp có phụ đề. Kiểm tra ~/.deskbuddy/meetings/<id>_summary.md có dẫn chứng. Thử chat giữa các đoạn, đóng rồi mở lại app khi đang tóm tắt. Job sẽ chạy lại từ đầu.
 - Dừng Ollama, kiểm tra lịch sử còn nguyên và dùng Cài đặt → Thử lại tóm tắt local bị lỗi sau ba lần. Qua ngày mới kiểm tra ~/.deskbuddy/daily/YYYY-MM-DD-local.md cho ngày hôm qua nếu có lượt local đã lưu.
+
+### M5 · Phạm vi và kiểm chứng
+
+- Đã nối ba skill đóng gói cho chat chính local. Model đề xuất một tool mỗi lượt. App chỉ chạy tool thuộc nhóm được chọn. Chỉ ghi khi duyệt. Cửa sổ thử M2 vẫn không dùng tool.
+- SQL trong DB tạm đã qua tình huống commit thành công nhưng mất phản hồi, gọi lại cùng mã không tạo trùng và không mở lại task đã xong. Đã đối chiếu tên các skill với server.
+- Đã viết LocalAgentTests. Chưa chạy Swift, Ollama hay MCP thật trên Mac. Các bước M3 ghi tạm dừng MCP và M4 trong phần lịch sử đã được thay bằng [25 ca kiểm tra hiện tại](M5-EVALUATION.md).

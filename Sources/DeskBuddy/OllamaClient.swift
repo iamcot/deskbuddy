@@ -71,6 +71,18 @@ struct OllamaClient: Sendable {
         return reply
     }
 
+    func agentResponse(_ body: Data) async throws -> Data {
+        guard url.host == "127.0.0.1" else { throw Failure.remoteDisabled }
+        var req = try request("")
+        req.httpBody = body
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
+        guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
+        return data
+    }
+
     private func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = timeout
