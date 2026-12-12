@@ -15,6 +15,18 @@ final class OllamaClientTests: XCTestCase {
         XCTAssertEqual((body["options"] as? [String: Any])?["num_ctx"] as? Int, 8192)
     }
 
+    func testQwenInstructUsesNativePrompt() throws {
+        for tag in ["qwen3:30b-instruct", "qwen3:30b-instruct-2507-q4_K_M"] {
+            let client = try OllamaClient(model: tag)
+            XCTAssertFalse(client.needsQwenFilter)
+            let data = try XCTUnwrap(client.request("Chào", streaming: true).httpBody)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertNil(body["think"])
+            XCTAssertEqual((body["messages"] as? [[String: String]])?.first?["content"], "Chào")
+        }
+        XCTAssertTrue(try OllamaClient(model: "qwen3:30b").needsQwenFilter)
+    }
+
     func testEndpointPolicy() throws {
         for endpoint in ["http://localhost.example", "https://example.org", "http://localhost@host",
                          "file:///tmp/x", "http://localhost/path", "http://localhost?secret=x"] {

@@ -31,6 +31,9 @@
 - [ ] Thử lỗi công cụ và dữ liệu gây nhiễu
 
 ## M6 · Đánh giá
+- [x] M5 Pro 48 GB, qwen3:30b, 32768, 100% GPU, 20 GB. Một lượt tóm tắt mất 15,75 s gồm 5,69 s nạp và 9,92 s sinh 842 token (84,90 token/s).
+- [x] Thêm probe chọn công cụ giả, không gọi MCP. Tag qwen3 có hậu tố -instruct dùng prompt gốc.
+- [ ] Chạy `./scripts/probe-ollama.sh qwen3:30b-instruct 32768 --tools` với tag đã tải và lặp lại khi model đã nạp. So với qwen3:30b cùng lệnh. Kiểm tra Lan, hạn gửi thứ Sáu, ngày phát hành chưa chốt và hai PASS.
 - [x] Chuẩn bị 25 tình huống và đáp án
 - [ ] So 14B và 30B trên M5, ghi số đo
 - [ ] Duyệt model mặc định và thử quay về Claude

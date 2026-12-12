@@ -89,7 +89,7 @@ enum LocalAgent {
         guard text.utf8.count <= 12000 else { return "Kết quả quá dài. Hãy thu hẹp ngày hoặc trạng thái công việc." }
         let followup = try body(client: client, prompt: prompt, skills: [skill], history: [], result: (call, text))
         let data = try await client.agentResponse(followup)
-        let summary = try OllamaClient.parse(data, status: 200, filterQwen: client.isQwen3).message.content
+        let summary = try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
         return skill == .calendar ? "Lịch đã lưu trong DeskBuddy · \n" + summary : summary
     }
 }

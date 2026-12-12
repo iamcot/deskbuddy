@@ -50,10 +50,16 @@ struct OllamaClient: Sendable {
         self.timeout = timeout
     }
 
-    var isQwen3: Bool { model.lowercased().split(separator: ":").first == "qwen3" }
+    private var isQwenInstruct: Bool {
+        model.lowercased().hasPrefix("qwen3:") && model.lowercased().contains("-instruct")
+    }
+
+    var needsQwenFilter: Bool {
+        model.lowercased().split(separator: ":").first == "qwen3" && !isQwenInstruct
+    }
 
     func userPrompt(_ text: String) -> String {
-        guard isQwen3, !text.hasSuffix("/no_think") else { return text }
+        guard needsQwenFilter, !text.hasSuffix("/no_think") else { return text }
         return text + "\n/no_think"
     }
 
@@ -61,11 +67,12 @@ struct OllamaClient: Sendable {
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = [
-            "model": model, "stream": streaming, "think": false,
+        var body: [String: Any] = [
+            "model": model, "stream": streaming,
             "messages": history + [["role": "user", "content": userPrompt(prompt)]],
             "options": ["num_ctx": context, "temperature": 0.2] as [String: Any]
         ]
+        if !isQwenInstruct { body["think"] = false }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         return req
     }
@@ -137,7 +144,7 @@ struct OllamaClient: Sendable {
         }
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
-        return try Self.parse(data, status: http.statusCode, filterQwen: isQwen3)
+        return try Self.parse(data, status: http.statusCode, filterQwen: needsQwenFilter)
     }
 
     /// AsyncBytes.lines reassembles UTF-8 even across TCP packet boundaries.
@@ -148,7 +155,7 @@ struct OllamaClient: Sendable {
         guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
         guard http.statusCode != 404 else { throw Failure.notFound }
         guard (200..<300).contains(http.statusCode) else { throw Failure.http(http.statusCode) }
-        var parser = OllamaStream(bufferPrefix: isQwen3)
+        var parser = OllamaStream(bufferPrefix: needsQwenFilter)
         for try await line in bytes.lines where !line.isEmpty {
             try Task.checkCancellation()
             let delta = try parser.accept(line)
