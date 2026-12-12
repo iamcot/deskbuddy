@@ -66,6 +66,21 @@ final class LocalAgentTests: XCTestCase {
         XCTAssertThrowsError(try LocalAgent.activeRows("[{}]"))
     }
 
+    func testSelectionFailures() {
+        let cases: [(String, LocalAgent.SelectionFailure)] = [
+            (#"{"done":false,"message":{}}"#, .incomplete),
+            (#"{"done":true,"done_reason":"length","message":{}}"#, .truncated),
+            (#"{"done":true,"message":{"content":"Which one?"}}"#, .textOnly),
+            (#"{"done":true,"message":{"content":" ","tool_calls":[]}}"#, .empty),
+            (#"{"done":true,"message":{"tool_calls":[{"function":{"name":"list_tasks","arguments":{}}},{"function":{"name":"list_tasks","arguments":{}}}]}}"#, .multiple(2))
+        ]
+        for (raw, expected) in cases {
+            XCTAssertThrowsError(try LocalAgent.select(Data(raw.utf8))) { error in
+                XCTAssertEqual(error as? LocalAgent.SelectionFailure, expected)
+            }
+        }
+    }
+
     func testBoundedLoop() throws {
         let tool = #"{"function":{"name":"list_tasks","arguments":{}}}"#
         for calls in ["", tool + "," + tool] {

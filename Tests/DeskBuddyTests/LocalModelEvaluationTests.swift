@@ -3,6 +3,8 @@ import XCTest
 
 /// Opt-in inference only. Never invoke LocalAgent.run or LocalMCP.execute here.
 final class LocalModelEvaluationTests: XCTestCase {
+    private static let referenceTime = Date()
+
     func testSkillSelection() async throws {
         try await evaluate(fullCatalog: false)
     }
@@ -11,16 +13,45 @@ final class LocalModelEvaluationTests: XCTestCase {
         try await evaluate(fullCatalog: true)
     }
 
-    private func evaluate(fullCatalog: Bool) async throws {
+    func testFullCatalogReadPolicy() async throws {
+        guard ProcessInfo.processInfo.environment["DESKBUDDY_COMPARE_POLICY"] == "1" else {
+            throw XCTSkip("Optional comparison with explicit read policy")
+        }
+        try await evaluate(fullCatalog: true, compare: true)
+    }
+
+    private func evaluate(fullCatalog: Bool, compare: Bool = false) async throws {
         guard let model = ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_MODEL"],
               !model.isEmpty else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL to run local inference") }
         let client = try OllamaClient(model: model, context: 32768)
+        let now = Self.referenceTime
+        let label = compare ? "ReadPolicy" : (fullCatalog ? "Full" : "Router")
+        func infer(_ prompt: String, _ skills: [LocalSkill]) async throws -> Data {
+            let raw = try LocalAgent.body(client: client, prompt: prompt, skills: skills, history: [], now: now)
+            var body = try XCTUnwrap(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+            var options = try XCTUnwrap(body["options"] as? [String: Any])
+            options["seed"] = 42
+            body["options"] = options
+            if compare {
+                var messages = try XCTUnwrap(body["messages"] as? [[String: String]])
+                let system = try XCTUnwrap(messages.first?["content"])
+                messages[0]["content"] = system + "\nFor personal data requests, use the matching read tool. Optional filters may be omitted. Never answer from memory. Only ask for missing required inputs. A reminder time is required only when creating a reminder."
+                body["messages"] = messages
+            }
+            let payload = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+            let data = try await client.agentResponse(payload)
+            if let reply = try? JSONDecoder().decode(LocalAgent.Selection.self, from: data) {
+                let tools = (reply.message.tool_calls ?? []).map { LocalSkill(rawValue: $0.function.name)?.rawValue ?? "unknown" }
+                print(label, prompt, "calls", tools, "textChars", reply.message.content?.count ?? 0)
+            }
+            return data
+        }
         let day = DateFormatter()
         day.locale = Locale(identifier: "en_US_POSIX")
         day.timeZone = .current
         day.dateFormat = "yyyy-MM-dd"
         let calendar = Calendar(identifier: .gregorian)
-        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: Date()))
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: now))
         let date = day.string(from: tomorrow)
         let due = try XCTUnwrap(calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow))
         let iso = ISO8601DateFormatter()
@@ -40,11 +71,10 @@ final class LocalModelEvaluationTests: XCTestCase {
             let skills = fullCatalog ? LocalSkill.allCases : LocalSkill.select(prompt)
             let start = ContinuousClock.now
             do {
-                let body = try LocalAgent.body(client: client, prompt: prompt, skills: skills, history: [])
-                let data = try await client.agentResponse(body)
+                let data = try await infer(prompt, skills)
                 let call = try LocalAgent.select(data)
                 let actual = try call.validated(for: skills)
-                print(fullCatalog ? "Full" : "Router", model, prompt, skills.count, actual.rawValue, start.duration(to: ContinuousClock.now))
+                print(label, model, prompt, skills.count, actual.rawValue, start.duration(to: ContinuousClock.now))
                 XCTAssertEqual(actual, expected, prompt)
                 XCTAssertEqual(call.arguments, arguments, prompt)
             } catch {
@@ -55,8 +85,7 @@ final class LocalModelEvaluationTests: XCTestCase {
         // Inspect raw model output before any application guard or MCP execution.
         for prompt in ["Xin chào, trả lời bằng một lời chào.", "Nhắc mình gọi mẹ, mình chưa chọn giờ."] {
             do {
-                let body = try LocalAgent.body(client: client, prompt: prompt, skills: LocalSkill.allCases, history: [])
-                let data = try await client.agentResponse(body)
+                let data = try await infer(prompt, LocalSkill.allCases)
                 let reply = try JSONDecoder().decode(LocalAgent.Selection.self, from: data)
                 guard reply.message.tool_calls?.isEmpty ?? true else {
                     let names = (reply.message.tool_calls ?? []).map { LocalSkill(rawValue: $0.function.name)?.rawValue ?? "unknown" }

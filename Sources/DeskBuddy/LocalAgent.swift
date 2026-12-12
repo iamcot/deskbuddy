@@ -18,6 +18,7 @@ enum LocalAgent {
     struct Selection: Decodable {
         struct Message: Decodable {
             struct Call: Decodable { let function: LocalCall }
+            let content: String?
             let tool_calls: [Call]?
         }
         let done: Bool
@@ -41,10 +42,20 @@ enum LocalAgent {
         prompt.range(of: #"(?i)\d{1,2}\s*(:\d{2}|h|giờ|am|pm)|\d+\s*(phút|minutes?)"#, options: .regularExpression) != nil
     }
 
+    enum SelectionFailure: Error, Equatable {
+        case incomplete, truncated, textOnly, empty, multiple(Int)
+    }
+
     static func select(_ data: Data) throws -> LocalCall {
         let reply = try JSONDecoder().decode(Selection.self, from: data)
-        guard reply.done, reply.done_reason != "length",
-              let calls = reply.message.tool_calls, calls.count == 1 else { throw LocalCall.Problem.ambiguous }
+        guard reply.done else { throw SelectionFailure.incomplete }
+        guard reply.done_reason != "length" else { throw SelectionFailure.truncated }
+        let calls = reply.message.tool_calls ?? []
+        if calls.isEmpty {
+            let content = reply.message.content?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw content.isEmpty ? SelectionFailure.empty : SelectionFailure.textOnly
+        }
+        guard calls.count == 1 else { throw SelectionFailure.multiple(calls.count) }
         return calls[0].function
     }
 
@@ -93,8 +104,8 @@ enum LocalAgent {
     }
 
     static func body(client: OllamaClient, prompt: String, skills: [LocalSkill],
-                     history: [[String:String]], result: (LocalCall, String)? = nil) throws -> Data {
-        let policy = BrainSession.nowStamp() + """
+                     history: [[String:String]], result: (LocalCall, String)? = nil, now: Date = Date()) throws -> Data {
+        let policy = BrainSession.nowStamp(now) + """
          You are Cotlet. Tools are optional. Use at most one tool only when necessary and all required inputs are known.
          For ordinary conversation respond directly without tools. If information is missing, ask a short question without any tool call.
          A reminder requires an explicit time or delay from the user. If missing, ask when to remind them. Do not use another tool to infer it.
@@ -138,7 +149,10 @@ enum LocalAgent {
                 return "Bạn muốn mình nhắc vào ngày nào, lúc mấy giờ? Hãy gửi lại nội dung kèm thời gian nhé."
             }
             do { proposed = try select(selection) }
-            catch { throw LocalCall.Problem.ambiguous }
+            catch let issue as SelectionFailure {
+                trace?.selectionFailure(issue)
+                throw LocalCall.Problem.ambiguous
+            } catch { throw LocalCall.Problem.ambiguous }
         }
         try Task.checkCancellation()
         trace?.advance(.validation)
