@@ -171,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Behavior engine (ngáp nhắc nghỉ, etc.)
         behaviorEngine = BehaviorEngine(appModel: model, brainSession: brain)
         behaviorEngine.mascotPanel = panel
+        panel.onHomeChanged = { [weak self] point in self?.behaviorEngine.updateHome(point) }
         behaviorEngine.start()
 
         // Accessory manager
@@ -494,6 +495,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             action: #selector(toggleMascot), keyEquivalent: "")
         showHide.target = self
         menu.addItem(showHide)
+        let rescue = NSMenuItem(title: "Đưa nhân vật về màn hình này", action: #selector(resetMascot), keyEquivalent: "")
+        rescue.target = self
+        menu.addItem(rescue)
 
         let dnd = NSMenuItem(title: "Không làm phiền", action: #selector(toggleDND), keyEquivalent: "")
         dnd.target = self
@@ -636,6 +640,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     // MARK: - Actions
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        panel?.recoverIfNeeded()
+    }
+
+    @objc private func resetMascot() {
+        panel.resetPosition()
+        panel.show()
+        rebuildMenu()
+    }
 
     @objc private func toggleMascot() {
         if panel.isVisible { panel.orderOut(nil) } else { panel.show() }

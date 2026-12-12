@@ -33,6 +33,14 @@ final class BehaviorEngine {
     private var walkScheduleTimer: Timer?
     private var isWalking = false
     private var homePosition: NSPoint?
+    private var movementTimer: Timer?
+
+    func updateHome(_ point: NSPoint) {
+        movementTimer?.invalidate()
+        movementTimer = nil
+        if isWalking { stopWalk() }
+        homePosition = point
+    }
 
     // MARK: - Papers state
     private var papersTimer: Timer?
@@ -54,6 +62,7 @@ final class BehaviorEngine {
     }
 
     func stop() {
+        movementTimer?.invalidate(); movementTimer = nil
         timer?.cancel(); timer = nil
         walkScheduleTimer?.invalidate(); walkScheduleTimer = nil
         papersTimer?.invalidate(); papersTimer = nil
@@ -172,6 +181,8 @@ final class BehaviorEngine {
                 panel.setFrameOrigin(NSPoint(x: cur.x + dx/dist*speed, y: cur.y + dy/dist*speed))
             }
         }
+        movementTimer?.invalidate()
+        movementTimer = walkTimer
         RunLoop.main.add(walkTimer!, forMode: .common)
     }
 
@@ -203,6 +214,8 @@ final class BehaviorEngine {
                 panel.setFrameOrigin(NSPoint(x: cur.x + dx/dist*speed, y: cur.y + dy/dist*speed))
             }
         }
+        movementTimer?.invalidate()
+        movementTimer = t
         RunLoop.main.add(t!, forMode: .common)
     }
 

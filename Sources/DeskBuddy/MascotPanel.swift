@@ -46,9 +46,8 @@ final class MascotPanel: NSPanel {
             guard let self, let hosting = self.contentView else { return }
             let newH = hosting.frame.height
             let oldH = self.frame.height
-            if abs(newH - oldH) > 1 {
+            if newH > 0 && abs(newH - oldH) > 1 {
                 var f = self.frame
-                f.origin.y += (oldH - newH)  // giữ cạnh dưới cố định
                 f.size.height = newH
                 self.setFrame(f, display: true, animate: false)
             }
@@ -61,7 +60,10 @@ final class MascotPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    var onHomeChanged: ((NSPoint) -> Void)?
+
     func show() {
+        recoverIfNeeded()
         orderFrontRegardless()
     }
 
@@ -152,15 +154,33 @@ final class MascotPanel: NSPanel {
             let p = NSPointFromString(s)
             setFrameOrigin(p)
         } else {
-            // mặc định: góc phải dưới màn hình chính
-            if let screen = NSScreen.main {
-                let f = screen.visibleFrame
-                setFrameOrigin(NSPoint(x: f.maxX - 200, y: f.minY + 80))
-            }
+            resetPosition()
         }
     }
 
+    // Only the pet at the bottom of the panel matters, not the variable-height bubble.
+    nonisolated static func reachable(_ frame: NSRect, screens: [NSRect]) -> Bool {
+        let center = NSPoint(x: frame.midX, y: frame.minY + min(90, frame.height / 2))
+        return screens.contains { $0.insetBy(dx: 30, dy: 30).contains(center) }
+    }
+
+    func recoverIfNeeded() {
+        if !Self.reachable(frame, screens: NSScreen.screens.map { $0.visibleFrame }) {
+            resetPosition()
+        }
+    }
+
+    func resetPosition() {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        stopWalking()
+        let bounds = screen.visibleFrame
+        setFrameOrigin(NSPoint(x: bounds.maxX - frame.width - 20, y: bounds.minY + 80))
+        savePosition()
+    }
+
     func savePosition() {
+        onHomeChanged?(frame.origin)
         UserDefaults.standard.set(NSStringFromPoint(frame.origin), forKey: posKey)
     }
 }
