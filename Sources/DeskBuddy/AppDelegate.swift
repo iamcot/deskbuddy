@@ -1113,6 +1113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             mi.target = self
             debugMenu.addItem(mi)
         }
+        add("Trace lượt local gần nhất", #selector(showLocalTrace))
         add("Sprite Gallery", #selector(debugOpenGallery))
         debugMenu.addItem(.separator())
         add("Test walk", #selector(debugTestWalk))
@@ -1195,6 +1196,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.model.showBubble("Bộ não đã khởi động lại ✓")
             }
         }
+    }
+
+    @objc private func showLocalTrace() {
+        let alert = NSAlert()
+        alert.messageText = "Lượt local gần nhất · Chat chính"
+        alert.informativeText = brain.lastLocalTrace?.report ?? "Chưa có lượt local trong phiên này."
+        alert.runModal()
     }
 
     @objc private func debugTestWalk() { behaviorEngine.debugTriggerWalk() }

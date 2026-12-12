@@ -14,6 +14,7 @@ final class BrainSession: @unchecked Sendable {
     static let thinkingAlias = "qwen3:30b"
     static var isLocal: Bool { ModelRouter.localRuntime(model) }
     private var routedTask: Task<Void, Never>?
+    @MainActor private(set) var lastLocalTrace: LocalTurnTrace?
     private var routedTurn: UUID?
     private var routedIndex: Int?
     private let conversationKey = "deskbuddy.chat.conversation"
@@ -284,8 +285,14 @@ final class BrainSession: @unchecked Sendable {
         messages += [question, answer]
         routedIndex = messages.count - 1
         onMessagesChanged?(messages)
-        routedTask = Task { [weak self, history, guide] in
+        let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
+        let trace = route.isCloud ? nil : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1)
+        if let trace { lastLocalTrace = trace }
+        routedTask = Task { @MainActor [weak self, history, guide] in
+            var completed = false
+            defer { trace?.finish(Task.isCancelled ? .cancelled : (completed ? .success : .failed)) }
             do {
+                try Task.checkCancellation()
                 if route.isCloud {
                     let response: String
                     if let runCloud {
@@ -300,24 +307,27 @@ final class BrainSession: @unchecked Sendable {
                     return
                 }
                 if route.skill == "mcp-inventory" {
+                    trace?.advance(.inventory)
+                    completed = true
                     self?.appendRouted(LocalAgent.inventory(), id: id)
                     self?.endRouted(id, error: nil)
                     return
                 }
                 let client = try OllamaClient(model: route.model)
-                let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
                 if skills.isEmpty {
+                    trace?.advance(.chat)
                     try await client.stream(text, history: history) { [weak self] delta in
                         await self?.appendRouted(delta, id: id)
                     }
                 } else {
-                    let response = try await LocalAgent.run(text, history: history, client: client, skills: skills) { call in
+                    let response = try await LocalAgent.run(text, history: history, client: client, skills: skills, trace: trace) { call in
                         guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
                         self.messages[index].toolCalls.append(ToolCall(name: call.name, argSummary: call.arguments["status"].map { "status=" + $0 } ?? "DeskBuddy MCP", status: .running))
                         self.onMessagesChanged?(self.messages)
                     }
                     self?.appendRouted(response, id: id)
                 }
+                completed = true
                 self?.endRouted(id, error: nil)
             } catch LocalCall.Problem.unverified {
                 self?.endRouted(id, error: "Chưa xác minh được nhắc việc. Kiểm tra danh sách trước khi thử lại.")

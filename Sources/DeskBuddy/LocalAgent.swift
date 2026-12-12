@@ -104,19 +104,24 @@ enum LocalAgent {
 
     @MainActor
     static func run(_ prompt: String, history: [[String:String]], client: OllamaClient,
-                    skills: [LocalSkill], record: (LocalCall) -> Void) async throws -> String {
+                    skills: [LocalSkill], trace: LocalTurnTrace? = nil, record: (LocalCall) -> Void) async throws -> String {
         let proposed: LocalCall
         if let direct = inventoryCall(prompt, skills: skills) {
+            trace?.advance(.direct)
             proposed = direct
         } else {
+            trace?.advance(.selection)
             let request = try body(client: client, prompt: prompt, skills: skills, history: history)
             let selection = try await client.agentResponse(request)
             do { proposed = try select(selection) }
             catch { throw LocalCall.Problem.ambiguous }
         }
         try Task.checkCancellation()
+        trace?.advance(.validation)
+        trace?.call(proposed, effective: false)
         let skill = try proposed.validated(for: skills)
         let call = taskFilter(proposed, prompt: prompt)
+        trace?.call(call, effective: true)
         var approved: String?
         if skill == .reminder {
             guard let title = call.arguments["title"], let date = call.arguments["deadline"],
@@ -128,16 +133,22 @@ enum LocalAgent {
             alert.informativeText = "\(title)\n\(date) · \(TimeZone.current.identifier)\nNhắc đúng hạn khi DeskBuddy đang chạy."
             alert.addButton(withTitle: "Hủy")
             alert.addButton(withTitle: "Tạo nhắc việc")
-            guard alert.runModal() == .alertSecondButtonReturn else { return "Đã hủy. Không tạo nhắc việc." }
+            trace?.advance(.approval)
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                trace?.finish(.declined)
+                return "Đã hủy. Không tạo nhắc việc."
+            }
             approved = call.actionID
         }
         try Task.checkCancellation()
         guard client.isLocalEndpoint else { throw LocalCall.Problem.denied }
+        trace?.advance(.execution)
         record(call)
         if skill == .reminder {
             // A timeout can arrive after COMMIT. Read back the exact action before reporting success.
             do { _ = try await LocalMCP.execute(call, allowed: skills, approvedID: approved) }
             catch { DiagLog.write("brain", "MCP write response unavailable; verifying stored action") }
+            trace?.advance(.verification)
             guard let task = TaskStore.shared.activeTasks().first(where: { $0.id == call.actionID }),
                   let deadline = task.deadline, let raw = call.arguments["deadline"],
                   ISO8601DateFormatter().date(from: raw) == deadline,
@@ -148,15 +159,24 @@ enum LocalAgent {
         }
         let text = try await LocalMCP.execute(call, allowed: skills, approvedID: nil)
         try Task.checkCancellation()
-        guard text.utf8.count <= 12000 else { return "Kết quả quá dài. Hãy thu hẹp ngày hoặc trạng thái công việc." }
+        trace?.advance(.filtering)
+        guard text.utf8.count <= 12000 else {
+            trace?.finish(.oversized)
+            return "Kết quả quá dài. Hãy thu hẹp ngày hoặc trạng thái công việc."
+        }
+        if skill == .tasks { trace?.taskRows(text) }
         var evidence = text
         if skill == .tasks, call.arguments["status"] == "active" {
             let active = try activeRows(text)
             // Keep natural-language filtering for searches, dates and analysis.
             let detail = ["hôm nay", "ngày mai", "tuần", "quá hạn", "ưu tiên", "liên quan", "tìm ", "phân tích", "deadline", "tháng", "của ", "về "]
-            if !detail.contains(where: { prompt.localizedCaseInsensitiveContains($0) }) { return activeList(active) }
+            if !detail.contains(where: { prompt.localizedCaseInsensitiveContains($0) }) {
+                trace?.advance(.rendering)
+                return activeList(active)
+            }
             evidence = String(decoding: try JSONSerialization.data(withJSONObject: active), as: UTF8.self)
         }
+        trace?.advance(.synthesis)
         let followup = try body(client: client, prompt: prompt, skills: [skill], history: [], result: (call, evidence))
         let data = try await client.agentResponse(followup)
         let summary = try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content

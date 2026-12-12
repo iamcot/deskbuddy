@@ -188,3 +188,9 @@
 ## Qwen3 · Tách câu trả lời
 
 Probe cho thấy think=false vẫn có thể nhận tiền tố chỉ có thẻ đóng trong message.content. Thêm /no_think cho Qwen3 và lọc trước khi lưu. Stream Qwen3 đợi thẻ đóng hoặc khung cuối, do đó câu trả lời không có thẻ có thể hiện một lần. Tốc độ sinh tính cả token bị ẩn.
+
+### M8.1 · Đo trước khi đổi cách chọn tool
+
+Trace chỉ giữ lượt chat local gần nhất trong RAM. Không thêm trace vào SQLite, log, prompt hay báo cáo chẩn đoán. Chỉ dùng tên model và tool trong danh mục, trạng thái task hợp lệ, số lượng và thời gian. Tách đề xuất ban đầu khỏi tham số app thực dùng. Không suy ra nguồn lỗi từ lời trả lời cuối.
+
+Benchmark so sánh bộ lọc hiện hành với việc cấp cả ba tool cho cùng model. Giữ nguyên prompt hiện hành để đo cả lỗi gọi tool thừa. Đoạn này chưa thay đổi quyền, chưa mở extension và chưa thay đổi cách chạy MCP.

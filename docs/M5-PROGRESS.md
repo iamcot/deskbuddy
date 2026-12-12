@@ -59,6 +59,14 @@
 - [x] Đánh giá nguồn MCP tài chính chỉ đọc và quyền truy cập
 - [ ] Kiểm thử M8 trên Mac với báo cáo cũ, thiếu nguồn, từ chối cloud và tệp nhiễu ([hướng dẫn](M8-SKILLS.md))
 
+## M8.1 · Trace và kiểm thử trước khi đổi agent
+- [x] Trace trong RAM cho lượt local gần nhất ở chat chính. Chẩn đoán → Hiện menu Developer → Developer → Trace lượt local gần nhất.
+- [x] Giữ bộ 4 câu lọc trước và thêm 8 câu với cả ba tool, không chạy MCP hoặc ghi task.
+- [ ] Chạy `swift test --filter LocalTurnTraceTests`. Bật ba skill rồi chạy `DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter LocalModelEvaluationTests`. Ghi riêng kết quả từng nhóm. Hai ca không gọi tool chỉ xác nhận có văn bản và không gọi tool, chưa chấm nội dung.
+- [ ] So sánh trace khi hỏi “Tôi còn task nào chưa hoàn thành?” và “Mình còn những gì chưa xử lý?”. Kiểm tra tool được phép, app hay model chọn, status đề xuất và sau kiểm tra, số dòng từng trạng thái và bước tổng hợp. Nếu thiếu tool thì kiểm tra router trước. Dùng dữ liệu giả.
+- [ ] M8.2–M8.5 · MCP Manager, Agent Loop, quyền theo skill, MyFin chỉ đọc.
+- [ ] M8.6–M8.8 · context hội thoại, vòng đời model và MyFin ghi có xác nhận.
+
 ## M9 · Phản hồi và dữ liệu
 - [ ] Đánh giá, sửa, chọn lưu, duyệt và xóa mẫu
 - [ ] Lọc dữ liệu nhạy cảm, kiểm tra quyền sử dụng, xuất JSONL và tách tập đánh giá
