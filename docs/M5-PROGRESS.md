@@ -9,9 +9,9 @@
 - [ ] Chạy swift test và thử model thật trên M5
 
 ## M2 · Engine
-- [ ] EngineHost và ClaudeHost giữ tương thích phiên cũ
-- [ ] OllamaHost streaming, hủy và hàng đợi
-- [ ] Settings, chọn endpoint và xác nhận remote
+- [x] Tách EngineHost và ClaudeHost, giữ cấu hình CLI và resume
+- [x] OllamaHost streaming, hủy và hàng đợi
+- [x] Settings, chọn endpoint và xác nhận remote
 - [ ] Kiểm thử hồi quy trên Mac
 
 ## M3 · Session
@@ -47,3 +47,13 @@ swift test
 ```
 
 Kỳ vọng Lan gửi báo cáo thứ Sáu, ngày phát hành chưa chốt. Ghi tổng thời gian, token/s nếu có, memory pressure và swap. Thử lại khi tắt Ollama để kiểm tra báo lỗi, mã thoát khác 0. Lỗi notFound có thể do thiếu model hoặc sai endpoint.
+
+### Kiểm tra M2 trên Mac
+
+Đã kiểm tra cú pháp Swift bằng Tree-sitter, chưa type-check hoặc chạy XCTest. Đã viết EngineHostTests cho NDJSON, thứ tự lượt, hủy, delta đến muộn và Claude qua process giả. M2 chỉ thử Ollama trong cửa sổ riêng, mỗi lượt độc lập. Claude vẫn nhận các tin từ chat chính và scheduler.
+
+1. Chạy swift test, build app. Gửi tin cho Claude, đổi model, mở lại app và kiểm tra resume, ảnh, MCP và quyền như trước.
+2. Trong Cài đặt → Thử Ollama…, giữ 127.0.0.1 và model đã tải. Bấm Thử kết nối. Kiểm tra chữ tiếng Việt đến dần.
+3. Gửi ba câu liên tiếp, hủy câu đầu, kiểm tra hai câu sau đúng thứ tự. Dừng tất cả và đóng cửa sổ giữa lượt, mở lại không còn nội dung cũ.
+4. Thử model không tồn tại, server tắt và URL khác máy. Hủy xác nhận phải không gửi gì. Không thử với dữ liệu thật.
+5. Kiểm tra lại badge, lịch sử, daily summary trên Mac. Chưa chuyển chat chính sang Ollama cho đến khi app quản lý context và tool.

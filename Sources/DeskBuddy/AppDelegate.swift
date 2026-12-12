@@ -3,7 +3,7 @@ import SwiftUI
 import ApplicationServices
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = AppModel()
     private let monitor = StatusMonitor()
     private let permissions = PermissionWatcher()
@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let tokenReporter = TokenReporter.shared
 
     private var panel: MascotPanel!
+    private var ollamaWindow: NSWindow?
     private var statusItem: NSStatusItem!
     private var chatPanel: ChatPanel?
     private var reminderScheduler: ReminderScheduler!
@@ -534,6 +535,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         modelItem.submenu = modelMenu
         settingsMenu.addItem(modelItem)
+        let trial = NSMenuItem(title: "Thử Ollama…", action: #selector(showOllamaTrial), keyEquivalent: "")
+        trial.target = self
+        settingsMenu.addItem(trial)
 
         settingsMenu.addItem(.separator())
 
@@ -645,6 +649,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         brain.restartWithCurrentModel()
         model.showBubble("Brain model: \(alias)")
         rebuildMenu()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow, closing === ollamaWindow {
+            closing.contentViewController = nil
+            ollamaWindow = nil
+        }
+    }
+
+    @objc private func showOllamaTrial() {
+        let window: NSWindow
+        if let existing = ollamaWindow {
+            window = existing
+        } else {
+            window = NSWindow(contentViewController: NSHostingController(rootView: OllamaTrialView()))
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.title = "Cotlet · Ollama"
+            window.setContentSize(NSSize(width: 640, height: 520))
+            window.center()
+            ollamaWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     @objc private func toggleHook() {

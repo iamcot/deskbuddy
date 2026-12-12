@@ -10,9 +10,7 @@ final class BrainSession: @unchecked Sendable {
     var onMessagesChanged: (([ChatMessage]) -> Void)?
     var onError: ((String) -> Void)?
 
-    private var process: Process?
-    private var stdinHandle: FileHandle?
-    private let ioQueue = DispatchQueue(label: "deskbuddy.brain.io", qos: .userInitiated)
+    private var host: (any EngineHost)?
 
     private let claudePath: String
     private let workspace: URL
@@ -35,11 +33,9 @@ final class BrainSession: @unchecked Sendable {
     /// Map tool_use_id → (messageIndex, toolCallIndex) để cập nhật status khi có tool_result.
     private var pendingTools: [String: (Int, Int)] = [:]
 
-    private var buffer = Data()
     private var started = false
     private var startTime = Date()
     private var didRetryFresh = false
-    private var isRestarting = false
 
     /// session-id của bộ não (để StatusMonitor tự loại khỏi danh sách phiên).
     private(set) var brainSessionId: String?
@@ -112,49 +108,31 @@ final class BrainSession: @unchecked Sendable {
         env["ENABLE_TOOL_SEARCH"] = "false"
         p.environment = env
 
-        let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
-        p.standardInput = inPipe
-        p.standardOutput = outPipe
-        p.standardError = errPipe
-        stdinHandle = inPipe.fileHandleForWriting
-
-        outPipe.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let data = h.availableData
-            guard !data.isEmpty else { return }
-            guard let self else { return }
-            self.ioQueue.async { self.ingest(data) }
+        let engine = ClaudeHost(process: p)
+        engine.onEvent = { [weak self] event in self?.handle(event) }
+        engine.onWriteFailure = { [weak self] in
+            self?.onError?("Couldn't send — brain has stopped. Reopen chat to retry.")
         }
-        // stderr → ~/.deskbuddy/logs/brain.log (mở app từ Finder thì console mất hết).
-        errPipe.fileHandleForReading.readabilityHandler = { h in
-            let d = h.availableData
-            if !d.isEmpty, let s = String(data: d, encoding: .utf8) {
-                DiagLog.write("brain", "stderr: \(s.trimmingCharacters(in: .whitespacesAndNewlines))")
-            }
-        }
+        host = engine
         DiagLog.write("brain", "spawn claude=\(claudePath) model=\(Self.model) resume=\(isResume) sid=\(sid.prefix(8))")
 
-        p.terminationHandler = { [weak self] proc in
+        engine.onExit = { [weak self] status in
             guard let self else { return }
-            if self.isRestarting { return }   // ta chủ động dừng → không báo lỗi
             let diedFast = Date().timeIntervalSince(self.startTime) < 5
-            DiagLog.write("brain", "exit status=\(proc.terminationStatus) reason=\(proc.terminationReason.rawValue) diedFast=\(diedFast)")
-            DispatchQueue.main.async {
-                // Thoát sớm (thường do --resume vào session-id không còn) → bỏ id cũ,
-                // tạo phiên mới một lần. Tránh vòng lặp bằng cờ didRetryFresh.
-                if diedFast && !self.didRetryFresh {
-                    self.didRetryFresh = true
-                    UserDefaults.standard.removeObject(forKey: self.sessionIdKey)
-                    self.buffer.removeAll()
-                    self.spawn()
-                    return
-                }
-                self.onError?("Bộ não đã dừng. Gõ /restart hoặc chọn \"Khởi động lại bộ não\" trong menu.")
+            DiagLog.write("brain", "exit status=\(status) diedFast=\(diedFast)")
+            // Thoát sớm (thường do --resume vào session-id không còn) → bỏ id cũ,
+            // tạo phiên mới một lần. Tránh vòng lặp bằng cờ didRetryFresh.
+            if diedFast && !self.didRetryFresh {
+                self.didRetryFresh = true
+                UserDefaults.standard.removeObject(forKey: self.sessionIdKey)
+                self.spawn()
+                return
             }
+            self.onError?("Bộ não đã dừng. Gõ /restart hoặc chọn \"Khởi động lại bộ não\" trong menu.")
         }
 
         do {
-            try p.run()
-            process = p
+            try engine.start()
         } catch {
             DiagLog.write("brain", "spawn FAILED: \(error.localizedDescription)")
             DispatchQueue.main.async { [weak self] in
@@ -164,30 +142,13 @@ final class BrainSession: @unchecked Sendable {
     }
 
     func stop() {
-        isRestarting = true   // tránh terminationHandler báo lỗi khi ta chủ động dừng
-        stdinHandle?.closeFile()
-        if let p = process {
-            p.terminate()
-            // Chờ tối đa 1s, nếu chưa thoát thì SIGKILL.
-            DispatchQueue.global().async {
-                let deadline = Date().addingTimeInterval(1.0)
-                while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
-                if p.isRunning { kill(p.processIdentifier, SIGKILL) }
-            }
-        }
-        process = nil
+        host?.stop()
+        host = nil
     }
 
     /// Đổi model rồi khởi động lại bộ não (giữ nguyên lịch sử qua --resume).
     func restartWithCurrentModel() {
-        isRestarting = true
-        stdinHandle?.closeFile()
-        let old = process
-        process = nil
-        old?.terminationHandler = nil
-        old?.terminate()
-        buffer.removeAll()
-        isRestarting = false
+        stop()
         didRetryFresh = false
         killStaleMCPProcesses()
         spawn()
@@ -299,18 +260,7 @@ final class BrainSession: @unchecked Sendable {
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8)
         else { return }
-        let line = json + "\n"
-        ioQueue.async { [weak self] in
-            guard let self, let handle = self.stdinHandle,
-                  let bytes = line.data(using: .utf8) else { return }
-            do {
-                try handle.write(contentsOf: bytes)
-            } catch {
-                DispatchQueue.main.async {
-                    self.onError?("Couldn't send — brain has stopped. Reopen chat to retry.")
-                }
-            }
-        }
+        host?.send(json)
     }
 
     /// media_type từ đuôi file ảnh.
@@ -321,20 +271,6 @@ final class BrainSession: @unchecked Sendable {
         case "webp":        return "image/webp"
         case "heic", "heif": return "image/heic"
         default:            return "image/jpeg"
-        }
-    }
-
-    // MARK: - Đọc & parse (trên ioQueue)
-
-    private func ingest(_ data: Data) {
-        buffer.append(data)
-        while let nl = buffer.firstIndex(of: 0x0A) {
-            let lineData = buffer.subdata(in: buffer.startIndex..<nl)
-            buffer.removeSubrange(buffer.startIndex...nl)
-            guard !lineData.isEmpty,
-                  let ev = try? JSONDecoder().decode(BrainEvent.self, from: lineData)
-            else { continue }
-            DispatchQueue.main.async { [weak self] in self?.handle(ev) }
         }
     }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// M1 only. No automatic fallback, tools, transcript access or redirects.
+/// Ollama chat transport. No automatic fallback, tools, transcript access or redirects.
 struct OllamaClient: Sendable {
     enum Failure: Error, Equatable {
         case invalidEndpoint, remoteDisabled, invalidSettings
@@ -46,12 +46,12 @@ struct OllamaClient: Sendable {
         self.timeout = timeout
     }
 
-    func request(_ prompt: String) throws -> URLRequest {
+    func request(_ prompt: String, streaming: Bool = false) throws -> URLRequest {
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = [
-            "model": model, "stream": false, "think": false,
+            "model": model, "stream": streaming, "think": false,
             "messages": [["role": "user", "content": prompt]],
             "options": ["num_ctx": context, "temperature": 0.2] as [String: Any]
         ]
@@ -71,16 +71,38 @@ struct OllamaClient: Sendable {
         return reply
     }
 
-    func chat(_ prompt: String) async throws -> Reply {
+    private func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = timeout
         config.httpShouldSetCookies = false
         config.urlCache = nil
-        let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+    }
+
+    func chat(_ prompt: String) async throws -> Reply {
+        let session = makeSession()
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: request(prompt))
         guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
         return try Self.parse(data, status: http.statusCode)
+    }
+
+    /// AsyncBytes.lines reassembles UTF-8 even across TCP packet boundaries.
+    func stream(_ prompt: String, receive: @Sendable (String) async -> Void) async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(for: request(prompt, streaming: true))
+        guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
+        guard http.statusCode != 404 else { throw Failure.notFound }
+        guard (200..<300).contains(http.statusCode) else { throw Failure.http(http.statusCode) }
+        var parser = OllamaStream()
+        for try await line in bytes.lines where !line.isEmpty {
+            try Task.checkCancellation()
+            let delta = try parser.accept(line)
+            if !delta.isEmpty { await receive(delta) }
+            if parser.done { return }
+        }
+        throw Failure.truncated
     }
 
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -89,5 +111,21 @@ struct OllamaClient: Sendable {
                         completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
             completionHandler(nil)
         }
+    }
+}
+
+struct OllamaStream {
+    private(set) var done = false
+    private var hasText = false
+
+    mutating func accept(_ line: String) throws -> String {
+        guard !done, let frame = try? JSONDecoder().decode(OllamaClient.Reply.self, from: Data(line.utf8))
+        else { throw OllamaClient.Failure.malformed }
+        if frame.done_reason == "length" { throw OllamaClient.Failure.truncated }
+        let delta = frame.message.content
+        if !delta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { hasText = true }
+        if frame.done && !hasText { throw OllamaClient.Failure.malformed }
+        done = frame.done
+        return delta
     }
 }

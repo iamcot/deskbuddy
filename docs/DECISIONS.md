@@ -149,3 +149,9 @@
 
 - [Kế hoạch](M5-PLAN.md) và [tiến độ](M5-PROGRESS.md). M1 giữ nguyên BrainSession và SQLite. Đo với biên bản giả trước khi đưa dữ liệu họp thật vào engine mới.
 - Client mặc định loopback, không theo redirect. Endpoint khác cần bật rõ ràng và dùng HTTPS. Probe chỉ gọi loopback. Chưa bật remote trong app, không tự chuyển sang cloud.
+
+## M5 · Hai engine trong M2 (2026-12-12)
+
+- Chủ repo đã cho tiếp tục M2 và push trực tiếp main. Kiểm tra M1 trên Mac còn mở.
+- BrainSession giữ ánh xạ chat, tham số CLI, quyền và resume. ClaudeHost sở hữu process, pipe, buffer từng phiên, bỏ event từ host đã dừng. Bỏ ghi nguyên stderr vì có thể chứa dữ liệu chat. Còn log trạng thái exit.
+- OllamaHost chạy lượt độc lập trong cửa sổ thử để không gửi nhầm ngữ cảnh công ty hoặc đánh dấu thao tác MCP đã chạy. Không lưu prompt vào DB. Chỉ lưu endpoint sau khi hợp lệ, xác nhận lại remote khi mở cửa sổ mới. M3 sẽ dựng lịch sử chung.
