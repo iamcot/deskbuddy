@@ -144,3 +144,8 @@
 - Mở chat trong lúc họp: cửa sổ họp đổi tiêu đề thành `Chat | <tên họp>` (khớp `mainWindowTitle`) và khung phụ đề bị giấu. Luật cũ "không còn cửa sổ cuộc họp 10 s → dừng" nên dừng ghi sau 10 s.
 - Luật mới (`MeetingMonitor.meetingAlive`, có test): đang ghi chỉ dừng khi Teams tắt, hoặc **không còn dấu hiệu cuộc họp nào và không thấy phụ đề** quá 10 s. Còn dấu hiệu họp mà mất phụ đề thì vẫn ghi tiếp (quay lại màn hình họp là đọc tiếp cùng cuộc họp); chỉ dừng khi mất phụ đề quá **15 phút** (trước là 60 s).
 - Bài học: đừng suy ra "hết họp" từ một tín hiệu giao diện (tiêu đề, focus, khung đang hiện). Người dùng chuyển tab/cửa sổ trong Teams là chuyện thường; dừng ghi phải cần mọi tín hiệu cùng tắt.
+
+## M5 · Thử Ollama độc lập (2026-12-12)
+
+- [Kế hoạch](M5-PLAN.md) và [tiến độ](M5-PROGRESS.md). M1 giữ nguyên BrainSession và SQLite. Đo với biên bản giả trước khi đưa dữ liệu họp thật vào engine mới.
+- Client mặc định loopback, không theo redirect. Endpoint khác cần bật rõ ràng và dùng HTTPS. Probe chỉ gọi loopback. Chưa bật remote trong app, không tự chuyển sang cloud.
