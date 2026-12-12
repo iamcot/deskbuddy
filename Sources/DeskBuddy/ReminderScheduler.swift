@@ -16,6 +16,7 @@ final class ReminderScheduler {
 
     // MARK: - Dependencies
     private weak var appModel: AppModel?
+    let jobs: LocalJobs
     private weak var brainSession: BrainSession?
 
     // MARK: - State
@@ -29,6 +30,7 @@ final class ReminderScheduler {
     private var lastBriefDate: String = ""
 
     init(appModel: AppModel, brainSession: BrainSession) {
+        jobs = LocalJobs(brain: brainSession, model: appModel)
         self.appModel = appModel
         self.brainSession = brainSession
         lastBriefDate = UserDefaults.standard.string(forKey: "deskbuddy.lastBriefDate") ?? ""
@@ -97,8 +99,7 @@ final class ReminderScheduler {
             if attempts < 120 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { check() }
             } else {
-                // Timeout — clear + brief anyway
-                self.doClearAndBrief(markDate: markDate)
+                self.appModel?.showBubble("Tổng kết chưa xong. Đã giữ hội thoại cũ.")
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { check() }
@@ -143,6 +144,7 @@ final class ReminderScheduler {
     }
 
     func stop() {
+        jobs.stop()
         timer?.cancel()
         timer = nil
     }
@@ -150,6 +152,7 @@ final class ReminderScheduler {
     // MARK: - Tick
 
     private func tick() {
+        jobs.tick()
         guard let model = appModel else { return }
         // Dọn nudges cũ hơn 1 giờ.
         let now = Date()

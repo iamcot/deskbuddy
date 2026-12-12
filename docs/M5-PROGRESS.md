@@ -20,9 +20,9 @@
 - [ ] Kiểm tra restart, trùng tin và rollback
 
 ## M4 · Job
-- [ ] Queue bền vững, ưu tiên chat, phục hồi
-- [ ] Summary độc lập và đổi ngày an toàn
-- [ ] Phân tích họp theo đoạn kèm dẫn chứng
+- [x] Queue bền vững, ưu tiên chat, phục hồi
+- [x] Summary local độc lập, giữ chat khi đổi ngày
+- [x] Phân tích họp theo đoạn kèm dẫn chứng
 - [ ] Thử timeout, restart và họp dài
 
 ## M5 · Skills và MCP
@@ -67,3 +67,9 @@ Kỳ vọng Lan gửi báo cáo thứ Sáu, ngày phát hành chưa chốt. Ghi 
 3. Nhập “Mã dự án thử là MÂY-27”, đợi xong, mở lại app và hỏi “Mã vừa rồi là gì?”. Kiểm tra đúng thứ tự, không lặp. Hủy giữa lượt và thử lại khi server tắt. Không có fallback sang Claude.
 4. Trong local, kiểm tra nhắc đã lưu vẫn hiện. Tác vụ MCP, extension và tự tóm tắt họp chưa chạy. Chuyển về Claude bằng tay, xác nhận resume đúng phiên. Nội dung local không tự chép vào prompt Claude.
 5. Kiểm tra Xóa trên hội thoại giả. Xóa local bỏ lịch sử SQLite hiện tại, không xóa JSONL Claude. Để kiểm tra migration lỗi, dùng ConversationTests với DB tạm, không chỉnh DB thật.
+
+### M4 · Kiểm tra background trên Mac
+
+- Đã chạy SQL SQLite cho trùng khóa, khôi phục trạng thái running, backoff, giới hạn ba lần, retry thủ công, hoàn tất. Tree-sitter đọc được mã Swift. Chưa chạy XCTest hay Ollama thật.
+- Chọn local, kết thúc họp có phụ đề. Kiểm tra ~/.deskbuddy/meetings/<id>_summary.md có dẫn chứng. Thử chat giữa các đoạn, đóng rồi mở lại app khi đang tóm tắt. Job sẽ chạy lại từ đầu.
+- Dừng Ollama, kiểm tra lịch sử còn nguyên và dùng Cài đặt → Thử lại tóm tắt local bị lỗi sau ba lần. Qua ngày mới kiểm tra ~/.deskbuddy/daily/YYYY-MM-DD-local.md cho ngày hôm qua nếu có lượt local đã lưu.

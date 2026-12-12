@@ -79,10 +79,15 @@ struct OllamaClient: Sendable {
         return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     }
 
-    func chat(_ prompt: String) async throws -> Reply {
+    func chat(_ prompt: String, json: Bool = false) async throws -> Reply {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request(prompt))
+        var req = try request(prompt)
+        if json, let data = req.httpBody, var body = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            body["format"] = "json"
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
         return try Self.parse(data, status: http.statusCode)
     }

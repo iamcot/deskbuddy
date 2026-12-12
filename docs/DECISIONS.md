@@ -162,3 +162,8 @@
 - ID hội thoại tách khỏi ID resume Claude. Lưu ID tin, thứ tự và nội dung Codable sau lượt kết thúc. Xóa chat xóa các hàng liên quan. App chỉ import transcript phiên hiện tại nếu SQLite chưa có lịch sử.
 - Chọn qwen3:30b trong chat chính dùng loopback cố định. Tóm tắt bàn giao ngắn và các cặp tin gần nhất theo ngân sách byte, bỏ lượt lỗi và ảnh. Không chuyển lượt local lên Claude khi đổi ngược. Claude vẫn mặc định khi chưa chọn.
 - Theo yêu cầu ưu tiên local, không khởi động brain Claude ở chế độ local. Nhắc việc dùng Swift, brief liệt kê task. Tạm ngưng lịch extension và tự động hóa cần MCP đến M4/M5. M5 phải kiểm tra model tự chọn list_tasks qua tools/call, chặn argument sai và không thực hiện lại thao tác ghi khi timeout.
+
+## M4 · Tóm tắt local
+
+- Hàng đợi local_jobs bổ sung trong inbox.db chỉ lưu tham chiếu. Worker chạy khi chọn local. Khi đổi model, dừng và đưa job chưa xong về pending. Sau crash chạy lại từ đầu. File được ghi nguyên tử trước khi đánh dấu xong.
+- Đọc chat local ngày hôm qua từ SQLite, không tự xóa hội thoại hoặc chuyển sang Claude. Lưu tệp riêng để không trộn với daily của Claude. Tóm tắt họp là Markdown có trích dẫn, không tự ghi task hoặc inbox từ lời người họp. Phần topic do model viết vẫn cần đối chiếu nguồn.

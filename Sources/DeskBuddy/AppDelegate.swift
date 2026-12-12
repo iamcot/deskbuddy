@@ -239,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             }
             if BrainSession.isLocal {
-                self.model.showBubble("Đã dừng ghi. Chưa hỗ trợ tóm tắt tự động trong chế độ local.")
+                self.reminderScheduler.jobs.meeting(meetingId)
                 return
             }
             // Phase D — summary + add to inbox
@@ -544,6 +544,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let trial = NSMenuItem(title: "Thử Ollama…", action: #selector(showOllamaTrial), keyEquivalent: "")
         trial.target = self
         settingsMenu.addItem(trial)
+        if BrainSession.isLocal {
+            let retry = NSMenuItem(title: "Thử lại tóm tắt local bị lỗi", action: #selector(retrySummaries), keyEquivalent: "")
+            retry.target = self
+            settingsMenu.addItem(retry)
+        }
 
         settingsMenu.addItem(.separator())
 
@@ -658,7 +663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let alert = NSAlert()
             alert.messageText = alias == BrainSession.localAlias ? "Chat với Qwen3 30B trên Mac?" : "Quay lại Claude?"
             alert.informativeText = alias == BrainSession.localAlias
-                ? "Gửi tin nhắn và các lượt gần đây đến Ollama tại 127.0.0.1. Chỉ hỗ trợ văn bản. MCP, tóm tắt họp tự động và lịch extension tạm dừng. Nhắc việc đã lưu vẫn chạy."
+                ? "Gửi tin nhắn và các lượt gần đây đến Ollama tại 127.0.0.1. Chỉ hỗ trợ văn bản. Họp và tổng kết ngày dùng Ollama. MCP và lịch extension tạm dừng. Nhắc việc đã lưu vẫn chạy."
                 : "Các tin tiếp theo và tác vụ nền sẽ dùng Claude. Lượt chat local chỉ hiển thị trong ứng dụng, không tự gửi sang Claude."
             alert.addButton(withTitle: "Tiếp tục")
             alert.addButton(withTitle: "Hủy")
@@ -667,6 +672,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         BrainSession.setModel(alias)
         model.brainModel = alias
         brain.restartWithCurrentModel()
+        reminderScheduler.jobs.tick()
         model.showBubble("Brain model: \(alias)")
         rebuildMenu()
     }
@@ -676,6 +682,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             closing.contentViewController = nil
             ollamaWindow = nil
         }
+    }
+
+    @objc private func retrySummaries() {
+        MeetingStore.shared.retryFailedJobs()
+        reminderScheduler.jobs.tick()
     }
 
     @objc private func showOllamaTrial() {

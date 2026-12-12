@@ -624,3 +624,98 @@ extension MeetingStore {
         }
     }
 }
+
+// Single local worker. Keep references only, so deleting source rows also removes inputs.
+extension MeetingStore {
+    func prepareJobs() -> Bool {
+        queue.sync {
+            exec("""
+            CREATE TABLE IF NOT EXISTS local_jobs(
+                id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'pending',
+                attempts INTEGER NOT NULL DEFAULT 0, available INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(kind,source,revision)
+            );
+            UPDATE local_jobs SET state='pending' WHERE state='running';
+            """)
+        }
+    }
+
+    @discardableResult
+    func enqueueJob(kind: String, source: String) -> Bool {
+        queue.sync {
+            chatWrite("INSERT OR IGNORE INTO local_jobs(kind,source) VALUES(?,?)", [kind, source])
+        }
+    }
+
+    func nextJob() -> SummaryJob? {
+        queue.sync {
+            var st: OpaquePointer?
+            let sql = """
+            SELECT id,kind,source FROM local_jobs
+            WHERE state='pending' AND available<=unixepoch() ORDER BY id LIMIT 1
+            """
+            guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return nil }
+            defer { sqlite3_finalize(st) }
+            guard sqlite3_step(st) == SQLITE_ROW else { return nil }
+            let job = SummaryJob(id: sqlite3_column_int64(st, 0),
+                kind: String(cString: sqlite3_column_text(st, 1)), source: String(cString: sqlite3_column_text(st, 2)))
+            guard chatWrite("UPDATE local_jobs SET state='running' WHERE id=? AND state='pending'", [String(job.id)]),
+                  sqlite3_changes(db) == 1 else { return nil }
+            return job
+        }
+    }
+
+    @discardableResult
+    func finishJob(_ job: SummaryJob, outcome: SummaryJob.Outcome) -> Bool {
+        queue.sync {
+            let id = String(job.id)
+            switch outcome {
+            case .pause:
+                return chatWrite("UPDATE local_jobs SET state='pending' WHERE id=?", [id])
+            case .failure:
+                return chatWrite("""
+                    UPDATE local_jobs SET attempts=attempts+1,available=unixepoch()+60*(attempts+1),
+                    state=CASE WHEN attempts>=2 THEN 'failed' ELSE 'pending' END WHERE id=?
+                    """, [id])
+            case .success:
+                guard exec("BEGIN IMMEDIATE") else { return false }
+                defer { if sqlite3_get_autocommit(db) == 0 { exec("ROLLBACK") } }
+                if job.kind == "meeting",
+                   !chatWrite("UPDATE meetings SET status='summarized' WHERE id=?", [job.source]) { return false }
+                return chatWrite("UPDATE local_jobs SET state='done' WHERE id=?", [id]) && exec("COMMIT")
+            }
+        }
+    }
+
+    func retryFailedJobs() {
+        queue.sync { _ = exec("UPDATE local_jobs SET state='pending',attempts=0,available=0 WHERE state='failed'") }
+    }
+
+    func summaryLines(_ job: SummaryJob) -> [String]? {
+        queue.sync {
+            let meeting = job.kind == "meeting"
+            let sql = meeting
+                ? "SELECT start_ts,coalesce(speaker,''),text FROM meeting_lines WHERE meeting_id=? ORDER BY start_ts,id"
+                : "SELECT created_at,role,body FROM chat_messages WHERE date(created_at,'unixepoch','localtime')=? AND status='complete' ORDER BY created_at,rowid"
+            var st: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return nil }
+            defer { sqlite3_finalize(st) }
+            bind(st, 1, job.source)
+            var lines: [String] = []
+            while true {
+                let code = sqlite3_step(st)
+                if code == SQLITE_DONE { return lines }
+                guard code == SQLITE_ROW else { return nil }
+                func col(_ i: Int32) -> String { String(cString: sqlite3_column_text(st, i)) }
+                if meeting {
+                    lines.append("\(col(0)) \(col(1)): \(col(2))")
+                } else {
+                    guard let m = try? JSONDecoder().decode(ChatMessage.self, from: Data(col(2).utf8))
+                    else { return nil }
+                    if m.localModel != nil { lines.append("\(iso(m.time)) \(col(1)): \(m.text)") }
+                }
+            }
+        }
+    }
+}
