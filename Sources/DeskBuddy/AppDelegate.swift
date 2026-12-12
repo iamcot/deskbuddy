@@ -1105,6 +1105,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWorkspace.shared.open(DiagLog.logsDir)
     }
 
+    private var registry = MCPToolRegistry()
+    private var inspectingServer: String?
+
+    @objc private func inspectMCP(_ item: NSMenuItem) {
+        guard inspectingServer == nil, let name = item.representedObject as? String else { return }
+        let server: MCPManager.Server
+        do { server = try MCPManager.configured(name) }
+        catch {
+            model.showBubble("Không đọc được cấu hình stdio hoặc không tìm thấy chương trình MCP.")
+            return
+        }
+        if name != Extensions.reservedServer {
+            let confirm = NSAlert()
+            confirm.messageText = "Chạy extension " + name + "?"
+            confirm.informativeText = server.executable.path + "\nChỉ kiểm tra nếu bạn tin cậy cấu hình mcp.json. Chương trình chạy với quyền người dùng. DeskBuddy chỉ yêu cầu danh sách tool."
+            confirm.addButton(withTitle: "Hủy")
+            confirm.addButton(withTitle: "Kiểm tra")
+            guard confirm.runModal() == .alertSecondButtonReturn else { return }
+        }
+        inspectingServer = name
+        rebuildMenu()
+        Task { @MainActor in
+            defer { inspectingServer = nil; rebuildMenu() }
+            let alert = NSAlert()
+            do {
+                let entries = try await MCPManager.discover(server)
+                try registry.replace(server: name, with: entries)
+                let names = registry.tools.keys.filter { $0.server == name }.map { $0.name }.sorted()
+                alert.messageText = name + " · " + String(names.count) + " tool"
+                alert.informativeText = "Đã đọc tools/list. Quyền gọi tool local giữ nguyên."
+                let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 410, height: 260))
+                let text = NSTextView(frame: scroll.bounds)
+                text.isEditable = false
+                text.isVerticallyResizable = true
+                text.string = names.joined(separator: "\n")
+                scroll.documentView = text
+                scroll.hasVerticalScroller = true
+                alert.accessoryView = scroll
+            } catch {
+                try? registry.replace(server: name, with: [])
+                alert.messageText = "Không đọc được tool · " + name
+                alert.informativeText = (error as? MCPManager.Failure)?.rawValue ?? "Kiểm tra đường dẫn, quyền chạy và cấu hình server."
+            }
+            alert.runModal()
+        }
+    }
+
     private func makeDeveloperMenuItem() -> NSMenuItem {
         let debugItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
         let debugMenu = NSMenu()
@@ -1113,6 +1160,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             mi.target = self
             debugMenu.addItem(mi)
         }
+        let check = NSMenuItem(title: inspectingServer.map { "Đang kiểm tra " + $0 } ?? "Kiểm tra MCP", action: nil, keyEquivalent: "")
+        let servers = NSMenu()
+        for name in [Extensions.reservedServer] + Extensions.mcp().servers.keys.sorted() {
+            let option = NSMenuItem(title: name, action: #selector(inspectMCP(_:)), keyEquivalent: "")
+            option.target = self
+            option.representedObject = name
+            servers.addItem(option)
+        }
+        check.submenu = servers
+        debugMenu.addItem(check)
         add("Trace lượt local gần nhất", #selector(showLocalTrace))
         add("Sprite Gallery", #selector(debugOpenGallery))
         debugMenu.addItem(.separator())

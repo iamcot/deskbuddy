@@ -68,7 +68,15 @@
 - [ ] Khi cần xem câu trả lời textOnly của ca giả lập, thêm `DESKBUDDY_EVAL_PREVIEW=1` trước lệnh. So sánh cùng lần chạy bằng `DESKBUDDY_COMPARE_POLICY=1 DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter LocalModelEvaluationTests.testFullCatalog`. Kiểm tra cả testFullCatalog và testFullCatalogReadPolicy. Cùng 8 ca, seed 42 và giờ tham chiếu, B bổ sung chỉ dẫn đọc. Chấm riêng từng nhóm. Các lần chạy trước chưa cố định seed.
 - [ ] Sau sửa prompt, chạy `swift test --filter LocalTurnTraceTests`. Bật ba skill rồi chạy `DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter LocalModelEvaluationTests`. Ghi riêng kết quả từng nhóm. Hai ca không gọi tool chỉ xác nhận có văn bản và không gọi tool, chưa chấm nội dung.
 - [ ] So sánh trace khi hỏi “Tôi còn task nào chưa hoàn thành?” và “Mình còn những gì chưa xử lý?”. Kiểm tra tool được phép, app hay model chọn, status đề xuất và sau kiểm tra, số dòng từng trạng thái và bước tổng hợp. Nếu thiếu tool thì kiểm tra router trước. Dùng dữ liệu giả.
-- [ ] M8.2–M8.5 · MCP Manager, Agent Loop, quyền theo skill, MyFin chỉ đọc.
+
+## M8.2 · MCP Manager và Tool Registry
+- [x] Khám phá stdio theo yêu cầu, phân trang tools/list, giữ schema trong RAM theo cặp server và tool. Không mở quyền gọi extension.
+- [x] Dùng chung kết nối stdio cho DeskBuddyMCP với cơ chế xác nhận ghi hiện tại. Mỗi phiên đóng sau thao tác.
+- [x] Viết test khung JSON-RPC, phân trang, trùng tên, cấu hình và khám phá binary đã build.
+- [ ] Trên Mac chạy `swift build --product DeskBuddyMCP && swift test --filter MCPManagerTests`. Kiểm tra testBuiltServerDiscovery có chạy hay bị skip.
+- [ ] Build app. Chẩn đoán → Hiện menu Developer → Developer → Kiểm tra MCP. Chọn deskbuddy, xác nhận có list_tasks, get_saved_calendar, add_task. Chọn myfin nếu đang dùng stdio, kiểm tra finance_overview. Chat local vẫn chỉ được dùng ba tool cũ.
+- [ ] Thử lại xem việc đang mở và hủy tạo nhắc việc. Không gọi tool khi hủy. HTTP và phiên kết nối lâu dài chưa triển khai.
+- [ ] M8.3–M8.5 · Agent Loop, quyền theo skill, MyFin chỉ đọc.
 - [ ] M8.6–M8.8 · context hội thoại, vòng đời model và MyFin ghi có xác nhận.
 
 ## M9 · Phản hồi và dữ liệu

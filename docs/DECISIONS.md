@@ -194,3 +194,9 @@ Probe cho thấy think=false vẫn có thể nhận tiền tố chỉ có thẻ 
 Trace chỉ giữ lượt chat local gần nhất trong RAM. Không thêm trace vào SQLite, log, prompt hay báo cáo chẩn đoán. Chỉ dùng tên model và tool trong danh mục, trạng thái task hợp lệ, số lượng và thời gian. Tách đề xuất ban đầu khỏi tham số app thực dùng. Không suy ra nguồn lỗi từ lời trả lời cuối.
 
 Benchmark so sánh bộ lọc hiện hành với việc cấp cả ba tool cho cùng model. Giữ nguyên prompt hiện hành để đo cả lỗi gọi tool thừa. Đoạn này chưa thay đổi quyền, chưa mở extension và chưa thay đổi cách chạy MCP.
+
+### M8.2 · Khám phá tool tách khỏi quyền thực thi
+
+Dùng client stdio Swift sẵn có, không thêm dependency. Menu Developer đọc danh sách server từ cấu hình. Chỉ chạy process extension sau khi người dùng chọn và xác nhận chương trình. Việc chạy một chương trình có thể có tác động riêng ngay khi khởi động. Danh sách chỉ phản ánh lần kiểm tra vừa xong. Không dùng mô tả tool do extension cung cấp làm chỉ dẫn hệ thống, không chuyển allowedTools của Claude thành quyền local.
+
+Registry giữ tên theo cặp server và tool, mô tả và inputSchema dạng JSON trong RAM. Phiên stdio dùng chung cho initialize, notifications/initialized và các trang tools/list, giới hạn 15 giây đợi phản hồi, 4 MiB đầu vào, 32 trang và 1024 tool. Chỉ adapter DeskBuddyMCP có tools/call sau kiểm tra quyền cũ. Mỗi lượt ghi có process riêng để giữ mã thao tác độc lập. Không tự retry ghi.
