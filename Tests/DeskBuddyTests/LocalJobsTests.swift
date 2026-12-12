@@ -2,6 +2,15 @@ import XCTest
 @testable import DeskBuddy
 
 final class LocalJobsTests: XCTestCase {
+    func testPromiseDoesNotBecomeCompletion() throws {
+        let response = #"{"items":[{"topic":"Lan đã gửi báo cáo","line":1}]}"#
+        let line = "Lan nhận gửi báo cáo vào thứ Sáu."
+        var seen = Set<String>()
+        let output = try SummaryJob.render(response, lines: [line], seen: &seen)
+        XCTAssertTrue(try XCTUnwrap(output.first).contains(line))
+        XCTAssertFalse(output.joined().contains("đã gửi"))
+    }
+
     func testRestartAndRetry() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -2,6 +2,9 @@ import Foundation
 
 /// Ollama chat transport. No automatic fallback, tools, transcript access or redirects.
 struct OllamaClient: Sendable {
+    static let defaultModel = "qwen3:30b-instruct"
+    static let evidenceRule = "Chỉ ghi đã hoàn thành khi nguồn xác nhận rõ. Nhận làm, dự kiến và hạn chót là cam kết. Giữ nguyên trạng thái chưa chốt, chưa rõ hoặc chưa thực hiện."
+
     enum Failure: Error, Equatable {
         case invalidEndpoint, remoteDisabled, invalidSettings
         case notFound, http(Int), malformed, truncated
@@ -31,7 +34,7 @@ struct OllamaClient: Sendable {
     private let timeout: TimeInterval
 
     init(endpoint: String = "http://127.0.0.1:11434", allowRemote: Bool = false,
-         model: String = "qwen3:14b", context: Int = 8192, timeout: TimeInterval = 120) throws {
+         model: String = OllamaClient.defaultModel, context: Int = 32768, timeout: TimeInterval = 120) throws {
         guard let parts = URLComponents(string: endpoint),
               let host = parts.host?.lowercased(), !host.isEmpty,
               let scheme = parts.scheme, ["http", "https"].contains(scheme),
@@ -72,6 +75,7 @@ struct OllamaClient: Sendable {
             "messages": history + [["role": "user", "content": userPrompt(prompt)]],
             "options": ["num_ctx": context, "temperature": 0.2] as [String: Any]
         ]
+        if isLocalEndpoint { body["keep_alive"] = "30m" }
         if !isQwenInstruct { body["think"] = false }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         return req
@@ -112,6 +116,15 @@ struct OllamaClient: Sendable {
         let (data, response) = try await session.data(from: tags)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.malformed }
         return try JSONDecoder().decode(Catalog.self, from: data).models.contains { $0.name == model }
+    }
+
+    func warmUp() async throws {
+        guard isLocalEndpoint else { throw Failure.remoteDisabled }
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "model": model, "messages": [[String: String]](), "stream": false,
+            "keep_alive": "30m", "options": ["num_ctx": context]
+        ] as [String: Any])
+        _ = try await agentResponse(payload)
     }
 
     func agentResponse(_ body: Data) async throws -> Data {

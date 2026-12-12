@@ -9,10 +9,11 @@ final class OllamaClientTests: XCTestCase {
         let data = try XCTUnwrap(request.httpBody)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(body["stream"] as? Bool, false)
-        XCTAssertEqual(body["model"] as? String, "qwen3:14b")
-        XCTAssertEqual((body["messages"] as? [[String: String]])?.first?["content"], "Chào\n/no_think")
-        XCTAssertEqual(body["think"] as? Bool, false)
-        XCTAssertEqual((body["options"] as? [String: Any])?["num_ctx"] as? Int, 8192)
+        XCTAssertEqual(body["model"] as? String, "qwen3:30b-instruct")
+        XCTAssertEqual((body["messages"] as? [[String: String]])?.first?["content"], "Chào")
+        XCTAssertNil(body["think"])
+        XCTAssertEqual(body["keep_alive"] as? String, "30m")
+        XCTAssertEqual((body["options"] as? [String: Any])?["num_ctx"] as? Int, 32768)
     }
 
     func testQwenInstructUsesNativePrompt() throws {

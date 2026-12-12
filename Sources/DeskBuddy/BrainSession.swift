@@ -10,7 +10,8 @@ final class BrainSession: @unchecked Sendable {
     var onMessagesChanged: (([ChatMessage]) -> Void)?
     var onError: ((String) -> Void)?
 
-    static let localAlias = "qwen3:30b"
+    static let localAlias = OllamaClient.defaultModel
+    static let thinkingAlias = "qwen3:30b"
     static var isLocal: Bool { ModelRouter.localRuntime(model) }
     private var routedTask: Task<Void, Never>?
     private var routedTurn: UUID?
@@ -30,9 +31,16 @@ final class BrainSession: @unchecked Sendable {
     /// Model của bộ não (alias claude: sonnet/opus/fable). Mặc định sonnet cho rẻ —
     /// chat điều phối + tóm tắt không cần Opus.
     static var model: String {
-        UserDefaults.standard.string(forKey: modelKey) ?? "sonnet"
+        let defaults = UserDefaults.standard
+        let saved = defaults.string(forKey: modelKey) ?? "sonnet"
+        // Before Instruct, this tag was the only fixed local option.
+        if saved == thinkingAlias && !defaults.bool(forKey: "deskbuddy.brain.explicitThinking") {
+            return localAlias
+        }
+        return saved
     }
     static func setModel(_ m: String) {
+        UserDefaults.standard.set(m == thinkingAlias, forKey: "deskbuddy.brain.explicitThinking")
         UserDefaults.standard.set(m, forKey: modelKey)
     }
 
@@ -79,6 +87,11 @@ final class BrainSession: @unchecked Sendable {
     private func spawn() {
         guard !Self.isLocal else {
             brainSessionId = nil
+            let target = Self.model == Self.thinkingAlias ? Self.thinkingAlias : Self.localAlias
+            Task {
+                do { try await OllamaClient(model: target).warmUp() }
+                catch { DiagLog.write("brain", "Ollama warm-up unavailable") }
+            }
             return
         }
         startTime = Date()
@@ -259,7 +272,7 @@ final class BrainSession: @unchecked Sendable {
         }
         var history: [[String: String]] = (route.isCloud || route.isInvestment) ? [] : LocalContext.history(messages, prompt: text)
         history.insert(["role":"system", "content": route.isInvestment ? guide : Self.nowStamp() +
-            " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. Reply in the user's language."], at: 0)
+            " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
         let id = UUID()
         routedTurn = id
         var question = ChatMessage(role: .user, text: display ?? text)

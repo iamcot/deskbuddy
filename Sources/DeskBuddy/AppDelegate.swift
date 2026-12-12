@@ -536,7 +536,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let modelItem = NSMenuItem(title: "Model của bộ não", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for (label, alias) in [("Auto · theo tác vụ", ModelRouter.auto), ("Chỉ local · chặn cloud", ModelRouter.only), ("Ollama · Qwen3 30B (local)", BrainSession.localAlias), ("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
+        for (label, alias) in [("Auto · theo tác vụ", ModelRouter.auto), ("Chỉ local · chặn cloud", ModelRouter.only), ("Ollama · Qwen3 30B Instruct", BrainSession.localAlias), ("Ollama · Qwen3 30B Thinking", BrainSession.thinkingAlias), ("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
@@ -564,7 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let cliAvailable = FileManager.default.isExecutableFile(atPath: BrainSession.findClaude())
         modelMenu.addItem(withTitle: cliAvailable ? "Claude CLI · đã cài" : "Claude CLI · chưa tìm thấy", action: nil, keyEquivalent: "")
         modelMenu.addItem(withTitle: "Codex · chưa có adapter", action: nil, keyEquivalent: "")
-        let check = NSMenuItem(title: "Kiểm tra Ollama · Qwen3 30B", action: #selector(checkLocalModel), keyEquivalent: "")
+        let check = NSMenuItem(title: "Kiểm tra Ollama · Qwen3 30B Instruct", action: #selector(checkLocalModel), keyEquivalent: "")
         check.target = self
         modelMenu.addItem(check)
         modelItem.submenu = modelMenu
@@ -736,7 +736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do {
                 let client = try OllamaClient(model: BrainSession.localAlias, timeout: 5)
                 let installed = try await client.installed()
-                model.showBubble(installed ? "Ollama · qwen3:30b đã cài" : "Ollama đang chạy, chưa thấy qwen3:30b.")
+                model.showBubble(installed ? "Ollama · qwen3:30b-instruct đã cài" : "Ollama đang chạy, chưa thấy qwen3:30b-instruct.")
             } catch {
                 model.showBubble("Không kết nối được Ollama tại 127.0.0.1:11434.")
             }
@@ -785,7 +785,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case ModelRouter.auto:
                 alert.messageText = "Bật Auto?"
                 alert.informativeText = "Qwen xử lý chat nội bộ, lịch và nhắc việc. Đầu tư và nghiên cứu theo ánh xạ Auto. Mỗi lượt cloud đều cần duyệt. Tóm tắt họp và ngày dùng Ollama."
-            case ModelRouter.only, BrainSession.localAlias:
+            case ModelRouter.only, BrainSession.localAlias, BrainSession.thinkingAlias:
                 alert.messageText = "Dùng Qwen3 30B trên Mac?"
                 let policy = alias == ModelRouter.only ? "Chặn cả @opus và @sonnet." : "@opus và @sonnet cần duyệt từng lượt."
                 alert.informativeText = "Ollama tại 127.0.0.1 nhận các lượt gần đây, họp và tổng kết ngày. MCP đọc task, lịch đã lưu và tạo nhắc việc sau khi duyệt. Lịch extension tạm dừng. " + policy

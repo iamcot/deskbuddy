@@ -14,7 +14,7 @@ struct ModelRoute: Codable, Equatable, Sendable {
 enum ModelRouter {
     static let auto = "auto"
     static let only = "local-only"
-    static let choices = [BrainSession.localAlias, "opus", "sonnet"]
+    static let choices = [BrainSession.localAlias, BrainSession.thinkingAlias, "opus", "sonnet"]
     enum Category: String, CaseIterable {
         case investment = "Đầu tư"
         case research = "Nghiên cứu"
@@ -43,7 +43,7 @@ enum ModelRouter {
     }
 
     static func localRuntime(_ mode: String) -> Bool {
-        [auto, only, BrainSession.localAlias].contains(mode)
+        [auto, only, BrainSession.localAlias, BrainSession.thinkingAlias].contains(mode)
     }
 
     static func sensitive(_ text: String) -> Bool {
@@ -89,7 +89,7 @@ enum ModelRouter {
             definitions.append(definition)
         }
         let local = BrainSession.localAlias
-        var model = local
+        var model = mode == BrainSession.thinkingAlias ? mode : local
         var reason = "Model cố định"
         if explicit {
             model = tag == "@local" ? local : String(tag.dropFirst())

@@ -18,10 +18,16 @@ final class ModelRouterTests: XCTestCase {
             return nil
         }
         guard routes.count == 3 else { return XCTFail() }
-        XCTAssertEqual(routes.map { $0.model }, ["qwen3:30b", "opus", "qwen3:30b"])
+        XCTAssertEqual(routes.map { $0.model }, ["qwen3:30b-instruct", "opus", "qwen3:30b-instruct"])
         XCTAssertTrue(ModelRouter.localRuntime("auto"))
         XCTAssertEqual(routes[1].allowedSkills, [])
         XCTAssertEqual(routes[2].allowedSkills, ["add_task"])
+    }
+
+    func testFixedThinkingStaysLocal() {
+        guard case .turn(let route, _) = decide("Xin chào", "qwen3:30b") else { return XCTFail() }
+        XCTAssertFalse(route.isCloud)
+        XCTAssertEqual(route.model, "qwen3:30b")
     }
 
     func testRulesAndPrivacy() throws {

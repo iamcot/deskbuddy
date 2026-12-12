@@ -4,7 +4,7 @@ import Foundation
 struct SkillDefinition: Sendable {
     static let investment = "investment-analysis"
     static let ids = [investment] + LocalSkill.allCases.map { $0.rawValue }
-    static let localModels = [BrainSession.localAlias, "qwen3:14b"]
+    static let localModels = [BrainSession.localAlias, BrainSession.thinkingAlias, "qwen3:14b"]
     let id: String
     let instructions: String
     let suggested: String

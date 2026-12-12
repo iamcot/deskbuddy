@@ -36,8 +36,8 @@ Mỗi mốc chạy swift test trên macOS và cập nhật checklist bằng bằ
 
 | Tác vụ | Cấu hình Auto đề xuất | Dữ liệu được dùng |
 |---|---|---|
-| Chat, lịch, task, reminder | Ollama · qwen3:30b | Các lượt liên quan và tool đã cấp quyền |
-| Họp và tổng kết ngày | Ollama · qwen3:30b | Chỉ local, giữ hàng đợi M4 |
+| Chat, lịch, task, reminder | Ollama · qwen3:30b-instruct | Các lượt liên quan và tool đã cấp quyền |
+| Họp và tổng kết ngày | Ollama · qwen3:30b-instruct | Chỉ local, giữ hàng đợi M4 |
 | Phân tích đầu tư | Claude CLI · Opus | Câu hỏi và tài liệu đã chọn, sau khi duyệt |
 | Nghiên cứu chuyên sâu | Claude CLI · Sonnet | Nguồn người dùng chọn, sau khi duyệt |
 | Coding | Codex, tùy chọn | Chỉ bật khi có adapter và kiểm thử kết nối |

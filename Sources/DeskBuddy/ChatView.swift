@@ -137,7 +137,8 @@ struct ChatView: View {
         Menu {
             Button("Auto · theo tác vụ") { onSelectModel(ModelRouter.auto) }
             Button("Chỉ local · chặn cloud") { onSelectModel(ModelRouter.only) }
-            Button("Ollama · Qwen3 30B (local)") { onSelectModel(BrainSession.localAlias) }
+            Button("Ollama · Qwen3 30B Thinking") { onSelectModel(BrainSession.thinkingAlias) }
+            Button("Ollama · Qwen3 30B Instruct") { onSelectModel(BrainSession.localAlias) }
             if model.chat.last?.streaming == true, model.chat.last?.route?.reason != "Phiên Claude cố định" {
                 Button("Hủy lượt này") { model.cancelLocal?() }
             }

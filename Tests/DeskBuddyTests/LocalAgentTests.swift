@@ -19,6 +19,17 @@ final class LocalAgentTests: XCTestCase {
         XCTAssertThrowsError(try LocalCall(name: "list_tasks", arguments: ["status":"unknown"]).validated(for: [.tasks]))
     }
 
+    func testTaskStatus() {
+        let all = LocalCall(name: "list_tasks", arguments: [:])
+        for prompt in ["Tôi còn task nào chưa hoàn thành?", "Việc cần làm", "Task đang mở"] {
+            XCTAssertEqual(LocalAgent.taskFilter(all, prompt: prompt).arguments, ["status": "active"])
+        }
+        XCTAssertEqual(LocalAgent.taskFilter(all, prompt: "Task đã bỏ qua").arguments["status"], "skipped")
+        XCTAssertEqual(LocalAgent.taskFilter(all, prompt: "Task đã hoàn thành").arguments["status"], "done")
+        XCTAssertTrue(LocalAgent.taskFilter(all, prompt: "Tất cả task").arguments.isEmpty)
+        XCTAssertTrue(LocalAgent.taskFilter(all, prompt: "Task đang mở và đã xong").arguments.isEmpty)
+    }
+
     func testBoundedLoop() throws {
         let tool = #"{"function":{"name":"list_tasks","arguments":{}}}"#
         for calls in ["", tool + "," + tool] {

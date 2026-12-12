@@ -28,7 +28,7 @@ struct OllamaTrialView: View {
                 GridRow {
                     Text("Model")
                     TextField(BrainSession.localAlias, text: $model)
-                    Button("Dùng 30B") { model = BrainSession.localAlias }
+                    Button("Dùng Instruct") { model = BrainSession.localAlias }
                         .disabled(model == BrainSession.localAlias)
                 }
             }
