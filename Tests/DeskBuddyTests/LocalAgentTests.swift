@@ -19,6 +19,21 @@ final class LocalAgentTests: XCTestCase {
         XCTAssertThrowsError(try LocalCall(name: "list_tasks", arguments: ["status":"unknown"]).validated(for: [.tasks]))
     }
 
+    func testOpenTaskRouteInVietnamese() throws {
+        for prompt in ["Hiện tại còn những tác vụ nào chưa hoàn thành?", "Tôi còn task nào chưa xong?",
+                       "Nhiệm vụ nào đang mở?"] {
+            guard case .turn(let route, let text) = ModelRouter.decide(typed: prompt, pasted: [], mode: ModelRouter.only)
+            else { return XCTFail(prompt) }
+            let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
+            let call = try XCTUnwrap(LocalAgent.inventoryCall(text, skills: skills))
+            XCTAssertEqual(try call.validated(for: skills), .tasks)
+            XCTAssertEqual(call.arguments, ["status": "active"])
+        }
+        XCTAssertNil(LocalAgent.inventoryCall("Tác vụ nào đã bỏ qua?", skills: [.tasks]))
+        XCTAssertNil(LocalAgent.inventoryCall("Tóm tắt biên bản tác vụ chưa xong", skills: [.tasks]))
+        XCTAssertNil(LocalAgent.inventoryCall("Tác vụ nào chưa xong?", skills: []))
+    }
+
     func testTaskStatus() {
         let all = LocalCall(name: "list_tasks", arguments: [:])
         for prompt in ["Tôi còn task nào chưa hoàn thành?", "Việc cần làm", "Task đang mở"] {

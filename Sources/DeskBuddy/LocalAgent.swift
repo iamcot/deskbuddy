@@ -32,7 +32,17 @@ enum LocalAgent {
         return calls[0].function
     }
 
-    // Apply only after validating the model's original call and permissions.
+    // A single read-only inventory request needs no model selection or chat history.
+    static func inventoryCall(_ prompt: String, skills: [LocalSkill]) -> LocalCall? {
+        guard skills == [.tasks], LocalSkill.select(prompt) == [.tasks],
+              !prompt.contains("\n") else { return nil }
+        let terms = ["chưa hoàn thành", "chưa làm", "chưa xong", "đang mở", "còn phải làm",
+                     "việc cần làm", "việc gì", "việc nào", "task nào", "tác vụ nào", "nhiệm vụ nào"]
+        guard terms.contains(where: { prompt.localizedCaseInsensitiveContains($0) }) else { return nil }
+        let call = taskFilter(LocalCall(name: LocalSkill.tasks.rawValue, arguments: [:]), prompt: prompt)
+        return call.arguments["status"] == "active" ? call : nil
+    }
+
     static func taskFilter(_ call: LocalCall, prompt: String) -> LocalCall {
         guard call.name == LocalSkill.tasks.rawValue else { return call }
         let text = prompt.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
@@ -95,11 +105,15 @@ enum LocalAgent {
     @MainActor
     static func run(_ prompt: String, history: [[String:String]], client: OllamaClient,
                     skills: [LocalSkill], record: (LocalCall) -> Void) async throws -> String {
-        let request = try body(client: client, prompt: prompt, skills: skills, history: history)
-        let selection = try await client.agentResponse(request)
         let proposed: LocalCall
-        do { proposed = try select(selection) }
-        catch { throw LocalCall.Problem.ambiguous }
+        if let direct = inventoryCall(prompt, skills: skills) {
+            proposed = direct
+        } else {
+            let request = try body(client: client, prompt: prompt, skills: skills, history: history)
+            let selection = try await client.agentResponse(request)
+            do { proposed = try select(selection) }
+            catch { throw LocalCall.Problem.ambiguous }
+        }
         try Task.checkCancellation()
         let skill = try proposed.validated(for: skills)
         let call = taskFilter(proposed, prompt: prompt)

@@ -313,7 +313,7 @@ final class BrainSession: @unchecked Sendable {
                 } else {
                     let response = try await LocalAgent.run(text, history: history, client: client, skills: skills) { call in
                         guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
-                        self.messages[index].toolCalls.append(ToolCall(name: call.name, argSummary: "DeskBuddy MCP", status: .running))
+                        self.messages[index].toolCalls.append(ToolCall(name: call.name, argSummary: call.arguments["status"].map { "status=" + $0 } ?? "DeskBuddy MCP", status: .running))
                         self.onMessagesChanged?(self.messages)
                     }
                     self?.appendRouted(response, id: id)

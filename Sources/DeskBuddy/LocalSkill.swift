@@ -13,7 +13,7 @@ enum LocalSkill: String, Sendable, CaseIterable {
         if has(["tóm tắt", "summarize", "transcript", "biên bản", "dịch đoạn"]) { return [] }
         var skills: [LocalSkill] = []
         if has(["nhắc", "remind", "tạo task", "thêm task", "add task", "đặt báo thức"]) { skills.append(.reminder) }
-        if has(["task", "việc cần", "công việc", "việc phải", "đầu việc", "todo", "việc gì", "việc nào", "việc chưa", "việc đang", "việc còn", "deadline"]) {
+        if has(["task", "tác vụ", "nhiệm vụ", "việc tồn", "việc dang dở", "việc cần", "công việc", "việc phải", "đầu việc", "todo", "việc gì", "việc nào", "việc chưa", "việc đang", "việc còn", "deadline"]) {
             skills.append(.tasks)
         }
         if BrainSession.toolHint(for: text)?.contains("list_teams_calendar") == true || has(["lịch", "calendar"]) {
