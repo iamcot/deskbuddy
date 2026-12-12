@@ -127,10 +127,11 @@ struct OllamaClient: Sendable {
         _ = try await agentResponse(payload)
     }
 
-    func agentResponse(_ body: Data) async throws -> Data {
+    func agentResponse(_ body: Data, limit: TimeInterval? = nil) async throws -> Data {
         guard url.host == "127.0.0.1" else { throw Failure.remoteDisabled }
         var req = try request("")
         req.httpBody = body
+        if let limit { req.timeoutInterval = min(timeout, limit) }
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: req)

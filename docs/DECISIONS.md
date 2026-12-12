@@ -200,3 +200,9 @@ Benchmark so sánh bộ lọc hiện hành với việc cấp cả ba tool cho c
 Dùng client stdio Swift sẵn có, không thêm dependency. Menu Developer đọc danh sách server từ cấu hình. Chỉ chạy process extension sau khi người dùng chọn và xác nhận chương trình. Việc chạy một chương trình có thể có tác động riêng ngay khi khởi động. Danh sách chỉ phản ánh lần kiểm tra vừa xong. Không dùng mô tả tool do extension cung cấp làm chỉ dẫn hệ thống, không chuyển allowedTools của Claude thành quyền local.
 
 Registry giữ tên theo cặp server và tool, mô tả và inputSchema dạng JSON trong RAM. Phiên stdio dùng chung cho initialize, notifications/initialized và các trang tools/list, giới hạn 15 giây đợi phản hồi, 4 MiB đầu vào, 32 trang và 1024 tool. Chỉ adapter DeskBuddyMCP có tools/call sau kiểm tra quyền cũ. Mỗi lượt ghi có process riêng để giữ mã thao tác độc lập. Không tự retry ghi.
+
+### M8.3 · Vòng lặp đọc, ghi riêng
+
+Chat Ollama gõ trực tiếp nhận các tool DeskBuddy đang bật. Gợi ý từ ngữ vẫn phục vụ chọn model, chặn gửi cloud, kiểm tra skill tắt và nhận diện dữ liệu cần cách ly. Không cấp tool cho lượt có chip văn bản, trích dẫn, tóm tắt biên bản, skill đầu tư và cloud. Chưa cho phép extension tham gia thực thi.
+
+Mỗi lượt tối đa ba lần đọc và một lần trả lời cuối, 12 KB mỗi kết quả, 24 KB cộng dồn. Kiểm tra ngân sách 90 giây trước mỗi bước và giới hạn thời gian chờ Ollama theo phần còn lại. MCP có timeout riêng. Không giới hạn thời gian người dùng xem hộp thoại duyệt. Không ghi theo chuỗi. Giữ xác nhận, chống trùng và đối chiếu SQLite cho nhắc việc. Với list_tasks, thiếu status nghĩa là active ở adapter, all đổi thành bỏ tham số khi gọi server để giữ tương thích Claude. Lượt có tool đợi phản hồi hoàn chỉnh trước khi hiện văn bản nhằm tránh hiện lời trả lời tạm trước khi xác định tool call. Luồng không có tool vẫn stream.

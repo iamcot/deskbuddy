@@ -77,7 +77,14 @@
 - [ ] Build app. Chẩn đoán → Hiện menu Developer → Developer → Kiểm tra MCP. Chọn deskbuddy, xác nhận có list_tasks, get_saved_calendar, add_task. Chat local vẫn chỉ được dùng ba tool cũ.
 - [x] MyFin trên Mac đã trả 23 tool qua tools/list, gồm finance_overview. Chưa thực thi tool tài chính.
 - [ ] Thử lại xem việc đang mở và hủy tạo nhắc việc. Không gọi tool khi hủy. HTTP và phiên kết nối lâu dài chưa triển khai.
-- [ ] M8.3–M8.5 · Agent Loop, quyền theo skill, MyFin chỉ đọc.
+
+## M8.3 · Agent Loop
+- [x] Chat gõ trực tiếp trên Ollama nhận bộ tool local đang bật. Giữ gợi ý chọn model và kiểm tra quyền của router. Bỏ inventoryCall, taskFilter và danh sách câu hỏi để ép status.
+- [x] Nhận câu trả lời văn bản, nhiều lượt đọc liên tiếp hoặc theo nhóm. Dừng nếu lặp tool cùng tham số, quá ba lượt đọc hoặc vượt giới hạn dữ liệu. Không cho ghi sau đọc.
+- [x] Viết LocalAgentLoopTests với phản hồi giả, không gọi Ollama và không ghi vào MCP.
+- [ ] Chạy `swift test --filter 'LocalAgent|LocalTurnTrace|ModelRouter|SkillCatalog|MCPManager'`, kiểm tra cả test bị skip. Thử lại Full Catalog với model thật. Bộ Router trong LocalModelEvaluationTests chỉ để so với cách lọc cũ.
+- [ ] Build app, chọn Chỉ local. Thử chào, hỏi thiếu giờ, xem task và lịch cùng lượt, kiểm tra trace. Không dùng lịch sử thay cho dữ liệu hiện tại. Thử hủy nhắc tại hộp thoại. Đối chiếu active với skipped và hỏi riêng tất cả trạng thái.
+- [ ] M8.4–M8.5 · Quyền theo skill, MyFin chỉ đọc.
 - [ ] M8.6–M8.8 · context hội thoại, vòng đời model và MyFin ghi có xác nhận.
 
 ## M9 · Phản hồi và dữ liệu

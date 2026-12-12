@@ -329,6 +329,15 @@ final class BrainSession: @unchecked Sendable {
                 }
                 completed = true
                 self?.endRouted(id, error: nil)
+            } catch let issue as LocalAgent.LoopFailure {
+                let reason: String
+                switch issue {
+                case .mixedWrite: reason = "Hãy gửi yêu cầu tạo nhắc việc trong một lượt riêng."
+                case .limit: reason = "Đã đạt giới hạn đọc dữ liệu. Hãy thu hẹp yêu cầu."
+                case .repeated: reason = "Model lặp lại cùng truy vấn. Đã dừng để tránh gọi trùng."
+                case .malformed: reason = "Model trả phản hồi không đầy đủ hoặc sai định dạng."
+                }
+                self?.endRouted(id, error: reason)
             } catch LocalCall.Problem.unverified {
                 self?.endRouted(id, error: "Chưa xác minh được nhắc việc. Kiểm tra danh sách trước khi thử lại.")
             } catch LocalCall.Problem.unavailable {

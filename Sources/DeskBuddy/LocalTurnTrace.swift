@@ -5,10 +5,10 @@ import Foundation
 final class LocalTurnTrace {
     enum Stage: String {
         case routing = "Định tuyến", chat = "Chat không có tool", inventory = "Đọc cấu hình"
-        case direct = "App chọn trực tiếp", selection = "Model chọn tool", validation = "Kiểm tra tham số"
+        case selection = "Model chọn tool", validation = "Kiểm tra tham số"
         case clarification = "Hỏi lại thời gian, chưa gọi MCP"
         case approval = "Chờ duyệt", execution = "Thực thi MCP", verification = "Xác minh ghi"
-        case filtering = "Lọc dữ liệu", rendering = "App dựng danh sách", synthesis = "Model tổng hợp"
+        case filtering = "Lọc dữ liệu", synthesis = "Model tổng hợp"
     }
     enum Outcome: String {
         case success = "Hoàn tất", failed = "Lỗi", cancelled = "Đã hủy", declined = "Không duyệt"
@@ -47,7 +47,7 @@ final class LocalTurnTrace {
         var detail = ""
         if name == LocalSkill.tasks.rawValue {
             let status = call.arguments["status"] ?? "all"
-            detail = " · " + (["active", "done", "skipped", "all"].contains(status) ? status : "không hợp lệ")
+            detail = " · " + (call.arguments.isEmpty && !effective ? "mặc định" : ["active", "done", "skipped", "all"].contains(status) ? status : "không hợp lệ")
         }
         rows.append((effective ? "Sau kiểm tra · " : "Đề xuất · ") + name + detail)
     }

@@ -120,7 +120,15 @@ enum ModelRouter {
         var route = ModelRoute(model: model, provider: isCloud ? "Claude CLI" : "Ollama",
             skill: definitions.first?.id ?? category.rawValue,
             reason: reason)
-        route.allowedSkills = route.isCloud ? [] : definitions.flatMap { $0.tools }
+        // Hints above choose provider preferences only. The model gets all enabled
+        // local capabilities for ordinary typed chat, never documents or cloud turns.
+        let noTools = route.isCloud || finance || quoted || question.isEmpty || !pasted.isEmpty ||
+            has(["tóm tắt", "summarize", "transcript", "biên bản", "dịch đoạn", "phụ đề"])
+        route.allowedSkills = noTools ? [] : LocalSkill.allCases.compactMap { skill in
+            guard let definition = try? SkillDefinition.load(skill.rawValue),
+                  definition.enabled(defaults), definition.tools == [skill.rawValue] else { return nil }
+            return skill.rawValue
+        }
         return .turn(route, prompt)
     }
 }

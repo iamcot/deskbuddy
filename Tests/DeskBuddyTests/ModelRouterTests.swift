@@ -21,7 +21,7 @@ final class ModelRouterTests: XCTestCase {
         XCTAssertEqual(routes.map { $0.model }, ["qwen3:30b-instruct", "opus", "qwen3:30b-instruct"])
         XCTAssertTrue(ModelRouter.localRuntime("auto"))
         XCTAssertEqual(routes[1].allowedSkills, [])
-        XCTAssertEqual(routes[2].allowedSkills, ["add_task"])
+        XCTAssertEqual(routes[2].allowedSkills, LocalSkill.allCases.map { $0.rawValue })
     }
 
     func testFixedThinkingStaysLocal() {

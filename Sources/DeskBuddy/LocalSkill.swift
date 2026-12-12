@@ -34,8 +34,8 @@ enum LocalSkill: String, Sendable, CaseIterable {
         let requiredKeys: [String]
         switch self {
         case .tasks:
-            detail = "Read existing DeskBuddy tasks. Default to active. Omit status only for explicit requests for all statuses."
-            fields = ["status": "active, done, or skipped"]
+            detail = "Read existing DeskBuddy tasks. Default to active. Use all only for an explicit request for every status."
+            fields = ["status": "active, done, skipped, or all"]
             requiredKeys = []
         case .calendar:
             detail = "Read saved Teams calendar only. Inclusive dates, at most 31 days."
@@ -46,14 +46,23 @@ enum LocalSkill: String, Sendable, CaseIterable {
             fields = ["title":"Short task title", "deadline":"ISO8601 including seconds and local UTC offset"]
             requiredKeys = ["title", "deadline"]
         }
-        let properties = fields.mapValues { ["type":"string", "description":$0] }
+        var properties = fields.mapValues { ["type":"string", "description":$0] as [String: Any] }
+        if self == .tasks { properties["status"]?["enum"] = ["active","done","skipped","all"] }
         let parameters: [String: Any] = ["type":"object", "properties":properties, "required":requiredKeys, "additionalProperties":false]
         let function: [String: Any] = ["name":rawValue, "description":detail, "parameters":parameters]
         return ["type":"function", "function":function]
     }
 }
 
-struct LocalCall: Codable, Sendable {
+struct LocalCall: Codable, Sendable, Equatable {
+    /// The bundled MCP uses omission for all. The model-facing schema defaults to active.
+    func normalized() -> LocalCall {
+        guard name == LocalSkill.tasks.rawValue else { return self }
+        if arguments.isEmpty { return LocalCall(name: name, arguments: ["status":"active"]) }
+        if arguments == ["status":"all"] { return LocalCall(name: name, arguments: [:]) }
+        return self
+    }
+
     let name: String
     let arguments: [String: String]
     enum Problem: Error { case denied, invalid, unavailable, ambiguous, unverified }
