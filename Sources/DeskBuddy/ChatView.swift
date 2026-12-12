@@ -134,6 +134,10 @@ struct ChatView: View {
     /// Badge model cạnh tên — bấm mở menu đổi model (Sonnet/Opus/Fable) ngay trên chat.
     private var modelBadge: some View {
         Menu {
+            Button("Ollama · Qwen3 30B (local)") { onSelectModel(BrainSession.localAlias) }
+            if model.brainModel == BrainSession.localAlias {
+                Button("Hủy lượt local") { model.cancelLocal?() }
+            }
             ForEach([("Sonnet", "sonnet"), ("Opus", "opus"), ("Fable", "fable")], id: \.1) { label, alias in
                 Button {
                     onSelectModel(alias)
@@ -552,8 +556,19 @@ struct ChatView: View {
         }
         if !t.isEmpty { parts.append(t) }
         let full = parts.joined(separator: "\n\n")
+        if model.brainModel == BrainSession.localAlias {
+            guard model.pendingFiles.isEmpty, model.pendingImages.isEmpty else {
+                model.showBubble("Local chỉ nhận văn bản. Hãy bỏ tệp và ảnh đính kèm.")
+                return
+            }
+            guard model.sendLocal?(full) == true else {
+                model.showBubble("Đợi lượt local hoàn tất hoặc hủy từ menu model.")
+                return
+            }
+        } else {
+            onSend(full, model.pendingImages)
+        }
         if !t.isEmpty { InputHistory.append(t) }
-        onSend(full, model.pendingImages)
         input = ""
         model.pendingImages = []
         model.pendingTexts = []

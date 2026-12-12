@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
     /// Tổng chi phí phiên bộ não (USD), nếu có.
     @Published var brainCostUsd: Double = 0
     /// Model bộ não đang chạy (alias: sonnet/opus/fable). Hiện trên chat header.
+    var sendLocal: ((String) -> Bool)?
+    var cancelLocal: (() -> Void)?
     @Published var brainModel: String = BrainSession.model
     /// Ảnh đang đính chờ gửi (đường dẫn file) — nút + hoặc kéo-thả vào chat.
     @Published var pendingImages: [String] = []

@@ -155,3 +155,10 @@
 - Chủ repo đã cho tiếp tục M2 và push trực tiếp main. Kiểm tra M1 trên Mac còn mở.
 - BrainSession giữ ánh xạ chat, tham số CLI, quyền và resume. ClaudeHost sở hữu process, pipe, buffer từng phiên, bỏ event từ host đã dừng. Bỏ ghi nguyên stderr vì có thể chứa dữ liệu chat. Còn log trạng thái exit.
 - OllamaHost chạy lượt độc lập trong cửa sổ thử để không gửi nhầm ngữ cảnh công ty hoặc đánh dấu thao tác MCP đã chạy. Không lưu prompt vào DB. Chỉ lưu endpoint sau khi hợp lệ, xác nhận lại remote khi mở cửa sổ mới. M3 sẽ dựng lịch sử chung.
+
+## M5 · Hội thoại do ứng dụng lưu (M3)
+
+- Dùng schema v5 trong inbox.db. Backup SQLite trước khi nâng từ v4 để lấy cả WAL. Bản sao chứa dữ liệu cá nhân, quyền 0600. Dọn khi chạy purge theo thời hạn transcript, tối đa 7 ngày nếu bật purge. Lỗi migration rollback và giữ đường đọc JSONL. Chat local không bền nếu DB lỗi.
+- ID hội thoại tách khỏi ID resume Claude. Lưu ID tin, thứ tự và nội dung Codable sau lượt kết thúc. Xóa chat xóa các hàng liên quan. App chỉ import transcript phiên hiện tại nếu SQLite chưa có lịch sử.
+- Chọn qwen3:30b trong chat chính dùng loopback cố định. Tóm tắt bàn giao ngắn và các cặp tin gần nhất theo ngân sách byte, bỏ lượt lỗi và ảnh. Không chuyển lượt local lên Claude khi đổi ngược. Claude vẫn mặc định khi chưa chọn.
+- Theo yêu cầu ưu tiên local, không khởi động brain Claude ở chế độ local. Nhắc việc dùng Swift, brief liệt kê task. Tạm ngưng lịch extension và tự động hóa cần MCP đến M4/M5. M5 phải kiểm tra model tự chọn list_tasks qua tools/call, chặn argument sai và không thực hiện lại thao tác ghi khi timeout.

@@ -46,13 +46,13 @@ struct OllamaClient: Sendable {
         self.timeout = timeout
     }
 
-    func request(_ prompt: String, streaming: Bool = false) throws -> URLRequest {
+    func request(_ prompt: String, streaming: Bool = false, history: [[String: String]] = []) throws -> URLRequest {
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = [
             "model": model, "stream": streaming, "think": false,
-            "messages": [["role": "user", "content": prompt]],
+            "messages": history + [["role": "user", "content": prompt]],
             "options": ["num_ctx": context, "temperature": 0.2] as [String: Any]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -88,10 +88,10 @@ struct OllamaClient: Sendable {
     }
 
     /// AsyncBytes.lines reassembles UTF-8 even across TCP packet boundaries.
-    func stream(_ prompt: String, receive: @Sendable (String) async -> Void) async throws {
+    func stream(_ prompt: String, history: [[String: String]] = [], receive: @Sendable (String) async -> Void) async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request(prompt, streaming: true))
+        let (bytes, response) = try await session.bytes(for: request(prompt, streaming: true, history: history))
         guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
         guard http.statusCode != 404 else { throw Failure.notFound }
         guard (200..<300).contains(http.statusCode) else { throw Failure.http(http.statusCode) }

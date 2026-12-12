@@ -10,6 +10,15 @@ final class BrainSession: @unchecked Sendable {
     var onMessagesChanged: (([ChatMessage]) -> Void)?
     var onError: ((String) -> Void)?
 
+    static let localAlias = "qwen3:30b"
+    static var isLocal: Bool { model == localAlias }
+    private var localTask: Task<Void, Never>?
+    private var localTurn: UUID?
+    private let conversationKey = "deskbuddy.chat.conversation"
+    private var conversationID = ""
+    private var savedCount = 0
+    var busy: Bool { localTurn != nil || currentAssistantIndex != nil }
+
     private var host: (any EngineHost)?
 
     private let claudePath: String
@@ -52,19 +61,25 @@ final class BrainSession: @unchecked Sendable {
         guard !started else { return }
         started = true
         prepareWorkspace()
-        // Vẽ lại lịch sử chat cũ (nếu resume phiên cũ) trước khi spawn.
-        if let sid = resumeSessionId() {
-            let old = TranscriptLoader.load(sessionId: sid, workspace: workspace)
-            if !old.isEmpty {
-                messages = old
-                let snapshot = messages
-                DispatchQueue.main.async { [weak self] in self?.onMessagesChanged?(snapshot) }
-            }
+        let native = resumeSessionId()
+        conversationID = UserDefaults.standard.string(forKey: conversationKey) ?? native ?? UUID().uuidString
+        UserDefaults.standard.set(conversationID, forKey: conversationKey)
+        if let saved = MeetingStore.shared.chatHistory(conversationID) {
+            messages = saved
+            savedCount = saved.count
+        } else if let native {
+            messages = TranscriptLoader.load(sessionId: native, workspace: workspace)
+            persist()
         }
+        if !messages.isEmpty { onMessagesChanged?(messages) }
         spawn()
     }
 
     private func spawn() {
+        guard !Self.isLocal else {
+            brainSessionId = nil
+            return
+        }
         startTime = Date()
         let sid = resumeSessionId() ?? UUID().uuidString.lowercased()
         let isResume = resumeSessionId() != nil
@@ -111,6 +126,7 @@ final class BrainSession: @unchecked Sendable {
         let engine = ClaudeHost(process: p)
         engine.onEvent = { [weak self] event in self?.handle(event) }
         engine.onWriteFailure = { [weak self] in
+            self?.markInterrupted()
             self?.onError?("Couldn't send — brain has stopped. Reopen chat to retry.")
         }
         host = engine
@@ -118,6 +134,7 @@ final class BrainSession: @unchecked Sendable {
 
         engine.onExit = { [weak self] status in
             guard let self else { return }
+            self.markInterrupted()
             let diedFast = Date().timeIntervalSince(self.startTime) < 5
             DiagLog.write("brain", "exit status=\(status) diedFast=\(diedFast)")
             // Thoát sớm (thường do --resume vào session-id không còn) → bỏ id cũ,
@@ -141,7 +158,19 @@ final class BrainSession: @unchecked Sendable {
         }
     }
 
+    private func markInterrupted() {
+        guard let index = currentAssistantIndex, messages.indices.contains(index) else { return }
+        messages[index].streaming = false
+        messages[index].failed = true
+        currentAssistantIndex = nil
+        onMessagesChanged?(messages)
+    }
+
     func stop() {
+        localTask?.cancel()
+        localTask = nil
+        localTurn = nil
+        markInterrupted()
         host?.stop()
         host = nil
     }
@@ -150,7 +179,7 @@ final class BrainSession: @unchecked Sendable {
     func restartWithCurrentModel() {
         stop()
         didRetryFresh = false
-        killStaleMCPProcesses()
+        if !Self.isLocal { killStaleMCPProcesses() }
         spawn()
     }
 
@@ -180,8 +209,82 @@ final class BrainSession: @unchecked Sendable {
     /// Clear chat + restart brain với session mới ngay lập tức.
     func clearSession() {
         UserDefaults.standard.removeObject(forKey: sessionIdKey)
+        MeetingStore.shared.deleteChat(conversationID)
+        conversationID = UUID().uuidString
+        UserDefaults.standard.set(conversationID, forKey: conversationKey)
+        savedCount = 0
+        currentAssistantIndex = nil
+        pendingTools.removeAll()
         messages.removeAll()
         restartWithCurrentModel()
+    }
+
+    private func persist() {
+        guard !messages.isEmpty, !conversationID.isEmpty else { return }
+        let completed = messages.filter { !$0.streaming }
+        guard completed.count > savedCount else { return }
+        if MeetingStore.shared.saveChat(Array(completed.dropFirst(savedCount)), session: conversationID,
+                                        native: resumeSessionId(), offset: savedCount) {
+            savedCount = completed.count
+        } else {
+            onError?("Không lưu được lịch sử SQLite. Hãy kiểm tra dung lượng và database.")
+        }
+    }
+
+    /// Only the typed chat path enters here. Automation cannot fall through to Claude.
+    @MainActor
+    func sendLocal(_ text: String) -> Bool {
+        guard Self.isLocal, !busy, let client = try? OllamaClient(model: Self.localAlias) else { return false }
+        var history = LocalContext.history(messages, prompt: text)
+        history.insert(["role":"system", "content": Self.nowStamp() +
+            " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. Reply in the user's language."], at: 0)
+        let id = UUID()
+        localTurn = id
+        var question = ChatMessage(role: .user, text: text)
+        question.localModel = Self.localAlias
+        var answer = ChatMessage(role: .assistant, streaming: true)
+        answer.localModel = Self.localAlias
+        messages += [question, answer]
+        onMessagesChanged?(messages)
+        localTask = Task { [weak self, history] in
+            do {
+                try await client.stream(text, history: history) { [weak self] delta in
+                    await self?.appendLocal(delta, id: id)
+                }
+                self?.endLocal(id, error: nil)
+            } catch {
+                self?.endLocal(id, error: "Ollama không trả lời đầy đủ. Kiểm tra qwen3:30b và localhost:11434.")
+            }
+        }
+        return true
+    }
+
+    @MainActor
+    private func appendLocal(_ text: String, id: UUID) {
+        guard id == localTurn, let i = messages.indices.last else { return }
+        messages[i].text += text
+        onMessagesChanged?(messages)
+    }
+
+    @MainActor
+    private func endLocal(_ id: UUID, error: String?) {
+        guard id == localTurn, let i = messages.indices.last else { return }
+        if let error {
+            messages[i].failed = true
+            messages[i].text += "\n[" + error + "]"
+        }
+        messages[i].streaming = false
+        localTurn = nil
+        localTask = nil
+        persist()
+        onMessagesChanged?(messages)
+    }
+
+    @MainActor
+    func cancelLocal() {
+        guard let id = localTurn else { return }
+        localTask?.cancel()
+        endLocal(id, error: "Đã hủy")
     }
 
     // MARK: - Gửi
@@ -213,13 +316,18 @@ final class BrainSession: @unchecked Sendable {
     }
 
     func send(_ text: String, imagePaths: [String] = [], display: ChatMessage? = nil) {
+        guard !Self.isLocal else {
+            onError?("Chế độ local chưa hỗ trợ tác vụ MCP. Không gửi sang Claude.")
+            return
+        }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Cho phép gửi khi chỉ có ảnh (text rỗng).
         guard !trimmed.isEmpty || !imagePaths.isEmpty else { return }
 
+        let generation = conversationID
         // Hiện ngay bong bóng user (kèm ảnh nếu có).
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, self.conversationID == generation, !Self.isLocal else { return }
             self.messages.append(display ?? ChatMessage(role: .user, text: trimmed, imagePaths: imagePaths))
             self.messages.append(ChatMessage(role: .assistant, streaming: true))
             self.currentAssistantIndex = self.messages.count - 1
@@ -364,6 +472,7 @@ final class BrainSession: @unchecked Sendable {
         guard let i = currentAssistantIndex, messages.indices.contains(i) else { return }
         if let r = resultText, !r.isEmpty { messages[i].text = r }
         messages[i].streaming = false
+        persist()
         // KHÔNG đóng currentAssistantIndex=nil cứng: reply từ phiên khác có thể tới
         // trong turn kế. Nhưng mỗi 'result' là hết một lượt → mở lượt mới khi cần.
         currentAssistantIndex = nil

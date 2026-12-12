@@ -50,6 +50,13 @@ final class ReminderScheduler {
     }
 
     private func runMorningBrief(markDate: String) {
+        if BrainSession.isLocal {
+            let tasks = TaskStore.shared.activeTasks()
+            appModel?.showBubble("Có \(tasks.count) việc đang mở. " + tasks.prefix(3).map { $0.title }.joined(separator: " · "))
+            lastBriefDate = markDate
+            UserDefaults.standard.set(markDate, forKey: "deskbuddy.lastBriefDate")
+            return
+        }
         let yesterday = dayString(Date(timeIntervalSinceNow: -86400))
         let yesterdaySummaryURL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".deskbuddy/daily/\(yesterday).md")
@@ -76,6 +83,7 @@ final class ReminderScheduler {
     private func waitForSummaryThenBrief(markDate: String) {
         var attempts = 0
         func check() {
+            guard !BrainSession.isLocal else { return }
             attempts += 1
             let lastMsg = appModel?.chat.last
             if let text = lastMsg?.text, text.contains("[SUMMARY_DONE]"), lastMsg?.streaming == false {
@@ -97,6 +105,7 @@ final class ReminderScheduler {
     }
 
     private func doClearAndBrief(markDate: String) {
+        guard !BrainSession.isLocal else { return }
         // 1. Reset brain session
         appModel?.chat.removeAll()
         brainSession?.clearSession()
@@ -150,7 +159,7 @@ final class ReminderScheduler {
         guard !model.isDND else { return }
 
         checkCalendar(model: model, now: now)
-        checkExtensionSchedules(now: now)
+        if !BrainSession.isLocal { checkExtensionSchedules(now: now) }
 
         let tasks = TaskStore.shared.activeTasks()
         var pendingNudges: [NudgeItem] = []
@@ -163,6 +172,9 @@ final class ReminderScheduler {
         // Kiểm tra wrap-up (~17:30–18:00).
         checkWrapUp(tasks: tasks, now: now, nudges: &pendingNudges)
 
+        if BrainSession.isLocal {
+            for i in pendingNudges.indices { pendingNudges[i].needsBrain = false }
+        }
         guard !pendingNudges.isEmpty else { return }
 
         // Enforce global rate limit.

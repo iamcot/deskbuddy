@@ -142,6 +142,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.restartBrain = { [weak self] in self?.restartBrain() }
         model.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
         model.runSelfCheck = { [weak self] in self?.runSelfCheck() }
+        model.sendLocal = { [weak self] text in self?.brain.sendLocal(text) ?? false }
+        model.cancelLocal = { [weak self] in self?.brain.cancelLocal() }
         brain.start()
         // Loại phiên bộ não khỏi danh sách theo dõi: theo id hiện tại (đọc lại mỗi lần, id đổi khi
         // xoá chat / sang ngày) và theo thư mục workspace của bộ não.
@@ -235,6 +237,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         self.model.meetingBar = nil
                     }
                 }
+            }
+            if BrainSession.isLocal {
+                self.model.showBubble("Đã dừng ghi. Chưa hỗ trợ tóm tắt tự động trong chế độ local.")
+                return
             }
             // Phase D — summary + add to inbox
             self.brain.send(
@@ -526,7 +532,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let modelItem = NSMenuItem(title: "Model của bộ não", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for (label, alias) in [("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
+        for (label, alias) in [("Ollama · Qwen3 30B (local)", BrainSession.localAlias), ("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
@@ -644,6 +650,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Đổi model bộ não (dùng chung cho menu bar + badge trên chat). Đồng bộ model.brainModel.
     private func applyModel(_ alias: String) {
         guard alias != BrainSession.model else { return }
+        guard !brain.busy else {
+            model.showBubble("Chờ lượt đang chạy kết thúc trước khi đổi model.")
+            return
+        }
+        if alias == BrainSession.localAlias || BrainSession.isLocal {
+            let alert = NSAlert()
+            alert.messageText = alias == BrainSession.localAlias ? "Chat với Qwen3 30B trên Mac?" : "Quay lại Claude?"
+            alert.informativeText = alias == BrainSession.localAlias
+                ? "Gửi tin nhắn và các lượt gần đây đến Ollama tại 127.0.0.1. Chỉ hỗ trợ văn bản. MCP, tóm tắt họp tự động và lịch extension tạm dừng. Nhắc việc đã lưu vẫn chạy."
+                : "Các tin tiếp theo và tác vụ nền sẽ dùng Claude. Lượt chat local chỉ hiển thị trong ứng dụng, không tự gửi sang Claude."
+            alert.addButton(withTitle: "Tiếp tục")
+            alert.addButton(withTitle: "Hủy")
+            guard alert.runModal() == .alertFirstButtonReturn, !brain.busy else { return }
+        }
         BrainSession.setModel(alias)
         model.brainModel = alias
         brain.restartWithCurrentModel()
@@ -691,6 +711,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func clearChat() {
+        if BrainSession.isLocal {
+            let alert = NSAlert()
+            alert.messageText = "Xóa hội thoại khỏi DeskBuddy?"
+            alert.informativeText = "Không tạo tóm tắt. Transcript riêng của Claude vẫn còn."
+            alert.addButton(withTitle: "Xóa")
+            alert.addButton(withTitle: "Hủy")
+            if alert.runModal() == .alertFirstButtonReturn {
+                brain.clearSession()
+                model.chat.removeAll()
+            }
+            return
+        }
         // Gửi prompt tổng kết vào brain trước khi clear
         let summaryPrompt = """
         [daily-summary] Trước khi clear chat, hãy tổng kết ngày hôm nay thành vài đoạn ngắn gọn:
@@ -712,12 +744,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var attempts = 0
         func check() {
             attempts += 1
+            guard !BrainSession.isLocal else { return }
             let lastMsg = model.chat.last
             if let text = lastMsg?.text, text.contains("[SUMMARY_DONE]"), lastMsg?.streaming == false {
                 // Brain xong → app tự lưu tóm tắt, clear, rồi nạp lại tóm tắt vào phiên mới.
                 let summary = DailySummary.extract(from: text)
                 DailySummary.save(summary)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    guard !BrainSession.isLocal else { return }
                     self.model.chat.removeAll()
                     self.brain.clearSession()
                     self.brain.sendHandoff(summary, label: "trước khi xoá chat")
@@ -1016,6 +1050,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func restartBrain() {
         model.showBubble("Đang khởi động lại bộ não…")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            self.brain.cancelLocal()
             self.brain.restart()
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 self.model.showBubble("Bộ não đã khởi động lại ✓")

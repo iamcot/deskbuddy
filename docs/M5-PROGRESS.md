@@ -15,8 +15,8 @@
 - [ ] Kiểm thử hồi quy trên Mac
 
 ## M3 · Session
-- [ ] Migration, backup, import transcript
-- [ ] Dựng context, đổi engine, resume
+- [x] Migration v5, backup, import transcript
+- [x] Dựng context, đổi engine, resume
 - [ ] Kiểm tra restart, trùng tin và rollback
 
 ## M4 · Job
@@ -57,3 +57,13 @@ Kỳ vọng Lan gửi báo cáo thứ Sáu, ngày phát hành chưa chốt. Ghi 
 3. Gửi ba câu liên tiếp, hủy câu đầu, kiểm tra hai câu sau đúng thứ tự. Dừng tất cả và đóng cửa sổ giữa lượt, mở lại không còn nội dung cũ.
 4. Thử model không tồn tại, server tắt và URL khác máy. Hủy xác nhận phải không gửi gì. Không thử với dữ liệu thật.
 5. Kiểm tra lại badge, lịch sử, daily summary trên Mac. Chưa chuyển chat chính sang Ollama cho đến khi app quản lý context và tool.
+
+### Kiểm tra M3 trên M5 Pro
+
+Đã chạy SQL trích từ MeetingStore với SQLite trong DB tạm (WAL, backup, rollback khi trùng bảng, phát lại, mở lại, thứ tự và xóa liên kết). Đã kiểm tra cú pháp Swift. Chưa chạy XCTest, build hay inference thật. Cửa sổ thử M2 vẫn độc lập. Để thử M3 dùng menu model của **chat chính**.
+
+1. Chạy swift test rồi ./scripts/build-app.sh. Kiểm tra lịch sử Claude cũ xuất hiện một lần. Với DB v4, kiểm tra bản sao inbox-before-v5-*.db cạnh inbox.db, chỉ chủ sở hữu đọc/ghi.
+2. Đảm bảo Ollama đang chạy tại 127.0.0.1:11434 và ollama list có qwen3:30b. Bấm badge model → Ollama · Qwen3 30B (local). Đọc cảnh báo trước khi chuyển.
+3. Nhập “Mã dự án thử là MÂY-27”, đợi xong, mở lại app và hỏi “Mã vừa rồi là gì?”. Kiểm tra đúng thứ tự, không lặp. Hủy giữa lượt và thử lại khi server tắt. Không có fallback sang Claude.
+4. Trong local, kiểm tra nhắc đã lưu vẫn hiện. Tác vụ MCP, extension và tự tóm tắt họp chưa chạy. Chuyển về Claude bằng tay, xác nhận resume đúng phiên. Nội dung local không tự chép vào prompt Claude.
+5. Kiểm tra Xóa trên hội thoại giả. Xóa local bỏ lịch sử SQLite hiện tại, không xóa JSONL Claude. Để kiểm tra migration lỗi, dùng ConversationTests với DB tạm, không chỉnh DB thật.

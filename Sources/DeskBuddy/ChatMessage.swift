@@ -1,9 +1,9 @@
 import Foundation
 
 /// Một lượt trong khung chat (hiển thị).
-struct ChatMessage: Identifiable, Equatable {
-    enum Role: Equatable { case user, assistant }
-    let id = UUID()
+struct ChatMessage: Identifiable, Equatable, Codable {
+    enum Role: Equatable, Codable { case user, assistant }
+    private(set) var id = UUID()
     let role: Role
     var text: String
     /// Các tool call trong lượt assistant này (hiện khối gập được).
@@ -13,6 +13,8 @@ struct ChatMessage: Identifiable, Equatable {
     var streaming: Bool
     /// Đường dẫn ảnh đính kèm (lượt user). Rỗng nếu không có.
     var imagePaths: [String]
+    var localModel: String?
+    var failed: Bool?
 
     init(role: Role, text: String = "", toolCalls: [ToolCall] = [],
          time: Date = Date(), streaming: Bool = false, imagePaths: [String] = []) {
@@ -22,18 +24,18 @@ struct ChatMessage: Identifiable, Equatable {
 }
 
 /// Một tool call hiện trong khối "N tool calls".
-struct ToolCall: Identifiable, Equatable {
-    let id = UUID()
+struct ToolCall: Identifiable, Equatable, Codable {
+    private(set) var id = UUID()
     let name: String          // ListAgents, SendMessage, Read...
     let argSummary: String    // tóm tắt input: "to: web-app", "pattern: ..."
     var status: Status
     /// Nội dung chi tiết để hiện khối code/diff (Write: nội dung file; Edit: diff). nil nếu không có.
     var detail: Detail?
 
-    enum Status: Equatable { case running, done, error }
+    enum Status: Equatable, Codable { case running, done, error }
 
     /// Chi tiết hiển thị dạng khối code dưới dòng tool.
-    enum Detail: Equatable {
+    enum Detail: Equatable, Codable {
         case code(String)   // nội dung file (Write) hoặc đoạn code
         case diff(String)   // diff dạng +/- (Edit)
     }

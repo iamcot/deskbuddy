@@ -46,15 +46,21 @@ final class MeetingStore: @unchecked Sendable {
     /// Database SQLite duy nhất của app (DECISIONS §1).
     static let dbPath = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".deskbuddy/inbox.db").path
-    private let dbURL = URL(fileURLWithPath: MeetingStore.dbPath)
+    private let dbURL: URL
+    private(set) var chatReady = false
     /// Số ngày giữ transcript (MEETINGS: mặc định 30). Tóm tắt (file .md) vẫn giữ.
     static let retentionDaysKey = "deskbuddy.transcriptRetentionDays"
     private(set) var openError: String?
     private let queue = DispatchQueue(label: "vn.deskbuddy.meetingstore", qos: .utility)
 
-    private init() {
+    private convenience init() { self.init(databaseURL: URL(fileURLWithPath: Self.dbPath)) }
+
+    init(databaseURL: URL) {
+        dbURL = databaseURL
         queue.sync { self.openAndMigrate() }
     }
+
+    deinit { sqlite3_close_v2(db) }
 
     // MARK: - Open + Migrate
 
@@ -96,6 +102,12 @@ final class MeetingStore: @unchecked Sendable {
             exec("INSERT OR REPLACE INTO schema_version VALUES (4)")
             DiagLog.write("db", "migrated to schema 4 (teams_messages)")
         }
+        if version == 5 {
+            chatReady = true
+        } else if version < 5 {
+            chatReady = migrateChat(backup: version > 0)
+        }
+        if !chatReady { DiagLog.write("db", "chat unavailable; using CLI transcript") }
     }
 
     /// v2: bảng tasks (thay tasks.json) + bảng inbox (trước do MCP tự CREATE ngoài migration).
@@ -256,6 +268,17 @@ final class MeetingStore: @unchecked Sendable {
         let days = UserDefaults.standard.object(forKey: Self.retentionDaysKey) as? Int ?? 30
         guard days > 0 else { return }
         let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
+        // The snapshot contains captions too. Bound its life by transcript retention.
+        let backupCutoff = max(cutoff, Date().addingTimeInterval(-7 * 86400))
+        let fm = FileManager.default
+        let files = try? fm.contentsOfDirectory(at: dbURL.deletingLastPathComponent(),
+                                                includingPropertiesForKeys: [.creationDateKey])
+        for file in files ?? [] where file.lastPathComponent.hasPrefix("inbox-before-v5-") && file.pathExtension == "db" {
+            let suffix = file.deletingPathExtension().lastPathComponent.dropFirst("inbox-before-v5-".count)
+            if UUID(uuidString: String(suffix)) != nil,
+               let created = try? file.resourceValues(forKeys: [.creationDateKey]).creationDate,
+               created < backupCutoff { try? fm.removeItem(at: file) }
+        }
         queue.sync {
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, "DELETE FROM meetings WHERE started_at < ? AND status != 'recording'", -1, &stmt, nil) == SQLITE_OK else { return }
@@ -476,5 +499,128 @@ final class MeetingStore: @unchecked Sendable {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: d)
+    }
+}
+
+// MARK: - Chat (all access serialized on MeetingStore.queue)
+extension MeetingStore {
+    private func migrateChat(backup: Bool) -> Bool {
+        var snapshot: URL?
+        if backup {
+            let file = dbURL.deletingLastPathComponent()
+                .appendingPathComponent("inbox-before-v5-\(UUID().uuidString).db")
+            let fm = FileManager.default
+            guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            else { return false }
+            snapshot = file
+            if !copyDatabase(to: file) {
+                try? fm.removeItem(at: file)
+                return false
+            }
+        }
+        let ok = exec("""
+        BEGIN IMMEDIATE;
+        CREATE TABLE conversations (id TEXT PRIMARY KEY, created_at REAL NOT NULL);
+        CREATE TABLE engine_sessions (
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            engine TEXT NOT NULL, native_id TEXT,
+            PRIMARY KEY(conversation_id, engine), UNIQUE(engine, native_id)
+        );
+        CREATE TABLE chat_messages (
+            id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL,
+            body TEXT NOT NULL, created_at REAL NOT NULL, UNIQUE(conversation_id,position)
+        );
+        INSERT INTO schema_version VALUES(5);
+        COMMIT;
+        """)
+        if !ok {
+            exec("ROLLBACK")
+            if let snapshot, sqlite3_get_autocommit(db) != 0 {
+                try? FileManager.default.removeItem(at: snapshot)
+            }
+        }
+        return ok
+    }
+
+    private func copyDatabase(to url: URL) -> Bool {
+        var target: OpaquePointer?
+        defer { sqlite3_close_v2(target) }
+        guard sqlite3_open(url.path, &target) == SQLITE_OK,
+              let backup = sqlite3_backup_init(target, "main", db, "main") else { return false }
+        let result = sqlite3_backup_step(backup, -1)
+        return sqlite3_backup_finish(backup) == SQLITE_OK && result == SQLITE_DONE
+    }
+
+    /// nil means absent or unreadable. Never merge a partial decode with a JSONL import.
+    func chatHistory(_ id: String) -> [ChatMessage]? {
+        queue.sync {
+            guard chatReady else { return nil }
+            var stmt: OpaquePointer?
+            let sql = "SELECT body FROM chat_messages WHERE conversation_id=? ORDER BY position"
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+            defer { sqlite3_finalize(stmt) }
+            bind(stmt, 1, id)
+            var messages: [ChatMessage] = []
+            while true {
+                let result = sqlite3_step(stmt)
+                if result == SQLITE_DONE { return messages.isEmpty ? nil : messages }
+                guard result == SQLITE_ROW, let bytes = sqlite3_column_text(stmt, 0),
+                      let msg = try? JSONDecoder().decode(ChatMessage.self, from:
+                        Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 0)))) else { return nil }
+                messages.append(msg)
+            }
+        }
+    }
+
+    private func chatWrite(_ sql: String, _ values: [String]) -> Bool {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(stmt) }
+        for (i, value) in values.enumerated() { bind(stmt, Int32(i + 1), value) }
+        return sqlite3_step(stmt) == SQLITE_DONE
+    }
+
+    @discardableResult
+    func saveChat(_ messages: [ChatMessage], session: String, native: String? = nil, offset: Int = 0) -> Bool {
+        queue.sync {
+            guard chatReady, !messages.isEmpty, exec("BEGIN IMMEDIATE") else { return false }
+            var success = false
+            defer { if !success { exec("ROLLBACK") } }
+            guard chatWrite("INSERT OR IGNORE INTO conversations VALUES(?,?)",
+                            [session, String(messages[0].time.timeIntervalSince1970)]) else { return false }
+            if let native,
+               !chatWrite("INSERT INTO engine_sessions VALUES(?,'claude',?) ON CONFLICT(conversation_id,engine) DO UPDATE SET native_id=excluded.native_id", [session, native]) {
+                return false
+            }
+            if messages.contains(where: { $0.localModel != nil }),
+               !chatWrite("INSERT OR IGNORE INTO engine_sessions VALUES(?,'ollama',NULL)", [session]) {
+                return false
+            }
+            let insert = """
+            INSERT INTO chat_messages VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET body=excluded.body, status=excluded.status
+            WHERE chat_messages.conversation_id=excluded.conversation_id
+            """
+            let encoder = JSONEncoder()
+            for (index, msg) in messages.filter({ !$0.streaming }).enumerated() {
+                guard let data = try? encoder.encode(msg),
+                      let body = String(data: data, encoding: .utf8),
+                      chatWrite(insert, [msg.id.uuidString, session, String(index + offset),
+                          msg.role == .user ? "user" : "assistant",
+                          msg.failed == true ? "failed" : "complete", body,
+                          String(msg.time.timeIntervalSince1970)]) else { return false }
+            }
+            success = exec("COMMIT")
+            return success
+        }
+    }
+
+    func deleteChat(_ id: String) {
+        queue.sync {
+            if chatReady && !chatWrite("DELETE FROM conversations WHERE id=?", [id]) {
+                DiagLog.write("db", "chat delete failed")
+            }
+        }
     }
 }
