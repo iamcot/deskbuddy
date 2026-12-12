@@ -3,11 +3,11 @@ import AppKit
 /// A new text-only CLI process for each approved request. Never resume the desktop agent.
 enum CloudTurn {
     enum Failure: Error { case unavailable, invalidReply }
-    static func arguments(_ model: String) -> [String] {
+    static func arguments(_ model: String, instructions: String = "") -> [String] {
         ["-p", "--model", model, "--output-format", "json", "--no-session-persistence",
          "--tools", "", "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#,
          "--disable-slash-commands", "--settings", #"{"disableAllHooks":true}"#,
-         "--system-prompt", "Answer the user's question in their language. No tools or live data. Separate facts and assumptions. Cite supplied sources and dates. Never invent prices or claim to perform actions."]
+         "--system-prompt", "Answer the user's question in their language. No tools or live data. Separate facts and assumptions. Cite supplied sources and dates. Never invent prices or claim to perform actions." + "\n" + instructions]
     }
 
     @MainActor
@@ -15,6 +15,9 @@ enum CloudTurn {
         let alert = NSAlert()
         alert.messageText = "Gửi lượt này đến " + route.label + "?"
         alert.informativeText = route.reason + "\nChỉ gửi văn bản bên dưới. Không đính kèm lịch sử, tệp hoặc công cụ. Lượt sau giữ chế độ hiện tại."
+        if route.isInvestment {
+            alert.informativeText = route.reason + "\nKiểm tra toàn bộ nội dung bên dưới, gồm chữ trích từ tệp nếu có. Không gửi tệp gốc, lịch sử hay tool. Không có giá trực tiếp."
+        }
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 440, height: 200))
         scroll.hasVerticalScroller = true
         let view = NSTextView(frame: scroll.bounds)
@@ -29,7 +32,7 @@ enum CloudTurn {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    static func run(model: String, prompt: String, cli: String) async throws -> String {
+    static func run(model: String, prompt: String, cli: String, instructions: String = "") async throws -> String {
         guard ["opus","sonnet"].contains(model), FileManager.default.isExecutableFile(atPath: cli)
         else { throw Failure.unavailable }
         let p = Process()
@@ -40,7 +43,7 @@ enum CloudTurn {
             defer { try? fm.removeItem(at: folder) }
             p.executableURL = URL(fileURLWithPath: cli)
             p.currentDirectoryURL = folder
-            p.arguments = arguments(model)
+            p.arguments = arguments(model, instructions: instructions)
             var env = ProcessInfo.processInfo.environment
             env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
             env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"

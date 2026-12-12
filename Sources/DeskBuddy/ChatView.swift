@@ -17,6 +17,7 @@ struct ChatView: View {
     var onStopRecording: (() -> Void)? = nil
 
     @State private var input = ""
+    @State private var preparingReport = false
     @State private var showSessions = false
     @State private var inputFocused = false
     @State private var isNearBottom = true
@@ -359,6 +360,9 @@ struct ChatView: View {
                                onStart: onStartRecording, onStop: onStopRecording,
                                onSendPrompt: { onSend($0, []) })
             }
+            if preparingReport {
+                ProgressView("Đang đọc báo cáo…").controlSize(.small)
+            }
             HStack(spacing: 8) {
                 Button(action: pickFiles) {
                     Image(systemName: "plus.circle")
@@ -541,6 +545,7 @@ struct ChatView: View {
     }
 
     private func sendNow() {
+        guard !preparingReport else { return }
         // Nếu đang có slash menu và user nhấn Enter → execute command thay vì send
         if slashQuery != nil {
             let visible = SlashMenuView.filter(slashQuery ?? "")
@@ -565,12 +570,43 @@ struct ChatView: View {
             model.showBubble(reason)
             return
         case .turn(let route, let prompt):
-            guard model.pendingFiles.isEmpty, model.pendingImages.isEmpty else {
-                model.showBubble("Lượt này chỉ nhận văn bản. Bỏ tệp và ảnh trước khi tiếp tục.")
+            guard model.pendingImages.isEmpty, route.isInvestment || model.pendingFiles.isEmpty else {
+                model.showBubble("Chỉ Skill đầu tư hỗ trợ tệp báo cáo. Hãy bỏ ảnh hoặc tệp không phù hợp.")
                 return
             }
-            guard model.sendRouted?(route, prompt) == true else { return }
+            if route.isInvestment {
+                let paths = model.pendingFiles
+                let chips = model.pendingTexts
+                let mode = model.brainModel
+                let original = input
+                preparingReport = true
+                Task { @MainActor in
+                    defer { preparingReport = false }
+                    do {
+                        let text = try await Task.detached(priority: .userInitiated) {
+                            try InvestmentReport.prepare(question: prompt, paths: paths, cloud: route.isCloud)
+                        }.value
+                        guard input == original, mode == model.brainModel, model.pendingFiles == paths,
+                              model.pendingTexts == chips, model.pendingImages.isEmpty else {
+                            model.showBubble("Nội dung đã đổi. Hãy kiểm tra và gửi lại.")
+                            return
+                        }
+                        let names = paths.map { URL(fileURLWithPath: $0).lastPathComponent }
+                        let display = ([prompt] + names).joined(separator: "\n")
+                        guard model.sendRouted?(route, text, display) == true else { return }
+                        clearSentInput(t)
+                    } catch {
+                        model.showBubble(error.localizedDescription)
+                    }
+                }
+                return
+            }
+            guard model.sendRouted?(route, prompt, prompt) == true else { return }
         }
+        clearSentInput(t)
+    }
+
+    private func clearSentInput(_ t: String) {
         if !t.isEmpty { InputHistory.append(t) }
         input = ""
         model.pendingImages = []

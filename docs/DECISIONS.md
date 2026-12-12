@@ -179,3 +179,8 @@
 - Auto và Chỉ local giữ nền M4 trên Qwen. Các phiên Claude cố định vẫn hoạt động như trước. Router dùng quy tắc cục bộ từ tin vừa nhập. Ánh xạ Auto lưu ở UserDefaults. Chỉ dẫn trong chip văn bản không cấp tool. M7 chưa đọc metadata skill động, thuộc M8.
 - Một lượt Claude tách biệt nhận văn bản xem trước qua stdin trong thư mục tạm, không resume, tắt tool, MCP và lưu phiên CLI. Nếu CLI không hỗ trợ cờ hoặc lỗi thì dừng. Chỉ định cloud không đổi model chung. Không gửi tự động lịch sử hoặc tệp. Chặn từ khóa dữ liệu nội bộ chỉ hỗ trợ sàng lọc, người dùng vẫn cần xem lại nội dung.
 - ChatMessage lưu route tùy chọn trong JSON hiện tại. Nhãn dùng alias yêu cầu (không xác minh model vật lý phía proxy). Chọn Auto qua menu, không thay mặc định trước benchmark M6.
+
+## M8 · Skill Manager
+
+- Chỉ đọc bốn skill đóng gói. Metadata hỗ trợ scalar đơn giản và danh sách nội dòng. Tên thư mục, provider, model và tool phải khớp danh sách trong code. Skill cũ không có header dùng mặc định. Cấu hình sai hoặc skill bị tắt thì dừng.
+- Báo cáo được trích xuất ngoài main thread. Chỉ xử lý tài liệu được chọn trong lượt đầu tư. Không dùng lịch sử để phân tích đầu tư, không cấp MCP tài chính khi chưa có nguồn được phép. Phạm vi quyền, giới hạn và ca thử nằm trong [M8-SKILLS.md](M8-SKILLS.md).

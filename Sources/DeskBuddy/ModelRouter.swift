@@ -6,6 +6,7 @@ struct ModelRoute: Codable, Equatable, Sendable {
     let skill: String
     let reason: String
     var allowedSkills: [String]? = nil
+    var isInvestment: Bool { skill == SkillDefinition.investment }
     var isCloud: Bool { provider == "Claude CLI" }
     var label: String { provider + " · " + model }
 }
@@ -27,6 +28,9 @@ enum ModelRouter {
             }
         }
         func selection(_ defaults: UserDefaults = .standard) -> String {
+            if self == .investment, let definition = try? SkillDefinition.load(SkillDefinition.investment) {
+                return definition.selected(defaults)
+            }
             guard let value = defaults.string(forKey: key), ModelRouter.choices.contains(value) else { return standard }
             return value
         }
@@ -42,6 +46,11 @@ enum ModelRouter {
         [auto, only, BrainSession.localAlias].contains(mode)
     }
 
+    static func sensitive(_ text: String) -> Bool {
+        ["teams", "biên bản", "transcript", "phụ đề", "cuộc họp", "meeting notes", "meeting transcript"]
+            .contains { text.localizedCaseInsensitiveContains($0) }
+    }
+
     /// Only typed text can request an override. Pasted chips never participate in classification.
     static func decide(typed: String, pasted: [String], mode: String,
                        defaults: UserDefaults = .standard) -> Decision {
@@ -55,17 +64,29 @@ enum ModelRouter {
         let prompt = (pasted + [question]).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let t = question.lowercased()
         func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
-        let sensitive = ["teams", "biên bản", "transcript", "phụ đề", "cuộc họp", "meeting notes", "meeting transcript"]
-            .contains { prompt.localizedCaseInsensitiveContains($0) }
-        let skills = LocalSkill.select(question)
+        let sensitive = Self.sensitive(prompt)
+        let quoted = t.hasPrefix(">") || t.hasPrefix("\"") || t.hasPrefix("`")
+        let candidates = quoted ? [] : LocalSkill.select(question)
         let category: Category
-        if has(["đầu tư", "cổ phiếu", "định giá", "phân tích tài chính", "investment", "stock analysis"]) ||
+        if has(["báo cáo tài chính", "bctc", "phân tích mã cổ phiếu", "đầu tư", "cổ phiếu", "định giá", "phân tích tài chính", "investment", "stock analysis"]) ||
             (has(["phân tích", "đánh giá"]) && question.range(of: #"\b[A-Z]{3,5}\b"#, options: .regularExpression) != nil) {
             category = .investment
         } else if has(["nghiên cứu chuyên sâu", "deep research", "nghiên cứu chi tiết"]) {
             category = .research
         } else {
             category = .general
+        }
+        let finance = category == .investment && !quoted && candidates.isEmpty
+        let ids = finance ? [SkillDefinition.investment] : candidates.map { $0.rawValue }
+        var definitions: [SkillDefinition] = []
+        for id in ids {
+            guard let definition = try? SkillDefinition.load(id) else {
+                return .block("Skill không hợp lệ: " + id)
+            }
+            guard definition.enabled(defaults) else {
+                return .block("Skill đang tắt: " + definition.label + ". Mở Cài đặt → Skills để bật.")
+            }
+            definitions.append(definition)
         }
         let local = BrainSession.localAlias
         var model = local
@@ -74,20 +95,27 @@ enum ModelRouter {
             model = tag == "@local" ? local : String(tag.dropFirst())
             reason = "Chỉ định \(tag) cho lượt này"
         } else if mode == auto {
-            if sensitive || !skills.isEmpty || question.isEmpty || t.hasPrefix(">") || t.hasPrefix("\"") || t.hasPrefix("`") {
-                reason = "Dữ liệu hoặc công cụ nội bộ"
+            if sensitive || question.isEmpty || quoted {
+                reason = "Dữ liệu nội bộ"
+            } else if let first = definitions.first {
+                model = first.selected(defaults)
+                reason = "Auto · " + first.label
             } else {
                 model = category.selection(defaults)
                 reason = "Auto · " + category.rawValue
             }
         }
-        if model != local && (mode == only || sensitive) {
+        let isCloud = !SkillDefinition.localModels.contains(model)
+        if isCloud && !candidates.isEmpty {
+            return .block("Skill task, lịch và nhắc việc chỉ dùng local. Hãy chọn @local.")
+        }
+        if isCloud && (mode == only || sensitive) {
             return .block("Chính sách chỉ local. Hãy dùng @local hoặc bỏ yêu cầu cloud.")
         }
-        var route = ModelRoute(model: model, provider: model == local ? "Ollama" : "Claude CLI",
-            skill: model == local ? (skills.first?.rawValue ?? category.rawValue) : category.rawValue,
+        var route = ModelRoute(model: model, provider: isCloud ? "Claude CLI" : "Ollama",
+            skill: definitions.first?.id ?? category.rawValue,
             reason: reason)
-        route.allowedSkills = route.isCloud ? [] : skills.map { $0.rawValue }
+        route.allowedSkills = route.isCloud ? [] : definitions.flatMap { $0.tools }
         return .turn(route, prompt)
     }
 }

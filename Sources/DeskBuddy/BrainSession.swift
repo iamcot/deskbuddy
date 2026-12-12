@@ -235,23 +235,34 @@ final class BrainSession: @unchecked Sendable {
 
     /// Only the typed chat path enters here. Automation cannot fall through to Claude.
     @MainActor
-    func sendRouted(_ route: ModelRoute, text: String,
+    func sendRouted(_ route: ModelRoute, text: String, display: String? = nil,
                     approve: @MainActor (ModelRoute, String) -> Bool = { CloudTurn.approve($0, prompt: $1) },
-                    runCloud: @escaping @Sendable (String, String) async throws -> String = { model, prompt in
-                        try await CloudTurn.run(model: model, prompt: prompt, cli: BrainSession.findClaude())
-                    }) -> Bool {
+                    runCloud: (@Sendable (String, String) async throws -> String)? = nil) -> Bool {
         guard !busy else { onError?("Hãy chờ lượt hiện tại hoàn tất."); return false }
+        var guide = ""
+        if route.isInvestment {
+            guard let skill = try? SkillDefinition.load(route.skill), skill.enabled(), skill.tools.isEmpty,
+                  route.allowedSkills?.isEmpty == true else {
+                onError?("Skill đầu tư chưa sẵn sàng.")
+                return false
+            }
+            guide = Self.nowStamp() + "\n" + skill.instructions
+        }
         if route.isCloud {
+            guard !ModelRouter.sensitive(text) else {
+                onError?("Văn bản có dấu hiệu nội bộ. Hãy chọn @local.")
+                return false
+            }
             let previousMode = Self.model
             guard previousMode != ModelRouter.only, approve(route, text),
                   previousMode == Self.model, !busy else { return false }
         }
-        var history: [[String: String]] = route.isCloud ? [] : LocalContext.history(messages, prompt: text)
-        history.insert(["role":"system", "content": Self.nowStamp() +
+        var history: [[String: String]] = (route.isCloud || route.isInvestment) ? [] : LocalContext.history(messages, prompt: text)
+        history.insert(["role":"system", "content": route.isInvestment ? guide : Self.nowStamp() +
             " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. Reply in the user's language."], at: 0)
         let id = UUID()
         routedTurn = id
-        var question = ChatMessage(role: .user, text: text)
+        var question = ChatMessage(role: .user, text: display ?? text)
         question.localModel = route.isCloud ? nil : route.model
         question.route = route
         var answer = ChatMessage(role: .assistant, streaming: true)
@@ -260,10 +271,16 @@ final class BrainSession: @unchecked Sendable {
         messages += [question, answer]
         routedIndex = messages.count - 1
         onMessagesChanged?(messages)
-        routedTask = Task { [weak self, history] in
+        routedTask = Task { [weak self, history, guide] in
             do {
                 if route.isCloud {
-                    let response = try await runCloud(route.model, text)
+                    let response: String
+                    if let runCloud {
+                        response = try await runCloud(route.model, text)
+                    } else {
+                        response = try await CloudTurn.run(model: route.model, prompt: text,
+                            cli: Self.findClaude(), instructions: guide)
+                    }
                     try Task.checkCancellation()
                     self?.appendRouted(response, id: id)
                     self?.endRouted(id, error: nil)
@@ -291,7 +308,7 @@ final class BrainSession: @unchecked Sendable {
             } catch is LocalCall.Problem {
                 self?.endRouted(id, error: "Cần một yêu cầu rõ hơn. Với nhắc việc, ghi ngày và giờ cụ thể cho một lần.")
             } catch {
-                self?.endRouted(id, error: route.isCloud ? "Claude CLI không phản hồi. Kiểm tra cài đặt, đăng nhập và quyền dùng model. Không tự chuyển model." : "Ollama không trả lời đầy đủ. Kiểm tra qwen3:30b và localhost:11434.")
+                self?.endRouted(id, error: route.isCloud ? "Claude CLI không phản hồi. Kiểm tra cài đặt, đăng nhập và quyền dùng model. Không tự chuyển model." : "Ollama không trả lời đầy đủ. Kiểm tra \(route.model) và localhost:11434.")
             }
         }
         return true

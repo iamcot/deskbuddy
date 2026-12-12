@@ -44,9 +44,10 @@
 - [ ] Tùy chọn Codex sau khi có adapter và kiểm thử
 
 ## M8 · Skill Manager
-- [ ] Đọc metadata, kiểm quyền, bật/tắt và chọn model theo skill
-- [ ] Skill đầu tư với Opus, nguồn và ngày dữ liệu, kiểm tra trường hợp thiếu báo cáo
-- [ ] Đánh giá nguồn MCP tài chính chỉ đọc và quyền truy cập
+- [x] Đọc metadata, kiểm quyền, bật/tắt và chọn model theo skill
+- [x] Skill đầu tư với Opus, nguồn và ngày dữ liệu, kiểm tra trường hợp thiếu báo cáo
+- [x] Đánh giá nguồn MCP tài chính chỉ đọc và quyền truy cập
+- [ ] Kiểm thử M8 trên Mac với báo cáo cũ, thiếu nguồn, từ chối cloud và tệp nhiễu ([hướng dẫn](M8-SKILLS.md))
 
 ## M9 · Phản hồi và dữ liệu
 - [ ] Đánh giá, sửa, chọn lưu, duyệt và xóa mẫu

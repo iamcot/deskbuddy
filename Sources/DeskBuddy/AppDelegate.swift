@@ -142,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.restartBrain = { [weak self] in self?.restartBrain() }
         model.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
         model.runSelfCheck = { [weak self] in self?.runSelfCheck() }
-        model.sendRouted = { [weak self] route, text in self?.brain.sendRouted(route, text: text) ?? false }
+        model.sendRouted = { [weak self] route, text, display in self?.brain.sendRouted(route, text: text, display: display) ?? false }
         model.cancelLocal = { [weak self] in self?.brain.cancelLocal() }
         brain.start()
         // Loại phiên bộ não khỏi danh sách theo dõi: theo id hiện tại (đọc lại mỗi lần, id đổi khi
@@ -565,6 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         modelMenu.addItem(check)
         modelItem.submenu = modelMenu
         settingsMenu.addItem(modelItem)
+        settingsMenu.addItem(skillsMenuItem())
         let trial = NSMenuItem(title: "Thử Ollama…", action: #selector(showOllamaTrial), keyEquivalent: "")
         trial.target = self
         settingsMenu.addItem(trial)
@@ -647,6 +648,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rebuildMenu()
     }
 
+    private func skillsMenuItem() -> NSMenuItem {
+        let root = NSMenuItem(title: "Skills", action: nil, keyEquivalent: "")
+        let menu = NSMenu()
+        root.submenu = menu
+        menu.addItem(withTitle: "Auto chọn model · Không áp dụng cho phiên Claude cố định", action: nil, keyEquivalent: "")
+        for id in SkillDefinition.ids {
+            guard let skill = try? SkillDefinition.load(id) else {
+                menu.addItem(withTitle: id + " · lỗi cấu hình", action: nil, keyEquivalent: "")
+                continue
+            }
+            let name = skill.label + " · " + (skill.enabled() ? skill.selected() : "Đã tắt")
+            let row = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+            let options = NSMenu()
+            row.submenu = options
+            menu.addItem(row)
+            func add(_ title: String, _ value: String, checked: Bool = false) {
+                let item = NSMenuItem(title: title, action: #selector(editSkill(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [id, value]
+                item.state = checked ? .on : .off
+                options.addItem(item)
+            }
+            add("Bật Skill", "toggle", checked: skill.enabled())
+            add("Xem hướng dẫn và quyền…", "info")
+            options.addItem(.separator())
+            for model in skill.choices { add(model, model, checked: skill.selected() == model) }
+            add("Khôi phục mặc định", "reset")
+        }
+        return root
+    }
+
+    @objc private func editSkill(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [String], pair.count == 2,
+              let skill = try? SkillDefinition.load(pair[0]) else { return }
+        let defaults = UserDefaults.standard
+        switch pair[1] {
+        case "info":
+            let alert = NSAlert()
+            alert.messageText = skill.label
+            let tools = skill.tools.isEmpty ? "Không có tool" : skill.tools.joined(separator: ", ")
+            alert.informativeText = "Auto · " + skill.selected() + " · " + tools + "\n\n" + skill.instructions
+            alert.runModal()
+            return
+        case "toggle": defaults.set(skill.enabled(), forKey: skill.disabledKey)
+        case "reset":
+            defaults.removeObject(forKey: skill.disabledKey)
+            defaults.removeObject(forKey: skill.modelKey)
+        default:
+            guard skill.choices.contains(pair[1]) else { return }
+            defaults.set(pair[1], forKey: skill.modelKey)
+        }
+        rebuildMenu()
+    }
+
     @objc private func changeRoute(_ item: NSMenuItem) {
         guard let pair = item.representedObject as? [String], pair.count == 2,
               let category = ModelRouter.Category(rawValue: pair[0]), ModelRouter.choices.contains(pair[1]) else { return }
@@ -656,6 +711,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func resetRouting() {
         for category in ModelRouter.Category.allCases { UserDefaults.standard.removeObject(forKey: category.key) }
+        for id in SkillDefinition.ids {
+            if let skill = try? SkillDefinition.load(id) { UserDefaults.standard.removeObject(forKey: skill.modelKey) }
+        }
         rebuildMenu()
     }
 

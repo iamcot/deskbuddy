@@ -23,10 +23,9 @@ enum LocalSkill: String, Sendable, CaseIterable {
     }
 
     func instructions() throws -> String {
-        let file = Bundle.module.url(forResource: "SKILL", withExtension: "md",
-                                     subdirectory: "LocalSkills/" + rawValue)
-        guard let file else { throw LocalCall.Problem.unavailable }
-        return try String(contentsOf: file, encoding: .utf8)
+        let definition = try SkillDefinition.load(rawValue)
+        guard definition.enabled(), definition.tools == [rawValue] else { throw LocalCall.Problem.denied }
+        return definition.instructions
     }
 
     var schema: [String: Any] {

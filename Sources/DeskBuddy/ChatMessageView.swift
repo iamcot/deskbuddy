@@ -101,6 +101,10 @@ struct ChatMessageView: View {
                         Text(route.reason + " · " + route.skill).padding()
                     }
             }
+            if message.route?.isInvestment == true {
+                Text("Phân tích theo dữ liệu cung cấp · Không có giá trực tiếp")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if !message.toolCalls.isEmpty {
                 ToolCallsBlock(calls: message.toolCalls)
             }
