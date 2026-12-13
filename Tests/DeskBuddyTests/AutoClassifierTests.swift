@@ -111,6 +111,25 @@ final class AutoClassifierTests: XCTestCase {
         XCTAssertEqual(AutoClassifier.Result(intent: .otherTool, asksForStockPicks: false, operation: .task).resolved, .otherTool)
     }
 
+    func testMixedStockRequestAndChatConflicts() {
+        for topic in [AutoClassifier.Intent.general, .market, .historicalMarket, .investment] {
+            let mixed = AutoClassifier.Result(intent: topic, asksForStockPicks: true, followUp: true, operation: .rewrite)
+            XCTAssertEqual(mixed.resolved, .investment)
+            XCTAssertEqual(mixed.routingMode(ModelRouter.auto, hasReference: true), ModelRouter.auto)
+        }
+        for topic in [AutoClassifier.Intent.teams, .tasks, .calendar, .balance, .otherTool] {
+            let privateRequest = AutoClassifier.Result(intent: topic, asksForStockPicks: true, operation: .task)
+            XCTAssertEqual(privateRequest.resolved, topic)
+        }
+        let feedback = AutoClassifier.Result(intent: .reminder, asksForStockPicks: false,
+                                             account: "PRIVATE", operation: .chat)
+        XCTAssertEqual(feedback.resolved, .general)
+        XCTAssertFalse(feedback.diagnostic.contains("PRIVATE"))
+        XCTAssertTrue(feedback.diagnostic.contains("intent=reminder"))
+        XCTAssertTrue(feedback.diagnostic.contains("resolved=general"))
+        XCTAssertEqual(AutoClassifier.Result(intent: .reminder, asksForStockPicks: false, operation: .task).resolved, .reminder)
+    }
+
     func testLiveIntent() async throws {
         guard ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_MODEL"] == BrainSession.localAlias
         else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL to the local classifier") }
@@ -121,10 +140,11 @@ final class AutoClassifierTests: XCTestCase {
                                ("Chọn giúp vài cổ phiếu đáng theo dõi và tổng kết phiên hôm qua.", .investment),
                                ("Tổng kết thị trường tuần qua, không cần đề xuất cổ phiếu.", .market),
                                ("techcom còn nhiêu tiền đó ?", .balance),
+                               ("Nhắc mình gửi báo cáo lúc 9 giờ sáng mai.", .reminder),
                                ("mà sao bạn trả lời chậm vậy", .general),
                                ("xin chào", .general), ("ủa sao lâu dợ", .general)] {
-            let result = try await AutoClassifier.classify(text)
-            XCTAssertEqual(result, intent, text)
+            let result = try await AutoClassifier.classifyTurn(text)
+            XCTAssertEqual(result.resolved, intent, text + " · " + result.diagnostic)
         }
     }
 }

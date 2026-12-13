@@ -631,7 +631,7 @@ struct ChatView: View {
                     classification = .init(intent: .fallback, asksForStockPicks: false)
                 }
                 let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
-                DiagLog.write("brain", "Classifier · " + String(ms) + " ms")
+                DiagLog.write("brain", "Classifier · " + String(ms) + " ms · " + classification.diagnostic)
                 guard unchanged(), previous == nil || referenceID == model.chat.last?.id else {
                     model.showBubble("Nội dung hoặc model đã đổi. Hãy kiểm tra và gửi lại.")
                     return

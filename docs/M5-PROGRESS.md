@@ -205,3 +205,5 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [x] Chuyển bốn hộp thoại duyệt từng lượt thành thẻ trong chat. Thêm test hủy và duyệt một lần.
 - [ ] Mac · Chạy ChatApprovalTests và ModelRouterTests, kiểm tra duyệt/hủy MyFin, cloud, tạo nhắc việc và tool cần quyền ngay trên ô nhập.
 - [ ] M8.6 · Mac 23:27 chạy 14 test, 3 lỗi ở phản hồi về độ trễ, viết lại câu trả lời Teams và đọc bản sao v4. Đã bổ sung phân loại thao tác trong cùng lượt Qwen và xác minh bản sao trước migration. SQLite Linux đã kiểm tra bản sao độc lập và database chính. Chờ chạy lại nhóm test trên Mac.
+- [x] M8.6 · Mac 23:35 qua ConversationTests 3/3 (gồm backup v4), FollowUpTests 4/4 và MyFinTests.testLiveCardCorrections.
+- [ ] M8.6 · testLiveIntent còn hai câu sai ở lượt 23:35. Đã sửa ưu tiên nhãn chọn mã và phản hồi chat, thêm ca lời nhắc thật. Chạy lại AutoClassifierTests, FollowUpTests và MyFinTests.testLiveCardCorrections trên M5. Khi lỗi, đối chiếu operation, intent, picks và resolved.

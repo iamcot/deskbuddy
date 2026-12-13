@@ -18,17 +18,26 @@ enum AutoClassifier {
 
         // Rewrites of a local reply must use its history, which cloud turns never receive.
         func routingMode(_ mode: String, hasReference: Bool) -> String {
-            if operation == .rewrite && hasReference && mode == ModelRouter.auto { return ModelRouter.only }
+            if resolved == .general && operation == .rewrite && hasReference && mode == ModelRouter.auto { return ModelRouter.only }
             return mode
         }
 
-        // A secondary request for judgment changes a market recap, never a private-data route.
         var resolved: Intent {
-            // A topic may be inherited, but a text edit needs no new tool access.
-            if operation == .rewrite { return .general }
             if personalBalance == true { return .balance }
-            if operation == .chat && intent == .otherTool { return .general }
-            return (intent == .market || intent == .historicalMarket) && asksForStockPicks ? .investment : intent
+            // A request for picks may be paired with a recap. Never promote a private topic to cloud.
+            if asksForStockPicks && [Intent.general, .market, .historicalMarket, .investment].contains(intent) {
+                return .investment
+            }
+            if operation == .rewrite { return .general }
+            // Conversational feedback cannot authorize a reminder or an unspecified action.
+            if operation == .chat && (intent == .otherTool || intent == .reminder) { return .general }
+            return intent
+        }
+
+        // Closed labels only. Do not log the prompt, account name or model response.
+        var diagnostic: String {
+            "operation=\(operation?.rawValue ?? "-") intent=\(intent.rawValue) picks=\(asksForStockPicks) " +
+            "balance=\(personalBalance == true) followUp=\(followUp == true) resolved=\(resolved.rawValue)"
         }
     }
 
@@ -53,7 +62,9 @@ enum AutoClassifier {
         chat = conversation, reactions, casual remarks, frustration, feedback on waiting or responsiveness, general knowledge.
         rewrite = transform existing text only (shorten, expand, translate, reformat). No new facts requested.
         task = needs external records, another time period, a tool, an action, research or investment judgment.
-        Ví dụ "Sao đợi mãi vậy?" → chat. "Rút gọn thành 2 dòng" → rewrite. "Còn lịch ngày mai?" → task.
+        "Sao đợi mãi vậy?" → chat, general. "Rút gọn thành 2 dòng" → rewrite, general.
+        "Còn lịch ngày mai?" → task, calendar. "Nhắc mình gọi lại cho Lan" → task, reminder.
+        Chỉ chọn reminder khi người dùng yêu cầu tạo lời nhắc. Than phiền về thời gian chờ là chat, general.
         personalBalance: true for a personal account balance or amount owed on a credit card, including corrections and follow-ups.
         A card issuer is not a stock symbol in that context. False for company debt, security prices, general definitions and spending history.
         account: only for personalBalance, copy the specific issuer or account name verbatim from the current question.
@@ -63,7 +74,8 @@ enum AutoClassifier {
         including suggestions for stocks worth watching even without a buy/sell decision. False for factual
         rankings, an existing watchlist, general market highlights or an explicit refusal of recommendations.
         Ví dụ:
-        "Tóm lược phiên sáng rồi gợi ý vài cổ phiếu nên theo dõi" → true
+        "Tóm lược phiên sáng rồi gợi ý vài cổ phiếu nên theo dõi" → true, task, investment
+        "Lọc giúp vài mã tiềm năng rồi điểm lại thị trường" → true, task, investment
         "Mã nào tiềm năng sau đợt điều chỉnh vừa qua?" → true
         "Mã nào tăng mạnh nhất phiên sáng?" → false
         "Tuần rồi thị trường có điểm gì nổi bật?" → false
@@ -100,7 +112,7 @@ enum AutoClassifier {
         let data = try await client.agentResponse(payload, limit: 20)
         let content = try OllamaClient.parse(data, status: 200).message.content
         var result = try JSONDecoder().decode(Result.self, from: Data(content.utf8))
-        if result.operation == .rewrite, previous != nil { result.followUp = true }
+        if result.operation == .rewrite, result.resolved == .general, previous != nil { result.followUp = true }
         let intent = result.resolved
         let account = result.account?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let grounded = [text, result.followUp == true ? (previous ?? "") : ""].contains { $0.localizedCaseInsensitiveContains(account) }
