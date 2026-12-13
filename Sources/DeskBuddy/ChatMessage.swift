@@ -17,6 +17,19 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     var localModel: String?
     var failed: Bool?
 
+    var localSourceLabel: String? {
+        guard role == .assistant, !streaming, toolCalls.isEmpty, let route else { return nil }
+        if route.skill == "mcp-inventory" { return "Đọc cấu hình trên máy" }
+        guard route.provider == "Ollama" else { return nil }
+        return "Không gọi MCP trong lượt này"
+    }
+
+    mutating func finishRunningTools(_ status: ToolCall.Status) {
+        for index in toolCalls.indices where toolCalls[index].status == .running {
+            toolCalls[index].status = status
+        }
+    }
+
     init(role: Role, text: String = "", toolCalls: [ToolCall] = [],
          time: Date = Date(), streaming: Bool = false, imagePaths: [String] = []) {
         self.role = role; self.text = text; self.toolCalls = toolCalls

@@ -219,7 +219,7 @@ enum LocalMCP {
     static func execute(_ call: LocalCall, allowed: [LocalSkill], approvedID: String?) async throws -> String {
         let skill = try call.validated(for: allowed)
         let definition = try SkillDefinition.load(skill.rawValue)
-        guard definition.enabled(), definition.tools == [call.name] else { throw LocalCall.Problem.denied }
+        guard try definition.authorizedTools() == [skill] else { throw LocalCall.Problem.denied }
         guard skill != .reminder || approvedID == call.actionID else { throw LocalCall.Problem.denied }
         try Task.checkCancellation()
         return try await Task.detached(priority: .userInitiated) {

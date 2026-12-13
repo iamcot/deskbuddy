@@ -271,7 +271,16 @@ final class BrainSession: @unchecked Sendable {
             guard previousMode != ModelRouter.only, approve(route, text),
                   previousMode == Self.model, !busy else { return false }
         }
-        var history: [[String: String]] = (route.isCloud || route.isInvestment) ? [] : LocalContext.history(messages, prompt: text)
+        let isBrief = route.skill == SkillDefinition.brief
+        if isBrief {
+            guard !route.isCloud, text == "@brief",
+                  let definition = try? SkillDefinition.load(SkillDefinition.brief),
+                  route.allowedSkills == definition.tools, (try? definition.authorizedTools()) != nil else {
+                onError?("Không đủ quyền đọc lịch và công việc cho @brief.")
+                return false
+            }
+        }
+        var history: [[String: String]] = (route.isCloud || route.isInvestment || isBrief) ? [] : LocalContext.history(messages, prompt: text)
         history.insert(["role":"system", "content": route.isInvestment ? guide : Self.nowStamp() +
             " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. You cannot query bank balances or extension MCP servers in local mode. For bank queries explain this limitation without guessing account data. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
         let id = UUID()
@@ -320,11 +329,17 @@ final class BrainSession: @unchecked Sendable {
                         await self?.appendRouted(delta, id: id)
                     }
                 } else {
-                    let response = try await LocalAgent.run(text, history: history, client: client, skills: skills, trace: trace) { call in
-                        guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
-                        self.messages[index].toolCalls.append(ToolCall(name: call.name, argSummary: call.arguments["status"].map { "status=" + $0 } ?? "DeskBuddy MCP", status: .running))
-                        self.onMessagesChanged?(self.messages)
-                    }
+                    let response = try await LocalAgent.run(text, history: history, client: client, skills: skills,
+                        trace: trace, brief: isBrief, didRead: {
+                            guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
+                            self.messages[index].finishRunningTools(.done)
+                            self.onMessagesChanged?(self.messages)
+                        }, record: { call in
+                            guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
+                            let summary = call.arguments["status"].map { "status=" + $0 } ?? "DeskBuddy MCP"
+                            self.messages[index].toolCalls.append(ToolCall(name: call.name, argSummary: summary, status: .running))
+                            self.onMessagesChanged?(self.messages)
+                        })
                     self?.appendRouted(response, id: id)
                 }
                 completed = true
@@ -338,6 +353,8 @@ final class BrainSession: @unchecked Sendable {
                 case .malformed: reason = "Model trả phản hồi không đầy đủ hoặc sai định dạng."
                 }
                 self?.endRouted(id, error: reason)
+            } catch LocalCall.Problem.denied {
+                self?.endRouted(id, error: "Tool chưa được cấp quyền hoặc skill đã tắt. Kiểm tra Cài đặt → Skills.")
             } catch LocalCall.Problem.unverified {
                 self?.endRouted(id, error: "Chưa xác minh được nhắc việc. Kiểm tra danh sách trước khi thử lại.")
             } catch LocalCall.Problem.unavailable {
@@ -365,9 +382,7 @@ final class BrainSession: @unchecked Sendable {
             messages[i].failed = true
             messages[i].text += "\n[" + error + "]"
         }
-        for index in messages[i].toolCalls.indices {
-            messages[i].toolCalls[index].status = error == nil ? .done : .error
-        }
+        messages[i].finishRunningTools(error == nil ? .done : .error)
         messages[i].streaming = false
         routedTurn = nil
         routedIndex = nil

@@ -206,3 +206,7 @@ Registry giữ tên theo cặp server và tool, mô tả và inputSchema dạng 
 Chat Ollama gõ trực tiếp nhận các tool DeskBuddy đang bật. Gợi ý từ ngữ vẫn phục vụ chọn model, chặn gửi cloud, kiểm tra skill tắt và nhận diện dữ liệu cần cách ly. Không cấp tool cho lượt có chip văn bản, trích dẫn, tóm tắt biên bản, skill đầu tư và cloud. Chưa cho phép extension tham gia thực thi.
 
 Mỗi lượt tối đa ba lần đọc và một lần trả lời cuối, 12 KB mỗi kết quả, 24 KB cộng dồn. Kiểm tra ngân sách 90 giây trước mỗi bước và giới hạn thời gian chờ Ollama theo phần còn lại. MCP có timeout riêng. Không giới hạn thời gian người dùng xem hộp thoại duyệt. Không ghi theo chuỗi. Giữ xác nhận, chống trùng và đối chiếu SQLite cho nhắc việc. Với list_tasks, thiếu status nghĩa là active ở adapter, all đổi thành bỏ tham số khi gọi server để giữ tương thích Claude. Lượt có tool đợi phản hồi hoàn chỉnh trước khi hiện văn bản nhằm tránh hiện lời trả lời tạm trước khi xác định tool call. Luồng không có tool vẫn stream.
+
+### M8.4 · Skill nhiều nguồn
+
+Lệnh gõ trực tiếp @brief thực thi kế hoạch chỉ đọc đã định nghĩa trong app. Không dùng từ khóa tự nhiên để ép chọn tool. Danh sách trong SKILL.md phải khớp danh sách được phép trong code. Quyền thực tế còn phụ thuộc trạng thái skill cha, từng skill con và chính sách MCP. Không chuyển quyền sang extension hoặc cloud. Nếu nguồn lỗi, dừng và giữ trạng thái từng lần đọc để người dùng phân biệt lỗi lấy dữ liệu với lỗi tổng hợp.

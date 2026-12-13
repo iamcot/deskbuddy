@@ -75,7 +75,7 @@ enum LocalAgent {
     enum LoopFailure: Error { case repeated, limit, mixedWrite, malformed }
 
     static func body(client: OllamaClient, prompt: String, skills: [LocalSkill],
-                     history: [[String:String]], exchanges: [Exchange] = [], now: Date = Date()) throws -> Data {
+                     history: [[String:String]], exchanges: [Exchange] = [], now: Date = Date(), workflow: SkillDefinition? = nil) throws -> Data {
         let policy = BrainSession.nowStamp(now) + """
          You are Cotlet. Use the supplied read tools for personal records, including unfinished work and availability.
          Never answer about current records from memory. Use one tool per step. Read both sources when needed.
@@ -88,7 +88,9 @@ enum LocalAgent {
          After a tool result, summarize only that data in the user's language. Never claim to have made changes. Count only active tasks as outstanding. List skipped separately.
         """
         let phase = skills.isEmpty ? "\nAll reads are finished. Answer now using the supplied evidence." : ""
-        let guides = try skills.map { try $0.instructions() }.joined(separator: "\n")
+        var instructions = try skills.map { try $0.instructions() }
+        if let workflow { instructions.append(workflow.instructions) }
+        let guides = instructions.joined(separator: "\n")
         var messages: [[String: Any]] = [["role":"system", "content":policy + phase + "\n" + guides]]
         for item in history where item["role"] != "system" { messages.append(item) }
         messages.append(["role":"user", "content":client.userPrompt(prompt)])
@@ -112,11 +114,17 @@ enum LocalAgent {
     @MainActor
     static func run(_ prompt: String, history: [[String:String]], client: OllamaClient,
                     skills: [LocalSkill], trace: LocalTurnTrace? = nil,
+                    brief: Bool = false,
+                    didRead: () -> Void = {},
                     infer: (@MainActor (Data) async throws -> Data)? = nil,
                     read: (@MainActor (LocalCall) async throws -> String)? = nil,
                     record: (LocalCall) -> Void) async throws -> String {
         guard client.isLocalEndpoint else { throw LocalCall.Problem.denied }
         let now = Date()
+        let workflow = brief ? try SkillDefinition.load(SkillDefinition.brief) : nil
+        if let workflow {
+            guard prompt == "@brief", try workflow.authorizedTools() == skills else { throw LocalCall.Problem.denied }
+        }
         var exchanges: [Exchange] = []
         var remainingBytes = 24000
         let deadline = ProcessInfo.processInfo.systemUptime + 90
@@ -126,22 +134,28 @@ enum LocalAgent {
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
             guard remaining > 0 else { throw LoopFailure.limit }
             let allowed = exchanges.isEmpty ? skills : skills.filter { $0 != .reminder }
-            let offered = exchanges.count == maxReads ? [] : allowed
-            trace?.advance(exchanges.isEmpty ? .selection : .synthesis)
-            let request = try body(client: client, prompt: prompt, skills: offered, history: history,
-                                   exchanges: exchanges, now: now)
-            let data: Data
-            if let infer { data = try await infer(request) }
-            else { data = try await client.agentResponse(request, limit: remaining) }
-            try Task.checkCancellation()
-            guard ProcessInfo.processInfo.systemUptime < deadline else { throw LoopFailure.limit }
-            guard let reply = try? JSONDecoder().decode(Selection.self, from: data),
-                  reply.done, reply.done_reason != "length" else { throw LoopFailure.malformed }
-            let proposals = (reply.message.tool_calls ?? []).map { $0.function }
-            if proposals.isEmpty {
-                let text = try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
-                let calendar = exchanges.contains { $0.call.name == LocalSkill.calendar.rawValue }
-                return calendar ? "Lịch đã lưu trong DeskBuddy · \n" + text : text
+            let offered = exchanges.count == maxReads || (brief && !exchanges.isEmpty) ? [] : allowed
+            let proposals: [LocalCall]
+            if let workflow, exchanges.isEmpty {
+                trace?.advance(.workflow)
+                proposals = try workflow.briefCalls(now: now)
+            } else {
+                trace?.advance(exchanges.isEmpty ? .selection : .synthesis)
+                let request = try body(client: client, prompt: brief ? "Tổng hợp lịch hôm nay và công việc đang mở." : prompt,
+                                       skills: offered, history: brief ? [] : history, exchanges: exchanges, now: now, workflow: workflow)
+                let data: Data
+                if let infer { data = try await infer(request) }
+                else { data = try await client.agentResponse(request, limit: remaining) }
+                try Task.checkCancellation()
+                guard ProcessInfo.processInfo.systemUptime < deadline else { throw LoopFailure.limit }
+                guard let reply = try? JSONDecoder().decode(Selection.self, from: data),
+                      reply.done, reply.done_reason != "length" else { throw LoopFailure.malformed }
+                proposals = (reply.message.tool_calls ?? []).map { $0.function }
+                if proposals.isEmpty {
+                    let text = try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
+                    let calendar = exchanges.contains { $0.call.name == LocalSkill.calendar.rawValue }
+                    return calendar ? "Lịch đã lưu trong DeskBuddy · \n" + text : text
+                }
             }
             trace?.advance(.validation)
             guard exchanges.count + proposals.count <= maxReads else { throw LoopFailure.limit }
@@ -150,7 +164,7 @@ enum LocalAgent {
                 else { throw LoopFailure.mixedWrite }
                 let call = proposals[0]
                 trace?.call(call, effective: false)
-                if try needsReminderTime(data, prompt: prompt, skills: offered) {
+                if !hasReminderTime(prompt) {
                     trace?.advance(.clarification)
                     return "Bạn muốn mình nhắc vào ngày nào, lúc mấy giờ? Hãy gửi lại nội dung kèm thời gian nhé."
                 }
@@ -171,6 +185,10 @@ enum LocalAgent {
             for call in batch {
                 try Task.checkCancellation()
                 guard ProcessInfo.processInfo.systemUptime < deadline else { throw LoopFailure.limit }
+                if let workflow {
+                    guard try workflow.authorizedTools().contains(where: { $0.rawValue == call.name })
+                    else { throw LocalCall.Problem.denied }
+                }
                 trace?.call(call, effective: true)
                 trace?.advance(.execution)
                 record(call)
@@ -178,6 +196,7 @@ enum LocalAgent {
                 if let read { text = try await read(call) }
                 else { text = try await LocalMCP.execute(call, allowed: offered, approvedID: nil) }
                 try Task.checkCancellation()
+                didRead()
                 trace?.advance(.filtering)
                 remainingBytes -= text.utf8.count
                 guard text.utf8.count <= 12000, remainingBytes >= 0 else {

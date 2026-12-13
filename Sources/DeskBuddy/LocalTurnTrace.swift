@@ -5,6 +5,7 @@ import Foundation
 final class LocalTurnTrace {
     enum Stage: String {
         case routing = "Định tuyến", chat = "Chat không có tool", inventory = "Đọc cấu hình"
+        case workflow = "Skill chọn nguồn đọc"
         case selection = "Model chọn tool", validation = "Kiểm tra tham số"
         case clarification = "Hỏi lại thời gian, chưa gọi MCP"
         case approval = "Chờ duyệt", execution = "Thực thi MCP", verification = "Xác minh ghi"

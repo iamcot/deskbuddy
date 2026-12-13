@@ -84,7 +84,12 @@
 - [x] Viết LocalAgentLoopTests với phản hồi giả, không gọi Ollama và không ghi vào MCP.
 - [ ] Chạy `swift test --filter 'LocalAgent|LocalTurnTrace|ModelRouter|SkillCatalog|MCPManager'`, kiểm tra cả test bị skip. Thử lại Full Catalog với model thật. Bộ Router trong LocalModelEvaluationTests chỉ để so với cách lọc cũ.
 - [ ] Build app, chọn Chỉ local. Thử chào, hỏi thiếu giờ, xem task và lịch cùng lượt, kiểm tra trace. Không dùng lịch sử thay cho dữ liệu hiện tại. Thử hủy nhắc tại hộp thoại. Đối chiếu active với skipped và hỏi riêng tất cả trạng thái.
-- [ ] M8.4–M8.5 · Quyền theo skill, MyFin chỉ đọc.
+
+## M8.4 · Quyền theo skill
+- [x] Skill nhiều tool @brief, chỉ đọc việc đang mở và lịch đã lưu hôm nay. Kiểm tra quyền của từng nguồn lúc định tuyến và trước khi đọc.
+- [x] Chat local phân biệt lượt không gọi MCP, đang chạy và đã đọc. Lỗi ở bước sau không đổi tool đã đọc thành lỗi.
+- [ ] Chạy `swift test --filter 'SkillPermissionTests|LocalAgentLoopTests|ModelRouterTests|SkillCatalogTests'`. Build lại và thử @brief. Xác nhận 2 tool, tắt Lịch đã lưu rồi thử lại, phải bị chặn. Bật lại sau khi thử.
+- [ ] M8.5 · MyFin chỉ đọc.
 - [ ] M8.6–M8.8 · context hội thoại, vòng đời model và MyFin ghi có xác nhận.
 
 ## M9 · Phản hồi và dữ liệu

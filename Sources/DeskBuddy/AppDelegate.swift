@@ -701,7 +701,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "info":
             let alert = NSAlert()
             alert.messageText = skill.label
-            let tools = skill.tools.isEmpty ? "Không có tool" : skill.tools.joined(separator: ", ")
+            let tools = skill.tools.isEmpty ? "Không có tool" : skill.tools.map { name in
+                let access = name == LocalSkill.reminder.rawValue ? "ghi sau xác nhận" : "chỉ đọc"
+                return name + " (" + access + ")"
+            }.joined(separator: ", ")
             alert.informativeText = "Auto · " + skill.selected() + " · " + tools + "\n\n" + skill.instructions
             alert.runModal()
             return

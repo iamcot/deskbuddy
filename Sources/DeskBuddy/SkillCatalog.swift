@@ -3,7 +3,8 @@ import Foundation
 /// Bundled definitions only. Metadata can narrow permissions but cannot register a tool.
 struct SkillDefinition: Sendable {
     static let investment = "investment-analysis"
-    static let ids = [investment] + LocalSkill.allCases.map { $0.rawValue }
+    static let brief = "daily-brief"
+    static let ids = [investment, brief] + LocalSkill.allCases.map { $0.rawValue }
     static let localModels = [BrainSession.localAlias, BrainSession.thinkingAlias, "qwen3:14b"]
     let id: String
     let instructions: String
@@ -14,6 +15,7 @@ struct SkillDefinition: Sendable {
 
     var label: String {
         switch id {
+        case Self.brief: return "Tổng hợp hôm nay · @brief"
         case Self.investment: return "Phân tích đầu tư"
         case "list_tasks": return "Danh sách công việc"
         case "get_saved_calendar": return "Lịch đã lưu"
@@ -45,7 +47,7 @@ struct SkillDefinition: Sendable {
     static func parse(_ id: String, text: String) throws -> Self {
         guard ids.contains(id) else { throw Invalid.permission }
         let financial = id == investment
-        let permitted = financial ? [] : [id]
+        let permitted = financial ? [] : (id == brief ? [LocalSkill.tasks.rawValue, LocalSkill.calendar.rawValue] : [id])
         var body = text.replacingOccurrences(of: "\r\n", with: "\n")
         var fields: [String:String] = [:]
         if body.hasPrefix("---\n") {
@@ -66,11 +68,40 @@ struct SkillDefinition: Sendable {
         guard (provider == "ollama" && localModels.contains(model) && (!financial || ModelRouter.choices.contains(model)))
                 || (financial && provider == "claude" && ["opus", "sonnet"].contains(model))
         else { throw Invalid.model }
+        if id == brief && fields["allowed_tools"] == nil { throw Invalid.permission }
         if let list = fields["allowed_tools"] {
             guard list.first == "[", list.last == "]" else { throw Invalid.header }
             let tools = list.dropFirst().dropLast().split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
             guard tools == permitted else { throw Invalid.permission }
         }
         return Self(id: id, instructions: body, suggested: model, tools: permitted)
+    }
+}
+
+extension SkillDefinition {
+    /// A workflow cannot restore permissions removed from an individual tool.
+    func authorizedTools(_ defaults: UserDefaults = .standard) throws -> [LocalSkill] {
+        guard enabled(defaults) else { throw LocalCall.Problem.denied }
+        return try tools.map { name in
+            guard let skill = LocalSkill(rawValue: name),
+                  let child = try? Self.load(name), child.enabled(defaults), child.tools == [name],
+                  BrainPermissions.allowedTools.contains("mcp__deskbuddy"),
+                  !BrainPermissions.disallowedTools.contains("mcp__deskbuddy__" + name)
+            else { throw LocalCall.Problem.denied }
+            return skill
+        }
+    }
+
+    func briefCalls(now: Date, zone: TimeZone = .current, defaults: UserDefaults = .standard) throws -> [LocalCall] {
+        guard id == Self.brief, try authorizedTools(defaults) == [.tasks, .calendar] else {
+            throw LocalCall.Problem.denied
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let day = formatter.string(from: now)
+        return [LocalCall(name: LocalSkill.tasks.rawValue, arguments: ["status":"active"]),
+                LocalCall(name: LocalSkill.calendar.rawValue, arguments: ["from":day, "to":day])]
     }
 }

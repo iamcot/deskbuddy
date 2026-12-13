@@ -107,6 +107,12 @@ struct ChatMessageView: View {
             }
             if !message.toolCalls.isEmpty {
                 ToolCallsBlock(calls: message.toolCalls)
+                if message.streaming && message.toolCalls.allSatisfy({ $0.status == .done }) {
+                    Text("Đang tổng hợp…").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let source = message.localSourceLabel {
+                Label(source, systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if !message.text.isEmpty {
                 ForEach(cached) { seg in

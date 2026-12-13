@@ -56,6 +56,19 @@ enum ModelRouter {
                        defaults: UserDefaults = .standard) -> Decision {
         let first = typed.prefix { !$0.isWhitespace }
         let tag = String(first).lowercased()
+        if tag == "@brief" {
+            guard pasted.isEmpty, typed.dropFirst(first.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .block("Dùng riêng @brief để xem lịch hôm nay và việc đang mở.")
+            }
+            guard let brief = try? SkillDefinition.load(SkillDefinition.brief),
+                  (try? brief.authorizedTools(defaults)) != nil else {
+                return .block("Cần bật Tổng hợp hôm nay, Danh sách công việc và Lịch đã lưu trong Cài đặt → Skills.")
+            }
+            let model = mode == auto ? brief.selected(defaults) :
+                (mode == BrainSession.thinkingAlias ? mode : BrainSession.localAlias)
+            return .turn(ModelRoute(model: model, provider: "Ollama", skill: brief.id,
+                                    reason: "Tổng hợp hôm nay · chỉ đọc", allowedSkills: brief.tools), "@brief")
+        }
         let explicit = ["@opus","@sonnet","@local","@codex"].contains(tag)
         if !explicit && !localRuntime(mode) { return .fixed }
         if tag == "@codex" { return .block("Codex chưa có adapter trong DeskBuddy.") }
@@ -126,7 +139,7 @@ enum ModelRouter {
             has(["tóm tắt", "summarize", "transcript", "biên bản", "dịch đoạn", "phụ đề"])
         route.allowedSkills = noTools ? [] : LocalSkill.allCases.compactMap { skill in
             guard let definition = try? SkillDefinition.load(skill.rawValue),
-                  definition.enabled(defaults), definition.tools == [skill.rawValue] else { return nil }
+                  (try? definition.authorizedTools(defaults)) == [skill] else { return nil }
             return skill.rawValue
         }
         return .turn(route, prompt)
