@@ -76,12 +76,33 @@ final class AutoClassifierTests: XCTestCase {
         XCTAssertEqual(calls, ["read_teams_today"])
     }
 
+    func testSecondaryStockSelectionAndRouting() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mixed = try JSONDecoder().decode(AutoClassifier.Result.self,
+            from: Data(#"{"asksForStockPicks":true,"intent":"market"}"#.utf8))
+        XCTAssertEqual(mixed.resolved, .investment)
+        XCTAssertEqual(AutoClassifier.Result(intent: .market, asksForStockPicks: false).resolved, .market)
+        XCTAssertEqual(AutoClassifier.Result(intent: .teams, asksForStockPicks: true).resolved, .teams)
+        guard case .turn(let auto, _) = ModelRouter.decide(typed: "test", pasted: [], mode: ModelRouter.auto,
+            defaults: defaults, intent: mixed.resolved),
+              case .turn(let local, _) = ModelRouter.decide(typed: "test", pasted: [], mode: ModelRouter.only,
+            defaults: defaults, intent: mixed.resolved) else { return XCTFail() }
+        XCTAssertEqual(auto.model, "opus")
+        XCTAssertEqual(auto.marketAccess, true)
+        XCTAssertFalse(local.isCloud)
+        XCTAssertNil(local.marketAccess)
+    }
+
     func testLiveIntent() async throws {
         guard ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_MODEL"] == BrainSession.localAlias
         else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL to the local classifier") }
         for (text, intent) in [("ê xem chat hôm thứ 6 có gì cần quan tâm không", AutoClassifier.Intent.teams),
                                ("thế thị trường tuần rồi cần để ý gì", .market),
                                ("Thế thị trường tuần trước thì sao? Có mã nào đáng quan tâm không?", .investment),
+                               ("Chọn giúp vài cổ phiếu đáng theo dõi và tổng kết phiên hôm qua.", .investment),
+                               ("Tổng kết thị trường tuần qua, không cần đề xuất cổ phiếu.", .market),
                                ("techcom còn nhiêu tiền đó ?", .balance),
                                ("xin chào", .general), ("ủa sao lâu dợ", .general)] {
             let result = try await AutoClassifier.classify(text)

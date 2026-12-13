@@ -250,3 +250,7 @@ Cho phép một nhóm lệnh đọc tự động. Kiểm tra tên, tham số b�
 Chỉ khi Auto phân loại investment, model đã chọn là cloud và câu hỏi gõ trực tiếp không kèm tài liệu, DeskBuddy mới đề xuất quyền đọc MyFin. Màn hình duyệt nêu phạm vi dữ liệu được chuyển. Nếu không có cấu hình MyFin hợp lệ, màn hình duyệt giữ chế độ chỉ văn bản. Lượt market thuần tra cứu vẫn dùng Qwen.
 
 Sau duyệt, Claude CLI chỉ nhận cấu hình MCP của tiến trình cầu nối. Tiến trình đối chiếu dấu băm cấu hình MyFin trước khi mở server, lọc tools/list và tools/call cho get_market_snapshot, get_screener, get_symbol_analysis và get_signal_performance. Loại in_watchlist và watchlist khỏi kết quả JSON. Không cho đọc sổ, quản lý danh sách hay đặt lệnh. UI lấy tên và trạng thái từ nhật ký tạm sau khi CLI kết thúc. Kết quả thị trường đi tới Claude và câu trả lời được lưu trong chat. Cần tin cậy extension MyFin đã cài.
+
+### Câu hỏi thị trường có nhiều ý
+
+Qwen trả đồng thời intent và asksForStockPicks. Khi chủ đề chính là market và model xác nhận có yêu cầu chọn cổ phiếu, dùng skill investment theo cấu hình. Trường này không chuyển dữ liệu Teams hay số dư sang cloud. Câu hỏi không bị dò từ khóa và không cần thêm lượt inference.
