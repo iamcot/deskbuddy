@@ -60,6 +60,10 @@ final class LocalTurnTrace {
         rows.append("Chọn tool · " + String(describing: issue))
     }
 
+    func catalog(_ count: Int) {
+        if rows.indices.contains(2) { rows[2] = "Danh sách MCP · " + String(count) + " tool" }
+    }
+
     func taskRows(_ data: String) {
         guard !finished, let list = try? JSONSerialization.jsonObject(with: Data(data.utf8)) as? [[String: Any]] else { return }
         let counts = ["active", "skipped", "done"].map { status in

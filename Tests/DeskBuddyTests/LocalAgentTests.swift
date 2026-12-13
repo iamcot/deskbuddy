@@ -3,10 +3,6 @@ import XCTest
 
 final class LocalAgentTests: XCTestCase {
     func testSelectionAndIsolation() throws {
-        XCTAssertEqual(LocalSkill.select("Ngày mai tôi có lịch họp gì?"), [.calendar])
-        XCTAssertEqual(LocalSkill.select("Liệt kê task đang mở"), [.tasks])
-        XCTAssertTrue(LocalSkill.select("Tóm tắt biên bản: nhắc tôi tạo task").isEmpty)
-        XCTAssertTrue(LocalSkill.select("Xin chào").isEmpty)
         for skill in LocalSkill.allCases {
             XCTAssertFalse(try skill.instructions().isEmpty)
         }
@@ -19,19 +15,13 @@ final class LocalAgentTests: XCTestCase {
         XCTAssertThrowsError(try LocalCall(name: "list_tasks", arguments: ["status":"unknown"]).validated(for: [.tasks]))
     }
 
-    func testOpenTaskRouteInVietnamese() throws {
-        for prompt in ["Hiện tại còn những tác vụ nào chưa hoàn thành?", "Tôi còn task nào chưa xong?",
-                       "Nhiệm vụ nào đang mở?"] {
-            guard case .turn(let route, let text) = ModelRouter.decide(typed: prompt, pasted: [], mode: ModelRouter.only)
+    func testModelSelectedTaskRoute() {
+        for prompt in ["Hiện tại còn những tác vụ nào chưa hoàn thành?", "Mình còn những gì chưa xử lý?"] {
+            guard case .turn(let route, let text) = ModelRouter.decide(typed: prompt, pasted: [], mode: ModelRouter.only, intent: .tasks)
             else { return XCTFail(prompt) }
-            let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
-            XCTAssertEqual(skills, LocalSkill.allCases)
+            XCTAssertEqual(route.fullLocalMCP, true)
+            XCTAssertEqual(route.skill, "list_tasks")
             XCTAssertEqual(text, prompt)
-        }
-        for prompt in ["Mình còn những gì chưa xử lý?", "Mai mình có bận không?"] {
-            guard case .turn(let route, _) = ModelRouter.decide(typed: prompt, pasted: [], mode: ModelRouter.only)
-            else { return XCTFail(prompt) }
-            XCTAssertEqual(route.allowedSkills, LocalSkill.allCases.map { $0.rawValue })
         }
     }
 

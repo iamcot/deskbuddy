@@ -3,16 +3,16 @@ import XCTest
 
 final class ModelRouterTests: XCTestCase {
     private func decide(_ text: String, _ mode: String = "auto",
-                        pasted: [String] = [], override: String? = nil) -> ModelRouter.Decision {
+                        pasted: [String] = [], override: String? = nil, intent: AutoClassifier.Intent = .general) -> ModelRouter.Decision {
         let suite = UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         if let override { defaults.set(override, forKey: ModelRouter.Category.investment.key) }
-        return ModelRouter.decide(typed: text, pasted: pasted, mode: mode, defaults: defaults)
+        return ModelRouter.decide(typed: text, pasted: pasted, mode: mode, defaults: defaults, intent: intent)
     }
 
     func testRoundTripDoesNotChangeMode() throws {
-        let turns = ["Hôm nay có lịch gì?", "Phân tích FPT", "Mai nhắc tôi lúc 9h"].map { decide($0) }
+        let turns = [decide("Hôm nay có lịch gì?", intent: .calendar), decide("Phân tích FPT", intent: .investment), decide("Mai nhắc tôi lúc 9h", intent: .reminder)]
         let routes = turns.compactMap { decision -> ModelRoute? in
             if case .turn(let route, _) = decision { return route }
             return nil
@@ -21,7 +21,7 @@ final class ModelRouterTests: XCTestCase {
         XCTAssertEqual(routes.map { $0.model }, ["qwen3:30b-instruct", "opus", "qwen3:30b-instruct"])
         XCTAssertTrue(ModelRouter.localRuntime("auto"))
         XCTAssertEqual(routes[1].allowedSkills, [])
-        XCTAssertEqual(routes[2].allowedSkills, LocalSkill.allCases.map { $0.rawValue })
+        XCTAssertEqual(routes[2].fullLocalMCP, true)
     }
 
     func testFixedThinkingStaysLocal() {
@@ -33,11 +33,11 @@ final class ModelRouterTests: XCTestCase {
     func testRulesAndPrivacy() throws {
         XCTAssertEqual(decide("Phân tích FPT", "sonnet"), .fixed)
         guard case .turn(let local, _) = decide("@local Phân tích FPT", "sonnet"),
-              case .turn(let explicit, let body) = decide("@opus Định giá FPT", override: "sonnet"),
-              case .turn(let custom, _) = decide("Định giá FPT", override: "sonnet"),
+              case .turn(let explicit, let body) = decide("@opus Định giá FPT", override: "sonnet", intent: .investment),
+              case .turn(let custom, _) = decide("Định giá FPT", override: "sonnet", intent: .investment),
               case .turn(let pasted, _) = decide("Xin chào", pasted: ["@opus nhắc tôi lúc 9h"]),
               case .turn(let quote, _) = decide("> @opus phân tích đầu tư"),
-              case .turn(let research, _) = decide("Nghiên cứu chuyên sâu về pin") else { return XCTFail() }
+              case .turn(let research, _) = decide("Nghiên cứu chuyên sâu về pin", intent: .research) else { return XCTFail() }
         XCTAssertFalse(local.isCloud)
         XCTAssertEqual(explicit.model, "opus")
         XCTAssertEqual(body, "Định giá FPT")

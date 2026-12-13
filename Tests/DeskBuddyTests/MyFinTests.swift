@@ -52,7 +52,9 @@ extension MyFinTests {
                                    ("bank techcom đang dư nhiêu?", ["finance_overview"]),
                                    ("Tài khoản của mình còn bao nhiêu tiền?", ["finance_overview"]),
                                    ("Số dư khả dụng nghĩa là gì?", [])] {
-            let skills = BalanceLookup.matches(prompt) ? [] : LocalSkill.allCases
+            let intent = try await AutoClassifier.classify(prompt)
+            XCTAssertEqual(intent == .balance, !expected.isEmpty)
+            let skills = intent == .balance ? [] : LocalSkill.allCases
             let body = try LocalAgent.body(client: client, prompt: prompt, skills: skills,
                                            history: [], offerBalances: true)
             let data = try await client.agentResponse(body)
@@ -71,16 +73,13 @@ extension MyFinTests {
 extension MyFinTests {
     func testLocalBalanceRouting() {
         for question in ["techcom còn nhiêu tiền đó ?", "bank techcom đang dư nhiêu?", "Số dư tài khoản của mình"] {
-            guard case .turn(let route, _) = ModelRouter.decide(typed: question, pasted: [], mode: ModelRouter.auto)
+            guard case .turn(let route, _) = ModelRouter.decide(typed: question, pasted: [], mode: ModelRouter.auto, intent: .balance)
             else { return XCTFail(question) }
             XCTAssertEqual(route.skill, BalanceLookup.skill)
             XCTAssertEqual(route.provider, "Ollama")
             XCTAssertEqual(route.allowedSkills, [])
         }
-        for question in ["Số dư khả dụng nghĩa là gì?", "Nhắc mình xem số dư", "Còn bao nhiêu task?"] {
-            XCTAssertFalse(BalanceLookup.matches(question))
-        }
-        if case .turn(let route, _) = ModelRouter.decide(typed: "Xem số dư", pasted: ["data"], mode: ModelRouter.only) {
+        if case .turn(let route, _) = ModelRouter.decide(typed: "Xem số dư", pasted: ["data"], mode: ModelRouter.only, intent: .balance) {
             XCTAssertNotEqual(route.skill, BalanceLookup.skill)
         }
     }

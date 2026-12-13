@@ -311,10 +311,11 @@ final class BrainSession: @unchecked Sendable {
                         response = try await runCloud(route.model, text)
                     } else {
                         response = try await CloudTurn.run(model: route.model, prompt: text,
-                            cli: Self.findClaude(), instructions: guide)
+                            cli: Self.findClaude(), instructions: route.skill == "auto-recovery" ? AutoClassifier.teacher : guide)
                     }
                     try Task.checkCancellation()
-                    self?.appendRouted(response, id: id)
+                    let answer = route.skill == "auto-recovery" ? AutoClassifier.learn(response, prompt: text) : response
+                    self?.appendRouted(answer, id: id)
                     self?.endRouted(id, error: nil)
                     return
                 }
@@ -329,12 +330,33 @@ final class BrainSession: @unchecked Sendable {
                 if route.skill == "mcp-inventory" {
                     trace?.advance(.inventory)
                     completed = true
-                    self?.appendRouted(LocalAgent.inventory(), id: id)
+                    let inventory: String
+                    if route.fullLocalMCP == true {
+                        let catalog = try await LocalCatalog.load(refresh: true)
+                        inventory = catalog.inventory
+                    } else { inventory = LocalAgent.inventory() }
+                    self?.appendRouted(inventory, id: id)
                     self?.endRouted(id, error: nil)
                     return
                 }
                 let client = try OllamaClient(model: route.model)
-                if skills.isEmpty && !lookup {
+                if route.fullLocalMCP == true, !lookup, !isBrief, route.provider == "Ollama" {
+                    guard let self else { return }
+                    trace?.advance(.inventory)
+                    let catalog = try await LocalCatalog.load()
+                    trace?.catalog(catalog.entries.count)
+                    let response = try await catalog.run(text, history: history, client: client, guide: guide,
+                        intent: route.skill, trace: trace, record: { name in
+                            guard self.routedTurn == id, let i = self.routedIndex else { return }
+                            self.messages[i].toolCalls.append(ToolCall(name: name, argSummary: "", status: .running))
+                            self.onMessagesChanged?(self.messages)
+                        }, done: {
+                            guard self.routedTurn == id, let i = self.routedIndex else { return }
+                            self.messages[i].finishRunningTools(.done)
+                            self.onMessagesChanged?(self.messages)
+                        }, balances: { try await self.showBalances(id: id, trace: trace) })
+                    self.appendRouted(response, id: id)
+                } else if skills.isEmpty && !lookup {
                     trace?.advance(.chat)
                     try await client.stream(text, history: history) { [weak self] delta in
                         await self?.appendRouted(delta, id: id)
@@ -379,7 +401,7 @@ final class BrainSession: @unchecked Sendable {
             } catch LocalCall.Problem.unverified {
                 self?.endRouted(id, error: "Chưa xác minh được nhắc việc. Kiểm tra danh sách trước khi thử lại.")
             } catch LocalCall.Problem.unavailable {
-                self?.endRouted(id, error: "Không đọc được kết quả từ DeskBuddyMCP.")
+                self?.endRouted(id, error: "Không đọc được kết quả MCP. Kiểm tra server và quyền truy cập.")
             } catch is LocalCall.Problem {
                 self?.endRouted(id, error: "Cần một yêu cầu rõ hơn. Với nhắc việc, ghi ngày và giờ cụ thể cho một lần.")
             } catch {
@@ -511,10 +533,7 @@ final class BrainSession: @unchecked Sendable {
         // Content: chuỗi thuần nếu không ảnh; nếu có ảnh → mảng block (image base64 + text).
         // Bộ não resume phiên nhiều ngày và không biết giờ/múi giờ máy → hay đặt deadline sai.
         // Mỗi tin kèm một dòng giờ địa phương; TranscriptLoader bỏ dòng này khi hiện lại.
-        // Gợi ý tool theo ý định (app quyết định, không phụ thuộc model nhớ quy tắc): Sonnet hay
-        // trả lời Teams từ trí nhớ hoặc hỏi "đang mở chat nào" thay vì gọi tool.
-        let hint = trimmed.hasPrefix(Self.handoffPrefix) ? nil : Self.toolHint(for: trimmed)
-        let stamped = Self.nowStamp(hint: hint) + "\n" + trimmed
+        let stamped = Self.nowStamp() + "\n" + trimmed
         let content: Any
         if imagePaths.isEmpty {
             content = stamped
@@ -721,31 +740,6 @@ final class BrainSession: @unchecked Sendable {
         f.dateFormat = "yyyy-MM-dd'T'HH:mm:ssxxx EEE"
         let h = hint.map { " | app-hint: \($0)" } ?? ""
         return "[now \(f.string(from: date)) \(tz.identifier)\(h)]"
-    }
-
-    /// Nhận ý định hỏi về Teams → câu lệnh gọi tool cụ thể. nil = không gợi ý.
-    static func toolHint(for text: String) -> String? {
-        let t = text.lowercased()
-        // Lệnh app tự sinh ("[catchup] …", "[meeting-summary] …", "[meetings] …") đã ghi rõ tool cần gọi.
-        // Gợi ý lịch ở đây làm bộ não lạc sang list_teams_calendar (chữ "cuộc họp" khớp calWords).
-        if t.hasPrefix("[catchup]") || t.hasPrefix("[meeting") || t.hasPrefix("[summary]") || t.hasPrefix("[actions]") {
-            return nil
-        }
-        func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
-        let chatWords = ["chat", "tin nhắn", "nhắn", "message", "teams", "team"]
-        let calWords = ["lịch", "meeting", "cuộc họp", "họp", "calendar", "schedule"]
-        let since: String? = has(["tuần", "week"]) ? "week" : has(["hôm qua", "yesterday"]) ? "yesterday"
-            : has(["hôm nay", "today", "trong ngày", "cần quan tâm", "mới", "chưa đọc", "unread"]) ? "today" : nil
-        if has(calWords), !has(["transcript", "tóm tắt cuộc họp", "biên bản"]) {
-            return "call mcp__deskbuddy__list_teams_calendar now (from/to for next week / this month; the app opens Teams Calendar itself; fallback get_saved_calendar only on error); do not answer from earlier turns or inbox"
-        }
-        if has(chatWords), let s = since {
-            return "call mcp__deskbuddy__read_teams_today(since: \"\(s)\") now and summarise; do not ask which chat is open, do not answer from earlier turns"
-        }
-        if has(chatWords), has(["đọc", "read", "xem", "check"]) {
-            return "call mcp__deskbuddy__read_teams_chat now (pass chat: <name> if the user named a chat); do not ask first"
-        }
-        return nil
     }
 
     /// Lệnh "catch up" cho cuộc họp đang ghi. Ghi sẵn meeting_id và cách gọi get_transcript

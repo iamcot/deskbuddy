@@ -15,14 +15,7 @@ final class NowStampTests: XCTestCase {
         XCTAssertEqual(BrainSession.stripNowStamp("[not a stamp] hi"), "[not a stamp] hi")
     }
 
-    func testToolHint() {
-        XCTAssertTrue(BrainSession.toolHint(for: "hôm nay có chat gì tôi cần quan tâm ko ?")?.contains("read_teams_today(since: \"today\")") ?? false)
-        XCTAssertTrue(BrainSession.toolHint(for: "tuần này có meeting nào quan trọng ko")?.contains("list_teams_calendar") ?? false)
-        XCTAssertTrue(BrainSession.toolHint(for: "đọc chat với Vy giúp")?.contains("read_teams_chat") ?? false)
-        XCTAssertNil(BrainSession.toolHint(for: "viết giúp tôi một hàm swift"))
-        // Lệnh app tự sinh không được gợi ý lịch (bộ não từng gọi list_teams_calendar khi bấm Catch up).
-        XCTAssertNil(BrainSession.toolHint(for: BrainSession.catchupPrompt(meetingId: 32)))
-        XCTAssertNil(BrainSession.toolHint(for: "[meeting-summary] Cuộc họp #32 vừa kết thúc."))
+    func testCatchupAndStamp() {
         XCTAssertTrue(BrainSession.catchupPrompt(meetingId: 32).contains("get_transcript(meeting_id: 32"))
         let s = BrainSession.nowStamp(hint: "x")
         XCTAssertEqual(BrainSession.stripNowStamp(s + "\nhello"), "hello")

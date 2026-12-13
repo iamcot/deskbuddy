@@ -68,7 +68,13 @@ final class LocalModelEvaluationTests: XCTestCase {
             cases.append(("Mình còn những gì chưa xử lý?", .tasks, ["status": "active"]))
         }
         for (prompt, expected, arguments) in cases {
-            let skills = fullCatalog ? LocalSkill.allCases : LocalSkill.select(prompt)
+            var skills = LocalSkill.allCases
+            if !fullCatalog {
+                let intent = try await AutoClassifier.classify(prompt)
+                guard case .turn(let route, _) = AutoClassifier.decision(intent, typed: prompt, pasted: [], files: false),
+                      let skill = LocalSkill(rawValue: route.skill) else { XCTFail(prompt); continue }
+                skills = [skill]
+            }
             let start = ContinuousClock.now
             do {
                 let data = try await infer(prompt, skills)

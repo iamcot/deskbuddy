@@ -253,7 +253,7 @@ enum LocalAgent {
     }
 
     @MainActor
-    private static func confirmReminder(_ call: LocalCall, prompt: String, skills: [LocalSkill],
+    static func confirmReminder(_ call: LocalCall, prompt: String, skills: [LocalSkill],
                                         trace: LocalTurnTrace?, record: (LocalCall) -> Void) async throws -> String {
         let approved: String
         do {

@@ -218,3 +218,11 @@ Lệnh @myfin đi thẳng đến bước duyệt. Chat local cũng có thể đ�
 ### Tra số dư trong chat local
 
 Câu hỏi số dư được nhận diện theo cụm từ, chạy local với một tool và không gửi lịch sử. Nếu Qwen chỉ trả văn bản, bỏ văn bản và đề nghị người dùng duyệt đọc MyFin. Trace phân biệt hai nguồn đề xuất. Thiếu cấu hình hoặc model đề xuất sai tool thì báo chưa xác minh. Các cách hỏi ngoài bộ nhận diện vẫn đi qua chat thông thường.
+
+### Phân loại qua Ollama và danh sách MCP local
+
+Chat tự nhiên trong Auto, Local Only và Qwen cố định đều gọi classifier Ollama. Kết quả JSON chọn nhóm tác vụ. Cài đặt skill, nhóm tác vụ, lệnh chỉ định model và chính sách riêng tư quyết định nơi xử lý. Không suy ra intent từ từ khóa. Lệnh ứng dụng @brief và @myfin chạy workflow riêng. Phiên Claude CLI cố định tự xử lý yêu cầu trong Claude. Bộ kiểm tra dữ liệu nội bộ vẫn chặn cloud trước khi gửi.
+
+Khi classifier lỗi hoặc trả fallback, Auto có thể đề nghị gửi câu hỏi đơn lẻ đến Sonnet qua màn hình duyệt. Không chuyển lịch sử, kết quả MCP, nội dung dán hay tệp qua luồng này. Log chỉ lưu loại lỗi và nhãn. Lưu tối đa 500 cặp băm SHA-256 của câu hỏi chuẩn hóa và nhãn cloud trong UserDefaults. Câu trùng nhận gợi ý trước khi chạy lại classifier. Nhãn hợp lệ nhưng sai chưa được tự phát hiện. Không cập nhật trọng số.
+
+Chat local thông thường dùng tools/list của server đi kèm và các extension stdio đã cấu hình. Khởi chạy lệnh trong cấu hình khi khám phá, chỉ cài extension tin cậy. Giữ schema trong bộ nhớ 5 phút, làm mới khi hỏi danh sách. Bỏ permission_prompt dành cho Claude và tôn trọng skill đã tắt. Gọi từng tool, tối đa 6 bước, giới hạn kết quả 48 KB. Đọc Teams có thể mở chat và làm thay đổi trạng thái đã đọc. Quyền ghi và tool chưa biết cần duyệt. Kết quả MCP có thể hiện trong câu trả lời lưu local. Luồng số dư riêng giữ số tiền ngoài lịch sử. Lượt cloud, tệp và nội dung dán không nhận danh sách MCP.

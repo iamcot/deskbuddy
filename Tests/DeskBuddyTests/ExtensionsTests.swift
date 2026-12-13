@@ -39,7 +39,7 @@ final class ExtensionsTests: XCTestCase {
         XCTAssertFalse(answer.contains("evil"))
         XCTAssertFalse(answer.contains("mcp__other__x"))
         guard case .turn(let route, _) = ModelRouter.decide(typed: "kiểm tra danh sách mcp đang có đi",
-            pasted: [], mode: ModelRouter.only) else { return XCTFail() }
+            pasted: [], mode: ModelRouter.only, intent: .inventory) else { return XCTFail() }
         XCTAssertEqual(route.skill, "mcp-inventory")
         XCTAssertFalse(route.isCloud)
     }

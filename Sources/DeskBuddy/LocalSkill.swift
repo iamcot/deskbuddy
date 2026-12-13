@@ -7,21 +7,6 @@ enum LocalSkill: String, Sendable, CaseIterable {
     case calendar = "get_saved_calendar"
     case reminder = "add_task"
 
-    static func select(_ text: String) -> [LocalSkill] {
-        let t = text.lowercased()
-        func has(_ terms: [String]) -> Bool { terms.contains { t.contains($0) } }
-        if has(["tóm tắt", "summarize", "transcript", "biên bản", "dịch đoạn"]) { return [] }
-        var skills: [LocalSkill] = []
-        if has(["nhắc", "remind", "tạo task", "thêm task", "add task", "đặt báo thức"]) { skills.append(.reminder) }
-        if has(["task", "tác vụ", "nhiệm vụ", "việc tồn", "việc dang dở", "việc cần", "công việc", "việc phải", "đầu việc", "todo", "việc gì", "việc nào", "việc chưa", "việc đang", "việc còn", "deadline"]) {
-            skills.append(.tasks)
-        }
-        if BrainSession.toolHint(for: text)?.contains("list_teams_calendar") == true || has(["lịch", "calendar"]) {
-            skills.append(.calendar)
-        }
-        return skills
-    }
-
     func instructions() throws -> String {
         let definition = try SkillDefinition.load(rawValue)
         guard definition.enabled(), definition.tools == [rawValue] else { throw LocalCall.Problem.denied }

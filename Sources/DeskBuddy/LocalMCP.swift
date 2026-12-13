@@ -35,7 +35,7 @@ enum MCPManager {
         case rejected = "Server trả lỗi"
         case limit = "Vượt giới hạn dữ liệu"
     }
-    struct Server: Sendable {
+    struct Server: Sendable, Equatable {
         let name: String
         let executable: URL
         let arguments: [String]
@@ -115,7 +115,7 @@ enum MCPManager {
         }
     }
 
-    private static func session<T>(_ server: Server, action: String? = nil,
+    private static func session<T>(_ server: Server, action: String? = nil, timeout: TimeInterval = 15,
         work: ((_ method: String, _ params: [String: Any]) throws -> [String: Any]) throws -> T) throws -> T {
         let process = Process()
         let input = Pipe(), output = Pipe()
@@ -143,7 +143,7 @@ enum MCPManager {
                 }
             }
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + 15
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
         var frames = MCPFrames()
         var sequence = 0
         func send(_ method: String, _ params: [String: Any], id: Int?) throws {
@@ -267,5 +267,28 @@ extension MCPManager {
             else { throw Failure.invalid }
             return account.name + " · " + account.balance.formatted(.number.locale(Locale(identifier: "vi_VN"))) + " ₫"
         }.joined(separator: "\n")
+    }
+}
+
+extension MCPManager {
+    static func invoke(_ server: Server, tool: MCPToolRegistry.Tool, arguments: Data) async throws -> String {
+        guard server.name == tool.id.server else { throw Failure.invalid }
+        return try await Task.detached(priority: .userInitiated) {
+            try session(server, timeout: 80) { rpc in
+                guard let args = try JSONSerialization.jsonObject(with: arguments) as? [String:Any] else {
+                    throw Failure.invalid
+                }
+                let result = try rpc("tools/call", ["name":tool.id.name, "arguments":args])
+                guard result["isError"] as? Bool != true else { throw Failure.rejected }
+                if let value = result["structuredContent"] {
+                    let data = try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
+                    return String(decoding: data, as: UTF8.self)
+                }
+                guard let blocks = result["content"] as? [[String:Any]] else { throw Failure.invalid }
+                let text = blocks.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                guard !text.isEmpty else { throw Failure.invalid }
+                return text
+            }
+        }.value
     }
 }

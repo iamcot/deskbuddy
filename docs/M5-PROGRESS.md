@@ -162,3 +162,9 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 2. Thử @local, @sonnet và @opus ở đầu tin. Thử chuyển sang Chỉ local, yêu cầu @opus và xác nhận bị chặn. Thử dừng Ollama và kiểm tra không tự chuyển cloud. Dùng CLI không có quyền Opus để kiểm tra báo lỗi.
 3. Mở lại app, bấm nhãn câu trả lời để kiểm tra lý do chọn model. Xác nhận job họp trong Auto vẫn xử lý local. Chuyển về model cố định và kiểm tra ánh xạ Auto không thay đổi.
 4. Khi tải Ollama lâu, chạy python3 scripts/watch-ollama.py ở tab Terminal khác. Script đọc file tạm của mọi lớp, không gửi yêu cầu tải. % là của từng lớp, không phải toàn model. Dùng ollama list để xác nhận đã cài.
+
+## Phân loại và MCP local
+- [x] Dùng model phân loại, nhận nhãn sửa từ cloud sau duyệt và gợi ý cho câu trùng.
+- [x] Khám phá MCP stdio cho lượt local trong cả Auto và chế độ local cố định.
+- [ ] Mac · DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter AutoClassifierTests
+- [ ] Thử chat thứ Sáu, thị trường tuần trước, kiểm tra tool và mốc thời gian nguồn. Thử từ chối fallback, kiểm tra Local Only.

@@ -17,6 +17,7 @@ struct ChatView: View {
     var onStopRecording: (() -> Void)? = nil
 
     @State private var input = ""
+    @State private var classifying = false
     @State private var preparingReport = false
     @State private var showSessions = false
     @State private var inputFocused = false
@@ -361,7 +362,9 @@ struct ChatView: View {
                                onStart: onStartRecording, onStop: onStopRecording,
                                onSendPrompt: { onSend($0, []) })
             }
-            if preparingReport {
+            if classifying {
+                ProgressView("Qwen đang phân loại…").controlSize(.small)
+            } else if preparingReport {
                 ProgressView("Đang đọc báo cáo…").controlSize(.small)
             }
             HStack(spacing: 8) {
@@ -546,7 +549,7 @@ struct ChatView: View {
     }
 
     private func sendNow() {
-        guard !preparingReport else { return }
+        guard !preparingReport, !classifying else { return }
         // Nếu đang có slash menu và user nhấn Enter → execute command thay vì send
         if slashQuery != nil {
             let visible = SlashMenuView.filter(slashQuery ?? "")
@@ -564,7 +567,35 @@ struct ChatView: View {
         }
         if !t.isEmpty { parts.append(t) }
         let full = parts.joined(separator: "\n\n")
-        switch ModelRouter.decide(typed: t, pasted: model.pendingTexts, mode: model.brainModel) {
+        let mode = model.brainModel
+        if AutoClassifier.needed(t, mode: mode) {
+            let original = input
+            let files = model.pendingFiles
+            let images = model.pendingImages
+            let chips = model.pendingTexts
+            classifying = true
+            Task { @MainActor in
+                defer { classifying = false }
+                let intent: AutoClassifier.Intent
+                do { intent = try await AutoClassifier.classify(t) }
+                catch {
+                    DiagLog.write("brain", "Auto classification failed · " + String(describing: type(of: error)))
+                    intent = .fallback
+                }
+                guard original == input, files == model.pendingFiles, images == model.pendingImages,
+                      chips == model.pendingTexts, mode == model.brainModel else {
+                    model.showBubble("Nội dung đã đổi. Hãy kiểm tra và gửi lại.")
+                    return
+                }
+                dispatchTurn(ModelRouter.decide(typed: t, pasted: chips, mode: mode, intent: intent, files: !files.isEmpty), t: t, full: full)
+            }
+            return
+        }
+        dispatchTurn(ModelRouter.decide(typed: t, pasted: model.pendingTexts, mode: mode), t: t, full: full)
+    }
+
+    private func dispatchTurn(_ decision: ModelRouter.Decision, t: String, full: String) {
+        switch decision {
         case .fixed:
             onSend(full, model.pendingImages)
         case .block(let reason):
