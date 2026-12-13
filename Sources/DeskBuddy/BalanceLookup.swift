@@ -6,18 +6,6 @@ enum BalanceLookup {
 }
 
 extension BalanceLookup {
-    /// Only the preceding short local question can disambiguate a correction.
-    static func context(_ messages: [ChatMessage]) -> (question: String, balance: Bool)? {
-        guard let answer = messages.last, answer.role == .assistant,
-              !answer.streaming, answer.failed != true,
-              let question = messages.dropLast().last, question.role == .user,
-              question.imagePaths.isEmpty, question.text.count <= 240,
-              let route = question.route, !route.isCloud else { return nil }
-        let balance = answer.sessionBalances != nil || route.skill == skill
-        guard balance || ["market", "historicalMarket", "otherTool"].contains(route.skill) else { return nil }
-        return (question.text, balance)
-    }
-
     static func matches(_ name: String, account: String) -> Bool {
         func normalized(_ value: String) -> String {
             value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN"))

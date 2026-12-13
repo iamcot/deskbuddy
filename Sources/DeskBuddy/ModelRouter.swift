@@ -8,6 +8,8 @@ struct ModelRoute: Codable, Equatable, Sendable {
     var allowedSkills: [String]? = nil
     var fullLocalMCP: Bool? = nil
     var marketAccess: Bool? = nil
+    enum ContextScope: String, Codable, Sendable { case fresh, followUp, isolated }
+    var contextScope: ContextScope? = nil
     var isInvestment: Bool { skill == SkillDefinition.investment }
     var isCloud: Bool { provider == "Claude CLI" }
     var label: String { provider + " · " + model }

@@ -270,3 +270,7 @@ Classifier local có thể dùng câu hỏi ngắn liền trước (tối đa 24
 ### Duyệt một lần trong chat
 
 Chat chính dùng thẻ ngay trên ô nhập cho lượt cloud, đọc số dư MyFin, tạo nhắc việc và tool MCP cần xác nhận. Mỗi thẻ có mã riêng, chỉ giải quyết một lần. Tác vụ chờ bất đồng bộ, kiểm tra lại phiên và model trước khi gửi cloud. Nội dung xem trước chỉ nằm trong bộ nhớ của thẻ. Thẻ quyền của phiên Claude cố định vẫn dùng PermissionBroker.
+
+### M8.6 · Phạm vi lịch sử của từng lượt
+
+Mở rộng ngữ cảnh phân loại từ nhóm tài chính sang các lượt local đủ điều kiện. Chỉ dùng nhãn chủ đề và tối đa hai câu hỏi trước trong 240 ký tự, không dùng câu trả lời hoặc dữ liệu tool để phân loại. Khi Qwen xác nhận câu hỏi tiếp nối, app mới ghép lịch sử cho bước trả lời. Trường contextScope trong ModelRoute là tùy chọn để đọc được lịch sử SQLite cũ. App dừng ở đầu chủ đề, lượt lỗi, lượt chưa xong, nội dung đính kèm được đánh dấu tách riêng hoặc lượt cloud. Số dư trong sessionBalances không đi vào câu trả lời lưu trữ. Trace chỉ ghi phạm vi và số tin.

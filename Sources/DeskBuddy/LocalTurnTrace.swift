@@ -80,7 +80,14 @@ final class LocalTurnTrace {
         DiagLog.write("brain", line)
     }
 
-    func route(_ skill: String) {
+    func route(_ skill: String, scope: ModelRoute.ContextScope? = nil) {
+        if !finished, let scope {
+            switch scope {
+            case .fresh: rows.append("Ngữ cảnh · Câu độc lập")
+            case .followUp: rows.append("Ngữ cảnh · Hỏi tiếp")
+            case .isolated: rows.append("Ngữ cảnh · Tách riêng")
+            }
+        }
         guard !finished else { return }
         if skill == BalanceLookup.skill {
             rows.append("Nhóm yêu cầu · balance")

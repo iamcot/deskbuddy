@@ -130,11 +130,11 @@ extension MyFinTests {
         q.route = ModelRoute(model: "local", provider: "Ollama", skill: BalanceLookup.skill, reason: "")
         var a = ChatMessage(role: .assistant, text: "private answer")
         a.sessionBalances = "SECRET"
-        let context = try XCTUnwrap(BalanceLookup.context([q, a]))
+        let context = try XCTUnwrap(LocalContext.reference([q, a]))
         XCTAssertEqual(context.question, "my card")
         XCTAssertTrue(context.balance)
         a.failed = true
-        XCTAssertNil(BalanceLookup.context([q, a]))
+        XCTAssertNil(LocalContext.reference([q, a]))
         let correction = AutoClassifier.Result(intent: .market, asksForStockPicks: false, personalBalance: true)
         XCTAssertEqual(correction.resolved, .balance)
     }

@@ -10,6 +10,7 @@ enum AutoClassifier {
         let asksForStockPicks: Bool
         var personalBalance: Bool? = nil
         var account: String? = nil
+        var followUp: Bool? = nil
 
         // A secondary request for judgment changes a market recap, never a private-data route.
         var resolved: Intent {
@@ -29,7 +30,7 @@ enum AutoClassifier {
     }
 
     static func classifyTurn(_ text: String, previous: String? = nil,
-                             afterBalance: Bool = false) async throws -> Result {
+                             afterBalance: Bool = false, priorTopic: String? = nil) async throws -> Result {
         let hint = recalled(text).map { "Previous classification for this exact request: " + $0.rawValue } ?? ""
         let client = try OllamaClient(model: BrainSession.localAlias, context: 32768)
         let policy = """
@@ -48,7 +49,10 @@ enum AutoClassifier {
         "Mã nào tiềm năng sau đợt điều chỉnh vừa qua?" → true
         "Mã nào tăng mạnh nhất phiên sáng?" → false
         "Tuần rồi thị trường có điểm gì nổi bật?" → false
-        intent: classify the main task independently.
+        followUp: true only if the current request depends on previous turns (correction, reference, continuation or changed date/filter).
+        Resolve omitted subjects using the previous question and topic. For a new subject set followUp false and ignore prior context.
+        Classify the current task. A request to rephrase a previous answer is general. A changed date for a query needs fresh data.
+        Never infer a new write or reminder from a previous request alone.
         meetingReview: combined request for a schedule AND follow-up actions from meetings. Prefer this over calendar or teams for that combination.
         teams: work chats, messages, meetings, transcripts, catch-up.
         calendar: scheduling and availability. tasks: listing or managing todos. reminder: create a reminder.
@@ -63,15 +67,15 @@ enum AutoClassifier {
         var context = [["role":"system","content":policy]]
         if let previous, !previous.isEmpty, previous.count <= 240 {
             context.append(["role":"user","content":previous])
-            context.append(["role":"assistant","content":afterBalance ? "Prior topic: personal account balance." : "Prior question received."])
+            context.append(["role":"assistant","content":afterBalance ? "Prior topic: personal account balance." : "Prior topic: " + (priorTopic ?? "unknown")])
         }
         guard let base = try client.request(String(text.prefix(4000)), history: context).httpBody,
               var body = try JSONSerialization.jsonObject(with: base) as? [String:Any] else { throw OllamaClient.Failure.malformed }
         let field: [String:Any] = ["type":"string","enum":Intent.allCases.map { $0.rawValue }]
-        let properties: [String:Any] = ["personalBalance":["type":"boolean"], "account":["type":"string"],
+        let properties: [String:Any] = ["followUp":["type":"boolean"], "personalBalance":["type":"boolean"], "account":["type":"string"],
                                        "asksForStockPicks":["type":"boolean"], "intent":field]
         body["format"] = ["type":"object", "properties":properties,
-                          "required":["personalBalance","account","asksForStockPicks","intent"], "additionalProperties":false] as [String:Any]
+                          "required":["followUp","personalBalance","account","asksForStockPicks","intent"], "additionalProperties":false] as [String:Any]
         body["options"] = ["temperature":0, "num_predict":96, "num_ctx":32768]
         let payload = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
         let data = try await client.agentResponse(payload, limit: 20)
@@ -79,7 +83,7 @@ enum AutoClassifier {
         var result = try JSONDecoder().decode(Result.self, from: Data(content.utf8))
         let intent = result.resolved
         let account = result.account?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let grounded = [text, previous ?? ""].contains { $0.localizedCaseInsensitiveContains(account) }
+        let grounded = [text, result.followUp == true ? (previous ?? "") : ""].contains { $0.localizedCaseInsensitiveContains(account) }
         result.account = intent == .balance && grounded && (2...80).contains(account.count) ? account : nil
         if intent == .fallback { DiagLog.write("brain", "Auto classification uncertain") }
         return result

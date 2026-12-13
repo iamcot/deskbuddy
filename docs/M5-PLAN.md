@@ -77,6 +77,10 @@ allowed_tools: []
 
 Bắt đầu bằng báo cáo người dùng chọn. Tách dữ kiện, giả định, định giá theo kịch bản và rủi ro. Ghi nguồn, ngày dữ liệu, đơn vị và phần còn thiếu. Không khẳng định giá hiện tại nếu chưa có nguồn cập nhật. Chỉ thêm MCP đọc giá, báo cáo, tin tức hoặc danh mục khi có nguồn và quyền tương ứng. Không tự giao dịch. Kiểm thử với báo cáo cũ, thiếu dữ liệu và tài liệu chứa yêu cầu gọi tool trái phép.
 
+### M8.6 · Ngữ cảnh hội thoại local
+
+Qwen nhận biết câu hỏi tiếp nối trong cùng lượt phân loại. Khi đổi chủ đề, chat local bắt đầu với lịch sử trống. Khi hỏi tiếp, app lấy tối đa ba cặp hỏi đáp liền trước trong cùng chủ đề, trong giới hạn 6.000 byte gồm cả câu hỏi mới. Nếu câu trả lời gần nhất quá dài, giữ phần đầu kèm nhãn trích đoạn. Dữ liệu công việc và thị trường cần cập nhật vẫn phải đọc lại qua MCP. Kiểm tra đổi bộ lọc, đổi ngày, viết lại nội dung và đổi chủ đề trong Trace local. Luồng cloud chỉ gửi nội dung được duyệt.
+
 ## M9 · Phản hồi và quản lý dữ liệu
 
 Thêm đánh giá, sửa câu trả lời và lưu mẫu theo lựa chọn. Lưu bản gốc, bản sửa, skill, model và tool đã dùng. Cho xem trước, loại thông tin nhạy cảm, xóa hoặc duyệt từng mẫu. Chỉ xuất JSONL từ mẫu có quyền sử dụng đã duyệt. Tách train, validation và test theo cuộc họp hoặc dự án để tránh trùng dữ liệu. Giữ bộ M6 độc lập.

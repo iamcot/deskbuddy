@@ -288,9 +288,9 @@ final class BrainSession: @unchecked Sendable {
                 return false
             }
         }
-        var history: [[String: String]] = (route.isCloud || route.isInvestment || isBrief || directBalances || lookup) ? [] : LocalContext.history(messages, prompt: text)
+        var history: [[String: String]] = (route.isCloud || route.isInvestment || isBrief || directBalances || lookup) ? [] : LocalContext.history(messages, prompt: text, scope: route.contextScope)
         history.insert(["role":"system", "content": route.isInvestment ? guide : Self.nowStamp() +
-            " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. This turn has no live source. Never guess account data or make claims about system-wide capabilities. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
+            " You are \(Branding.displayName). For casual chat match the user's tone, answer naturally in one or two sentences, avoid unsolicited lists or canned offers. Use prior messages only for context. This is text-only mode. No tools, live data or reminders are available. Never claim actions. This turn has no live source. Never guess account data or make claims about system-wide capabilities. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
         let id = UUID()
         routedTurn = id
         var question = ChatMessage(role: .user, text: display ?? text)
@@ -304,7 +304,7 @@ final class BrainSession: @unchecked Sendable {
         onMessagesChanged?(messages)
         let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
         let trace = route.isCloud ? nil : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1, balanceOnly: lookup)
-        trace?.route(route.skill)
+        trace?.route(route.skill, scope: route.contextScope)
         if let trace { localTraces.add(trace) }
         routedTask = Task { @MainActor [weak self, history, guide, route] in
             var completed = false

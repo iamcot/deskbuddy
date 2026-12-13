@@ -595,7 +595,8 @@ struct ChatView: View {
         let mode = model.brainModel
         if AutoClassifier.needed(t, mode: mode) {
             let original = input
-            let previous = BalanceLookup.context(model.chat)
+            let previous = hasAttachments ? nil : LocalContext.reference(model.chat)
+            let referenceID = model.chat.last?.id
             let files = model.pendingFiles
             let images = model.pendingImages
             let chips = model.pendingTexts
@@ -623,7 +624,7 @@ struct ChatView: View {
                 let classification: AutoClassifier.Result
                 do {
                     classification = try await AutoClassifier.classifyTurn(t, previous: previous?.question,
-                                                                            afterBalance: previous?.balance == true)
+                                                                            afterBalance: previous?.balance == true, priorTopic: previous?.topic)
                 }
                 catch {
                     DiagLog.write("brain", "Auto classification failed · " + String(describing: type(of: error)))
@@ -631,7 +632,7 @@ struct ChatView: View {
                 }
                 let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
                 DiagLog.write("brain", "Classifier · " + String(ms) + " ms")
-                guard unchanged() else {
+                guard unchanged(), previous == nil || referenceID == model.chat.last?.id else {
                     model.showBubble("Nội dung hoặc model đã đổi. Hãy kiểm tra và gửi lại.")
                     return
                 }
@@ -642,7 +643,12 @@ struct ChatView: View {
                 case .fixed:
                     onSend(full, images)
                     accepted = true
-                case .turn(let route, let prompt):
+                case .turn(let selected, let prompt):
+                    var route = selected
+                    if !route.isCloud {
+                        route.contextScope = !plain || route.isInvestment ? .isolated :
+                            (previous != nil && classification.followUp == true ? .followUp : .fresh)
+                    }
                     guard images.isEmpty, route.isInvestment || files.isEmpty else {
                         model.showBubble("Chỉ Skill đầu tư hỗ trợ tệp báo cáo. Hãy bỏ ảnh hoặc tệp không phù hợp.")
                         return
@@ -654,8 +660,9 @@ struct ChatView: View {
                     preparingReport = !files.isEmpty
                     defer { preparingReport = false }
                     do {
+                        let cloud = route.isCloud
                         let text = try await Task.detached(priority: .userInitiated) {
-                            try InvestmentReport.prepare(question: prompt, paths: files, cloud: route.isCloud)
+                            try InvestmentReport.prepare(question: prompt, paths: files, cloud: cloud)
                         }.value
                         guard unchanged() else {
                             model.showBubble("Nội dung hoặc model đã đổi. Hãy kiểm tra và gửi lại.")

@@ -94,7 +94,7 @@ extension LocalCatalog {
             intent == LocalSkill.tasks.rawValue || intent == LocalSkill.calendar.rawValue
         var needsLatest = intent == "market"
         let system = BrainSession.nowStamp() + """
-         You are Cotlet. Answer in the user's language. Use tools for current or personal facts. Independent read calls may be grouped. Request writes separately.
+         You are \(Branding.displayName). Answer in the user's language. Use tools for current or personal facts. Independent read calls may be grouped. Request writes separately.
          Use read_teams_today with since yyyy-MM-dd for a Teams chat digest from a given day, even if the user just says chat.
          Calendar entries are not chat messages. For a cross-chat request use a message digest, not a schedule.
          For one past day filter the results to that date. Use get_saved_chat for archived conversations.

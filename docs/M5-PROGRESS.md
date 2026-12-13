@@ -96,7 +96,14 @@
 - [x] Người dùng xác nhận @myfin chạy trên Mac. Đã nối đề xuất từ Qwen vào cùng bước duyệt.
 - [x] Chặn câu trả lời văn bản trong luồng tra số dư, thêm test mô phỏng số tiền bịa.
 - [ ] Đánh giá chọn tool từ câu hỏi tự nhiên.
-- [ ] M8.6–M8.8 · context hội thoại, vòng đời model và MyFin ghi có xác nhận.
+- [x] M5 · MyFinTests.testLiveCardCorrections đã qua bốn tình huống phân loại trong 2,85 giây trước M8.6.
+
+## M8.6 · Ngữ cảnh hội thoại local
+- [x] Dùng chung một lần phân loại cho ý định và nhận biết câu hỏi tiếp nối. Giới hạn đầu vào phân loại ở 240 ký tự câu hỏi cũ và nhãn chủ đề.
+- [x] Chọn tối đa ba lượt cùng chủ đề để trả lời. Ghi phạm vi trên route, hiện trong Trace local và loại lượt lỗi, tệp, số dư riêng cùng lịch sử cloud.
+- [x] Chat thường dùng tên đã đặt cho trợ lý và trả lời ngắn gọn theo giọng người dùng.
+- [ ] M5 · Chạy `DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter 'FollowUpTests|ConversationTests|MyFinTests.testLiveCardCorrections|AutoClassifierTests'`. Xem trace khi hỏi lịch thứ hai, nối tiếp thứ ba rồi đổi chủ đề. Kiểm tra lại sau khi mở lại app.
+- [ ] M8.7–M8.8 · vòng đời model và MyFin ghi có xác nhận.
 
 ## M9 · Phản hồi và dữ liệu
 - [ ] Đánh giá, sửa, chọn lưu, duyệt và xóa mẫu
