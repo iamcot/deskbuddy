@@ -41,16 +41,22 @@ enum AgentEvaluation {
     }
 
     static func run(_ arguments: [String]) async throws -> Int32 {
-        if arguments.contains("--smoke-script") {
+        if arguments.contains("--smoke-script") || arguments.contains("--smoke-shared") {
             guard arguments.count == 2 else { return 2 }
-            return try await smokeScript()
+            return try await smokeScript(shared: arguments.contains("--smoke-shared"))
         }
         if arguments.contains("--list-skills") {
             let index = try await AgentSkills.discover()
             for card in index.cards { print(card.id) }
             if arguments.contains("--verbose") {
-                for card in index.cards where !card.scripts.isEmpty {
-                    print("·", card.id, "scripts", card.scripts)
+                for card in index.cards where card.sourceDirectory != nil {
+                    let scripts = card.scriptInventory
+                    if !scripts.names.isEmpty { print("·", card.id, "scripts", scripts.names) }
+                    if !scripts.missing.isEmpty {
+                        print("·", card.id, scripts.hasProject ? "không mở được" : "chưa xác định gốc dự án", scripts.missing)
+                    } else if scripts.names.isEmpty {
+                        print("·", card.id, "chưa thấy script hỗ trợ")
+                    }
                 }
                 for line in index.diagnostics { print("·", line) }
             }
@@ -68,7 +74,7 @@ enum AgentEvaluation {
             catalog = try await LocalCatalog.load(evaluationServer: server)
             print("MCP · \(catalog?.entries.count ?? 0) tools · unavailable \(catalog?.unavailable.count ?? 0)")
         }
-        var passed = 0
+        var passed = 0, inspected = 0
         for sample in samples {
             let start = ProcessInfo.processInfo.systemUptime
             func ms() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
@@ -82,6 +88,7 @@ enum AgentEvaluation {
                 var proposals = [(String, Data)]()
                 let scripted = catalog?.skillIndex?.card(route.skill)?.scripts.isEmpty == false
                 if let catalog, sample.tool != nil || scripted, !route.isCloud, route.fullLocalMCP == true {
+                    inspected += 1
                     let client = try OllamaClient(model: route.model)
                     let list = await catalog.candidates(for: route.skill, client: client)
                     ranking = ms() - routed
@@ -108,28 +115,36 @@ enum AgentEvaluation {
                       failures.isEmpty ? "" : "issues " + failures.joined(separator: ","))
             } catch { print("FAIL", sample.id, type(of: error), "total_ms", ms()) }
         }
-        print("Result", passed, "/", samples.count, inspect ? "route + proposals" : "route only")
+        print("Result", passed, "/", samples.count, inspect ? "routes · proposal checks \(inspected)" : "route only")
         return passed == samples.count ? 0 : 1
     }
 }
 
 extension AgentEvaluation {
     /// No user-installed scripts or MCP servers participate in this opt-in check.
-    static func smokeScript() async throws -> Int32 {
+    static func smokeScript(shared: Bool) async throws -> Int32 {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: home, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: home) }
-        let dir = home.appendingPathComponent(".claude/skills/label-demo")
-        try fm.createDirectory(at: dir.appendingPathComponent("scripts"), withIntermediateDirectories: true)
+        let alias = home.appendingPathComponent(".claude/skills/label-demo")
+        let project = home.appendingPathComponent("demo-toolkit")
+        let dir = shared ? project.appendingPathComponent("skills/label-demo") : alias
+        let relative = shared ? "tools/demo/label.sh" : "scripts/label.sh"
+        let file = (shared ? project : dir).appendingPathComponent(relative)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if shared {
+            try fm.createDirectory(at: alias.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.createSymbolicLink(at: alias, withDestinationURL: dir)
+        }
         let guide = """
         ---
         description: Tạo nhãn thử nghiệm từ một mã bằng script cục bộ.
         ---
-        Use run_skill_script with scripts/label.sh and exactly one argument, the requested code.
+        Use run_skill_script with \(relative) and exactly one argument, the requested code.
         """
         try guide.write(to: dir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
-        let file = dir.appendingPathComponent("scripts/label.sh")
         let source = #"printf 'LABEL-%s' "$1""#
         try source.write(to: file, atomically: true, encoding: .utf8)
         let index = try AgentSkills.load(home: home)

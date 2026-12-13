@@ -9,7 +9,11 @@ struct AgentSkills: Sendable {
         var guide: String? = nil
         var server: String? = nil
         var scriptRoot: URL? = nil
-        var scripts: [String] { scriptRoot.map { SkillScript.names(in: $0) } ?? [] }
+        var sourceDirectory: URL? = nil
+        var scriptInventory: SkillScript.Inventory {
+            SkillScript.inventory(local: scriptRoot, source: sourceDirectory, guide: guide ?? "")
+        }
+        var scripts: [String] { scriptInventory.names }
     }
     let cards: [Card]
     var diagnostics: [String] = []
@@ -37,7 +41,8 @@ struct AgentSkills: Sendable {
             let source = file.resolvingSymlinksInPath()
             let directory = source.lastPathComponent == "SKILL.md" ? source.deletingLastPathComponent() : nil
             cards.append(Card(id: id, intent: .otherTool, description: document.description,
-                              guide: document.body, server: server, scriptRoot: directory))
+                              guide: document.body, server: server, scriptRoot: directory,
+                              sourceDirectory: source.deletingLastPathComponent()))
         }
         var diagnostics = [String]()
         let fm = FileManager.default

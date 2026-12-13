@@ -237,3 +237,6 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [ ] M5 · Chạy ./scripts/eval-agent.sh --smoke-script với Ollama. Thử ./scripts/eval-agent.sh --list-skills --verbose để đối chiếu script thực tế.
 - [ ] M5 · Xem đề xuất qua ./scripts/eval-agent.sh --toolkit --tools. Kiểm tra thẻ duyệt, hủy và chạy skill tin cậy với dữ liệu mẫu.
 - [ ] Đánh giá kết quả đầu ra từng loại tệp và quy trình có nhiều bước.
+- [x] M5 00:37 · label-demo PASS, duyệt 1, chạy 1, hoàn tất 1. Danh sách 18 skill Claude chưa có script được phát hiện.
+- [x] Hỗ trợ đường dẫn tools/ được ghi trong tài liệu skill và đếm số mẫu thực sự kiểm tra đề xuất.
+- [ ] M5 · Kiểm tra --smoke-shared và --list-skills --verbose trên Toolkit thật sau thay đổi.

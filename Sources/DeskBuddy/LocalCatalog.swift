@@ -104,10 +104,11 @@ extension LocalCatalog {
         let index = try skillIndex ?? AgentSkills.load()
         let card = index.card(intent)
         if intent.contains("/") && card == nil { throw LocalCall.Problem.unavailable }
-        let scripts = card?.scripts ?? []
+        let inventory = card?.scriptInventory
+        let scripts = inventory?.names ?? []
         var guidance = [guide, card?.guide ?? ""]
         if !scripts.isEmpty {
-            guidance.append("Use run_skill_script for local execution. The working directory is the skill folder. For missing input ask a question. Never claim execution in a text reply. Request the full catalog if a different tool is required.")
+            guidance.append("Use run_skill_script for local execution. For tools/ paths the working directory is the project root. Otherwise it is the skill folder. Copy the exact relative script name from the schema. For missing input ask a question. Never claim execution in a text reply. Request the full catalog if a different tool is required.")
         }
         if let server = card?.server, card?.id != "mcp/" + server,
            let prompt = index.card("mcp/" + server)?.guide { guidance.append(prompt) }
@@ -237,12 +238,12 @@ extension LocalCatalog {
                 .filter { $0["name"] as? String == SkillScript.tool }
             if let function = scriptsRequested.first {
                 guard firstAction, calls.count == 1 else { throw LocalAgent.LoopFailure.mixedWrite }
-                guard active.contains(SkillScript.tool), let root = card?.scriptRoot,
+                guard active.contains(SkillScript.tool), let inventory,
                       let args = function["arguments"] as? [String:Any],
                       let script = args["script"] as? String, scripts.contains(script) else {
                     throw SkillScript.Failure.invalid
                 }
-                let plan = try SkillScript(root: root, arguments: args)
+                let plan = try SkillScript(inventory: inventory, arguments: args)
                 if let previewCalls {
                     previewCalls([(SkillScript.tool, try JSONSerialization.data(withJSONObject: args))])
                     return ""

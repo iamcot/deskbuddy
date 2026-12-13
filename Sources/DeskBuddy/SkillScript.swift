@@ -26,6 +26,55 @@ struct SkillScript: Sendable {
     let args: [String]
     private let digest: SHA256.Digest
 
+    struct Inventory {
+        var roots = [String:URL]()
+        var names: [String] { roots.keys.sorted() }
+        var missing = [String]()
+        var hasProject = false
+    }
+
+    /// Resolve only paths explicitly documented by this skill. Never enumerate a shared tools tree.
+    static func inventory(local: URL?, source: URL?, guide: String) -> Inventory {
+        var result = Inventory()
+        if let local {
+            for name in names(in: local) { result.roots[name] = local }
+        }
+        guard let source else { return result }
+        let project = projectRoot(for: source)
+        result.hasProject = project != nil
+        let pattern = #"(?<![A-Za-z0-9_.-])tools/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:py|mjs|js|sh|zsh)(?![A-Za-z0-9_/-])"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return result }
+        let matches = regex.matches(in: guide, range: NSRange(guide.startIndex..., in: guide))
+        for match in matches.prefix(128) {
+            guard let range = Range(match.range, in: guide) else { continue }
+            let name = String(guide[range])
+            guard let project, isRegular(project.appendingPathComponent(name)) else {
+                if !result.missing.contains(name) { result.missing.append(name) }
+                continue
+            }
+            result.roots[name] = project
+        }
+        return result
+    }
+
+    private static func projectRoot(for source: URL) -> URL? {
+        var dir = source.resolvingSymlinksInPath()
+        for _ in 0..<6 {
+            let parent = dir.deletingLastPathComponent()
+            if dir.path == parent.path || dir.path == "/" { break }
+            if FileManager.default.fileExists(atPath: dir.appendingPathComponent(".git").path) { return dir }
+            if dir.lastPathComponent == "skills" && parent.path != "/" &&
+                FileManager.default.fileExists(atPath: parent.appendingPathComponent("tools").path) { return parent }
+            dir = parent
+        }
+        return nil
+    }
+
+    private static func isRegular(_ file: URL) -> Bool {
+        file.standardizedFileURL.path == file.path && file.resolvingSymlinksInPath().path == file.path &&
+            (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+    }
+
     static func names(in root: URL) -> [String] {
         var result = [String]()
         for prefix in ["", "scripts/"] {
@@ -35,8 +84,7 @@ struct SkillScript: Sendable {
             for item in files where !item.hasPrefix(".") && AgentSkills.valid(item) {
                 let file = directory.appendingPathComponent(item)
                 guard ["py","js","mjs","sh","zsh"].contains(file.pathExtension),
-                      file.resolvingSymlinksInPath().path == file.path,
-                      (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+                      isRegular(file) else { continue }
                 result.append(prefix + item)
             }
         }
@@ -56,8 +104,12 @@ struct SkillScript: Sendable {
     }
 
     init(root: URL, arguments: [String:Any]) throws {
+        try self.init(inventory: Self.inventory(local: root, source: nil, guide: ""), arguments: arguments)
+    }
+
+    init(inventory: Inventory, arguments: [String:Any]) throws {
         guard arguments.count == 2, let name = arguments["script"] as? String,
-              Self.names(in: root).contains(name), let args = arguments["args"] as? [String],
+              let root = inventory.roots[name], let args = arguments["args"] as? [String],
               args.count <= 64, args.reduce(0, { $0 + $1.utf8.count }) <= 8192,
               args.allSatisfy({ !$0.contains("\0") }) else { throw Failure.invalid }
         let file = root.appendingPathComponent(name)

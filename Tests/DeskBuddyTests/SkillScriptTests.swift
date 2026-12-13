@@ -59,3 +59,26 @@ final class SkillScriptTests: XCTestCase {
         XCTAssertEqual(approvals, 1)
     }
 }
+
+extension SkillScriptTests {
+    func testSharedToolsMustBeDocumentedAndInsideProject() throws {
+        let fm = FileManager.default
+        let root = try fixture()
+        defer { try? fm.removeItem(at: root) }
+        let dir = root.appendingPathComponent("skills/demo")
+        let tools = root.appendingPathComponent("tools/demo")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: tools, withIntermediateDirectories: true)
+        for name in ["main.py", "unused.py"] {
+            try Data().write(to: tools.appendingPathComponent(name))
+        }
+        try fm.createSymbolicLink(at: tools.appendingPathComponent("alias.py"),
+                                  withDestinationURL: tools.appendingPathComponent("unused.py"))
+        let inventory = SkillScript.inventory(local: dir, source: dir, guide:
+            "python3 ../../tools/demo/main.py --help\ntools/demo/alias.py tools/../scripts/echo.sh tools/missing.py")
+        XCTAssertEqual(inventory.names, ["tools/demo/main.py"])
+        XCTAssertEqual(inventory.roots["tools/demo/main.py"]?.path, root.path)
+        XCTAssertEqual(Set(inventory.missing), ["tools/demo/alias.py", "tools/missing.py"])
+        XCTAssertThrowsError(try SkillScript(inventory: inventory, arguments: ["script":"tools/demo/unused.py", "args":[String]()]))
+    }
+}
