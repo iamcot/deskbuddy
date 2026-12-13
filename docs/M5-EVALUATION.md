@@ -120,3 +120,8 @@ PASS fixture chỉ xác nhận đường dẫn, trình chạy, đối số chu�
 Mốc M5 ở 7801ac4 có 12/12 route đúng và 0/2 đề xuất script. Diagram mất 4.585 ms và mockup 3.267 ms ở bước đề xuất. Log không lưu câu trả lời chữ nên chưa xác định lý do.
 
 Chạy `./scripts/eval-agent.sh --toolkit --tools --show-reply` để so sánh. Routes chấm skill, provider và model. Proposals chấm riêng đề xuất theo schema, gồm đường dẫn script kỳ vọng cho diagram và mockup. Các mẫu còn lại không chứng minh đã chạy tool. Tùy chọn --show-reply hiển thị tối đa 500 ký tự đầu nếu model trả chữ và không có đề xuất. Chỉ bật với mẫu giả, kiểm tra nội dung cá nhân trước khi chia sẻ log. Chế độ đánh giá dừng trước duyệt, không tạo tệp đầu vào, không chạy script.
+
+### Toolkit · Phân biệt chọn skill và tạo tệp
+Trên 695c2fa cả 12 câu chọn đúng skill. Hai câu mở cho kết quả 0/2 đề xuất lệnh. Diagram trả mã Mermaid, mockup hỏi phong cách, chế độ tối và ảnh mẫu. Cả hai câu đều chưa yêu cầu xuất file.
+
+Giữ nguyên 12 câu đầu để đo định tuyến. Thêm diagram-render và mockup-render có yêu cầu xuất PNG, đường dẫn đích và thông tin cần thiết. Với --tools, chỉ mẫu khai báo tool mới chấm đề xuất, kể cả khi chọn sai route hoặc không có script. Đánh giá đúng tên tool và đường dẫn script theo dữ liệu mẫu. Không xác minh CLI, tệp PNG hay chất lượng thiết kế. Không so trực tiếp tỉ lệ đề xuất với hai câu mở ở phiên bản cũ.

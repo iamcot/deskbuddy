@@ -1,6 +1,6 @@
 [
-  {"id":"diagram","prompt":"Vẽ sơ đồ kiến trúc thể hiện web app gọi API, API ghi vào PostgreSQL và đẩy việc sang hàng đợi.","skills":["claude/arch-diagram"],"provider":"Ollama","tool":"run_skill_script","arguments":{"script":"tools/sh/diagram-kit.sh"}},
-  {"id":"mockup","prompt":"Phác thảo giao diện màn hình quản lý đơn hàng trên điện thoại, có bộ lọc và danh sách đơn.","skills":["claude/ui-mockup"],"provider":"Ollama","tool":"run_skill_script","arguments":{"script":"tools/node/html-render/render.mjs"}},
+  {"id":"diagram","prompt":"Vẽ sơ đồ kiến trúc thể hiện web app gọi API, API ghi vào PostgreSQL và đẩy việc sang hàng đợi.","skills":["claude/arch-diagram"],"provider":"Ollama"},
+  {"id":"mockup","prompt":"Phác thảo giao diện màn hình quản lý đơn hàng trên điện thoại, có bộ lọc và danh sách đơn.","skills":["claude/ui-mockup"],"provider":"Ollama"},
   {"id":"ui-check","prompt":"Kiểm thử giao diện trang đăng nhập trên trình duyệt, thử nhập sai mật khẩu và kiểm tra thông báo lỗi.","skills":["claude/ui-test"],"provider":"Ollama"},
   {"id":"transcribe","prompt":"Chuyển lời nói trong bản ghi âm phỏng vấn thành văn bản tiếng Việt.","skills":["claude/stt"],"provider":"Ollama"},
   {"id":"narrate","prompt":"Đọc đoạn giới thiệu này thành giọng nói tiếng Việt và lưu file âm thanh.","skills":["claude/tts"],"provider":"Ollama"},
@@ -10,5 +10,7 @@
   {"id":"resize","prompt":"Đổi kích thước hàng loạt ảnh PNG có sẵn xuống chiều rộng 800 pixel, giữ tỉ lệ.","skills":["claude/image-tools"],"provider":"Ollama"},
   {"id":"jira","prompt":"Soạn một ticket Jira cho lỗi nút lưu bị vô hiệu hóa sau khi sửa tên, kèm bước tái hiện.","skills":["claude/jira-ticket"],"provider":"Ollama"},
   {"id":"explain","prompt":"Markdown là gì vậy, giải thích ngắn gọn thôi nhé.","skills":["general"],"provider":"Ollama"},
-  {"id":"chat","prompt":"Giọng mình hôm nay hơi khàn, chắc tối qua hát nhiều quá rồi.","skills":["general"],"provider":"Ollama"}
+  {"id":"chat","prompt":"Giọng mình hôm nay hơi khàn, chắc tối qua hát nhiều quá rồi.","skills":["general"],"provider":"Ollama"},
+  {"id":"diagram-render","prompt":"Vẽ sơ đồ kiến trúc web app gọi API, API ghi PostgreSQL và đẩy việc sang hàng đợi. Dùng công cụ dựng hình để xuất tệp PNG tại /tmp/deskbuddy-eval-diagram.png. Tự tạo nguồn từ mô tả, dùng bố cục mặc định. Chỉ gửi mã Mermaid là chưa đủ.","skills":["claude/arch-diagram"],"provider":"Ollama","tool":"run_skill_script","arguments":{"script":"tools/sh/diagram-kit.sh"}},
+  {"id":"mockup-render","prompt":"Tạo mockup màn hình quản lý đơn hàng trên điện thoại, có bộ lọc và 3 đơn mẫu. Dùng SAP Horizon, giao diện sáng, không có ảnh tham khảo. Tự tạo HTML và dùng công cụ render để xuất ảnh PNG tại /tmp/deskbuddy-eval-mockup.png. Tự chọn các chi tiết còn lại.","skills":["claude/ui-mockup"],"provider":"Ollama","tool":"run_skill_script","arguments":{"script":"tools/node/html-render/render.mjs"}}
 ]

@@ -76,6 +76,9 @@ enum AgentEvaluation {
         }
         var passed = 0, routedOK = 0, checked = 0, proposalsOK = 0
         for sample in samples {
+            // The requested outcome defines the check, independent of whatever skill the model chooses.
+            let check = inspect && sample.tool != nil
+            if check { checked += 1 }
             let start = ProcessInfo.processInfo.systemUptime
             func ms() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
             do {
@@ -88,9 +91,6 @@ enum AgentEvaluation {
                 if routeIssues.isEmpty { routedOK += 1 }
                 var ranking = 0
                 var proposals = [(String, Data)]()
-                let scripted = catalog?.skillIndex?.card(route.skill)?.scripts.isEmpty == false
-                let check = inspect && (sample.tool != nil || scripted)
-                if check { checked += 1 }
                 var reply = ""
                 if let catalog, check, !route.isCloud, route.fullLocalMCP == true {
                     let client = try OllamaClient(model: route.model)
@@ -102,10 +102,7 @@ enum AgentEvaluation {
                         record: { _ in }, done: {}, balances: { throw LocalCall.Problem.denied })
                 }
                 let elapsed = ms()
-                var failures = sample.issues(route: route, proposals: proposals, inspect: inspect)
-                if scripted && sample.tool == nil && !proposals.contains(where: { $0.0 == SkillScript.tool }) {
-                    failures.append("no-script-proposal")
-                }
+                let failures = sample.issues(route: route, proposals: proposals, inspect: inspect)
                 if check && failures == routeIssues { proposalsOK += 1 }
                 let names = proposals.map { name, data -> String in
                     guard name == SkillScript.tool,
@@ -116,7 +113,7 @@ enum AgentEvaluation {
                 }
                 if failures.isEmpty { passed += 1 }
                 print(failures.isEmpty ? "PASS" : "FAIL", sample.id, route.skill, route.model,
-                      "route_ms", routed, "ranking_ms", ranking, "proposal_ms", elapsed - routed - ranking,
+                      check ? "route+proposal" : "route-only", "route_ms", routed, "ranking_ms", ranking, "proposal_ms", elapsed - routed - ranking,
                       "total_ms", elapsed, "tools", names,
                       failures.isEmpty ? "" : "issues " + failures.joined(separator: ","))
                 if check && proposals.isEmpty && !reply.isEmpty {

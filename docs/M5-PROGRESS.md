@@ -245,3 +245,5 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [x] M5 7801ac4 · Toolkit chọn đúng 12/12 route. Cả diagram và mockup chưa đề xuất lệnh, không có script thực thi.
 - [x] Thêm đầu vào tài liệu tạm có duyệt, tách điểm đề xuất và định tuyến, cho phép xem phản hồi chữ trong đánh giá.
 - [ ] Đo lại hai đề xuất bằng --toolkit --tools --show-reply và kiểm chứng tệp tạo ra trên Mac.
+- [x] 695c2fa · 12/12 route và 0/2 đề xuất. Hai phản hồi là Mermaid và hỏi thêm yêu cầu UI. Tách các câu mở khỏi hai mẫu yêu cầu xuất PNG.
+- [ ] M5 · Đo 14 route và 2 đề xuất xuất PNG. Chưa kiểm tra thực thi Toolkit thật.
