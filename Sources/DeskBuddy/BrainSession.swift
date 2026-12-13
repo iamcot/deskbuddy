@@ -250,8 +250,8 @@ final class BrainSession: @unchecked Sendable {
     /// Only the typed chat path enters here. Automation cannot fall through to Claude.
     @MainActor
     func sendRouted(_ route: ModelRoute, text: String, display: String? = nil, account: String? = nil,
-                    approve: @MainActor (ModelRoute, String) -> Bool = { CloudTurn.approve($0, prompt: $1) },
-                    runCloud: (@Sendable (String, String) async throws -> String)? = nil) -> Bool {
+                    approve: @MainActor (ModelRoute, String) async -> Bool = { await CloudTurn.approve($0, prompt: $1) },
+                    runCloud: (@Sendable (String, String) async throws -> String)? = nil) async -> Bool {
         guard !busy else { onError?("Hãy chờ lượt hiện tại hoàn tất."); return false }
         var route = route
         let market: MCPManager.Server? = route.marketAccess == true && route.isCloud && route.isInvestment && Self.model == ModelRouter.auto
@@ -272,8 +272,9 @@ final class BrainSession: @unchecked Sendable {
                 return false
             }
             let previousMode = Self.model
-            guard previousMode != ModelRouter.only, approve(route, text),
-                  previousMode == Self.model, !busy else { return false }
+            let previousConversation = conversationID
+            guard previousMode != ModelRouter.only, await approve(route, text), !Task.isCancelled,
+                  previousMode == Self.model, previousConversation == conversationID, !busy else { return false }
         }
         let lookup = route.skill == BalanceLookup.skill && route.provider == "Ollama"
         let directBalances = route.skill == "myfin-balances"
@@ -441,13 +442,12 @@ final class BrainSession: @unchecked Sendable {
     private func showBalances(id: UUID, trace: LocalTurnTrace?, account: String? = nil) async throws -> String {
         guard routedTurn == id, let i = routedIndex else { throw CancellationError() }
         let server = try MCPManager.configured("myfin")
-        let alert = NSAlert()
-        alert.messageText = "Xem số dư theo sổ MyFin?"
-        alert.informativeText = "Chạy extension myfin tại " + server.executable.path +
-            " và gọi finance_overview một lần. Chỉ tiếp tục nếu bạn tin cậy cấu hình này. Số dư chỉ hiện trong phiên chat này."
-        alert.addButton(withTitle: "Hủy")
-        alert.addButton(withTitle: "Xem số dư")
-        guard alert.runModal() == .alertSecondButtonReturn else { return "Đã hủy xem số dư." }
+        let detail = "Chạy extension myfin tại " + server.executable.path +
+            " và gọi finance_overview một lần. Số dư chỉ hiện trong phiên chat này."
+        guard await ChatApproval.shared.ask("Xem số dư theo sổ MyFin?", detail: detail, action: "Xem số dư") else {
+            trace?.finish(.declined)
+            return "Đã hủy xem số dư."
+        }
         try Task.checkCancellation()
         guard routedTurn == id else { throw CancellationError() }
         trace?.advance(.execution)

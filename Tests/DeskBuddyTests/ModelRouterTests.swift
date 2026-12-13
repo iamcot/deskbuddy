@@ -69,10 +69,10 @@ final class ModelRouterTests: XCTestCase {
     }
 
     @MainActor
-    func testDeclineLeavesConversationUntouched() throws {
+    func testDeclineLeavesConversationUntouched() async throws {
         let brain = BrainSession()
         guard case .turn(let route, let text) = decide("@opus test") else { return XCTFail() }
-        let accepted = brain.sendRouted(route, text: text, approve: { _, _ in false }, runCloud: { _, _ in
+        let accepted = await brain.sendRouted(route, text: text, approve: { _, _ in false }, runCloud: { _, _ in
             XCTFail("Must not launch CLI after cancellation")
             return ""
         })
@@ -87,7 +87,7 @@ final class ModelRouterTests: XCTestCase {
         let brain = BrainSession()
         guard case .turn(let route, let text) = decide("@opus test") else { return XCTFail() }
         let previous = BrainSession.model
-        let accepted = brain.sendRouted(route, text: text, approve: { _, _ in true }, runCloud: { model, body in
+        let accepted = await brain.sendRouted(route, text: text, approve: { _, _ in true }, runCloud: { model, body in
             XCTAssertEqual(model, "opus")
             XCTAssertEqual(body, "test")
             throw CloudTurn.Failure.unavailable

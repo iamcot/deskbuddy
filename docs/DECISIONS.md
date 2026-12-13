@@ -266,3 +266,7 @@ Qwen phân biệt tổng quan gần đây và truy vấn lịch sử trong lần
 ### Tra số dư theo tài khoản trong chat local
 
 Classifier local có thể dùng câu hỏi ngắn liền trước (tối đa 240 ký tự) ở nhóm số dư, thị trường hoặc otherTool để hiểu câu đính chính. Không đưa nội dung trả lời hay số dư từ MCP vào classifier. Khi model nhận diện yêu cầu số dư hoặc dư nợ thẻ, ứng dụng xin duyệt rồi gọi finance_overview một lần. Tên tài khoản trích từ câu hỏi chỉ dùng trong bộ nhớ để lọc bản ghi. Giữ dấu và đơn vị của số dư theo sổ. Không suy ra khoản đến hạn thanh toán từ số dư âm.
+
+### Duyệt một lần trong chat
+
+Chat chính dùng thẻ ngay trên ô nhập cho lượt cloud, đọc số dư MyFin, tạo nhắc việc và tool MCP cần xác nhận. Mỗi thẻ có mã riêng, chỉ giải quyết một lần. Tác vụ chờ bất đồng bộ, kiểm tra lại phiên và model trước khi gửi cloud. Nội dung xem trước chỉ nằm trong bộ nhớ của thẻ. Thẻ quyền của phiên Claude cố định vẫn dùng PermissionBroker.

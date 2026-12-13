@@ -261,13 +261,10 @@ enum LocalAgent {
                   hasReminderTime(prompt),
                   !["hàng ngày", "mỗi ngày", "mỗi tuần", "every ", "hằng ngày"].contains(where: { prompt.lowercased().contains($0) })
             else { throw LocalCall.Problem.ambiguous }
-            let alert = NSAlert()
-            alert.messageText = "Tạo nhắc việc một lần?"
-            alert.informativeText = "\(title)\n\(date) · \(TimeZone.current.identifier)\nNhắc đúng hạn khi DeskBuddy đang chạy."
-            alert.addButton(withTitle: "Hủy")
-            alert.addButton(withTitle: "Tạo nhắc việc")
             trace?.advance(.approval)
-            guard alert.runModal() == .alertSecondButtonReturn else {
+            let detail = "\(date) · \(TimeZone.current.identifier)\nNhắc đúng hạn khi DeskBuddy đang chạy."
+            guard await ChatApproval.shared.ask("Tạo nhắc việc một lần?", detail: detail,
+                                                preview: title, action: "Tạo nhắc việc") else {
                 trace?.finish(.declined)
                 return "Đã hủy. Không tạo nhắc việc."
             }

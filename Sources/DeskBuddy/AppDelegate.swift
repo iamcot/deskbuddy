@@ -143,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.restartBrain = { [weak self] in self?.restartBrain() }
         model.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
         model.runSelfCheck = { [weak self] in self?.runSelfCheck() }
-        model.sendRouted = { [weak self] route, text, display, account in self?.brain.sendRouted(route, text: text, display: display, account: account) ?? false }
+        model.sendRouted = { [weak self] route, text, display, account in await self?.brain.sendRouted(route, text: text, display: display, account: account) ?? false }
         model.cancelLocal = { [weak self] in self?.brain.cancelLocal() }
         brain.start()
         // Loại phiên bộ não khỏi danh sách theo dõi: theo id hiện tại (đọc lại mỗi lần, id đổi khi
@@ -801,6 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             alert.addButton(withTitle: "Hủy")
             guard alert.runModal() == .alertFirstButtonReturn, !brain.busy else { return }
         }
+        ChatApproval.shared.cancel()
         BrainSession.setModel(alias)
         model.brainModel = alias
         brain.restartWithCurrentModel()
@@ -861,6 +862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             alert.addButton(withTitle: "Xóa")
             alert.addButton(withTitle: "Hủy")
             if alert.runModal() == .alertFirstButtonReturn {
+                ChatApproval.shared.cancel()
                 brain.clearSession()
                 model.chat.removeAll()
             }
@@ -896,6 +898,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     guard !BrainSession.isLocal else { return }
                     self.model.chat.removeAll()
+                    ChatApproval.shared.cancel()
                     self.brain.clearSession()
                     self.brain.sendHandoff(summary, label: "trước khi xoá chat")
                     self.model.showBubble("Đã xoá chat. Tóm tắt được giữ lại ở đầu phiên mới.")
@@ -908,6 +911,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } else {
                 // Timeout → clear, dùng tóm tắt đã lưu gần nhất (nếu có)
                 self.model.chat.removeAll()
+                ChatApproval.shared.cancel()
                 self.brain.clearSession()
                 if let s = DailySummary.load(DailySummary.day()) { self.brain.sendHandoff(s, label: "tóm tắt đã lưu hôm nay") }
                 self.model.showBubble("Đã xoá chat (bot tóm tắt quá lâu).")
@@ -1253,6 +1257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func restartBrainFromMenu() { restartBrain() }
 
     private func restartBrain() {
+        ChatApproval.shared.cancel()
         model.showBubble("Đang khởi động lại bộ não…")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             self.brain.cancelLocal()

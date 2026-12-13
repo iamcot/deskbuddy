@@ -244,12 +244,12 @@ extension LocalCatalog {
                 }
                 if !entry.automatic && !entry.marketRead {
                     trace?.advance(.approval)
-                    let alert = NSAlert()
-                    alert.messageText = "Cho phép gọi " + name + "?"
-                    alert.informativeText = "Kết quả sẽ được gửi cho Ollama trên máy.\n" + String(decoding: encoded, as: UTF8.self)
-                    alert.addButton(withTitle: "Hủy")
-                    alert.addButton(withTitle: "Cho phép một lần")
-                    guard alert.runModal() == .alertSecondButtonReturn else { return "Đã hủy yêu cầu gọi " + name + "." }
+                    guard await ChatApproval.shared.ask("Cho phép gọi " + name + "?",
+                        detail: "Kết quả sẽ được gửi cho Ollama trên máy.",
+                        preview: String(decoding: encoded, as: UTF8.self), action: "Cho phép một lần") else {
+                        trace?.finish(.declined)
+                        return "Đã hủy yêu cầu gọi " + name + "."
+                    }
                     finishOnly = true
                 }
                 try Task.checkCancellation()

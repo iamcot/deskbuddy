@@ -376,6 +376,7 @@ struct ChatView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            ChatApprovalCard(approval: .shared)
             ForEach(model.pendingPermissions) { ask in
                 PermissionCardView(ask: ask)
             }
@@ -603,20 +604,20 @@ struct ChatView: View {
             pendingQuestion = ChatMessage(role: .user, text: plain ? t : display, imagePaths: images)
             if plain { input = "" }
             Task { @MainActor in
+                @MainActor func unchanged() -> Bool {
+                    mode == model.brainModel && (plain || (original == input && files == model.pendingFiles &&
+                        images == model.pendingImages && chips == model.pendingTexts))
+                }
                 var accepted = false
                 defer {
                     pendingQuestion = nil
                     if accepted {
                         if plain { InputHistory.append(t) }
-                        else { clearSentInput(t) }
+                        else if unchanged() { clearSentInput(t) }
                     } else if plain {
                         if input.isEmpty && !hasAttachments { input = original }
                         else { unsent.append(ChatMessage(role: .user, text: original)) }
                     }
-                }
-                @MainActor func unchanged() -> Bool {
-                    mode == model.brainModel && (plain || (original == input && files == model.pendingFiles &&
-                        images == model.pendingImages && chips == model.pendingTexts))
                 }
                 let started = ProcessInfo.processInfo.systemUptime
                 let classification: AutoClassifier.Result
@@ -647,7 +648,7 @@ struct ChatView: View {
                         return
                     }
                     guard route.isInvestment else {
-                        accepted = model.sendRouted?(route, prompt, prompt, classification.account) == true
+                        accepted = await model.sendRouted?(route, prompt, prompt, classification.account) == true
                         return
                     }
                     preparingReport = !files.isEmpty
@@ -660,8 +661,9 @@ struct ChatView: View {
                             model.showBubble("Nội dung hoặc model đã đổi. Hãy kiểm tra và gửi lại.")
                             return
                         }
+                        preparingReport = false
                         let names = files.map { URL(fileURLWithPath: $0).lastPathComponent }
-                        accepted = model.sendRouted?(route, text, ([prompt] + names).joined(separator: "\n"), nil) == true
+                        accepted = await model.sendRouted?(route, text, ([prompt] + names).joined(separator: "\n"), nil) == true
                     } catch {
                         model.showBubble(error.localizedDescription)
                     }
@@ -679,7 +681,14 @@ struct ChatView: View {
                 model.showBubble("Hãy gửi lệnh riêng, không kèm tệp hoặc ảnh.")
                 return
             }
-            guard model.sendRouted?(route, prompt, prompt, nil) == true else { return }
+            pendingQuestion = ChatMessage(role: .user, text: t)
+            let original = input
+            Task { @MainActor in
+                defer { pendingQuestion = nil }
+                guard mode == model.brainModel, await model.sendRouted?(route, prompt, prompt, nil) == true else { return }
+                if input == original && !hasAttachments { clearSentInput(t) }
+            }
+            return
         }
         clearSentInput(t)
     }

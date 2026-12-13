@@ -21,28 +21,16 @@ enum CloudTurn {
     }
 
     @MainActor
-    static func approve(_ route: ModelRoute, prompt: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Gửi lượt này đến " + route.label + "?"
-        alert.informativeText = route.reason + "\nChỉ gửi văn bản bên dưới. Không đính kèm lịch sử, tệp hoặc công cụ. Lượt sau giữ chế độ hiện tại."
+    static func approve(_ route: ModelRoute, prompt: String) async -> Bool {
+        let title = "Gửi lượt này đến " + route.label + "?"
+        var detail = route.reason + "\nChỉ gửi văn bản bên dưới. Không đính kèm lịch sử, tệp hoặc công cụ. Lượt sau giữ chế độ hiện tại."
         if route.isInvestment {
-            alert.informativeText = route.reason + "\nKiểm tra toàn bộ nội dung bên dưới, gồm chữ trích từ tệp nếu có. Không gửi tệp gốc, lịch sử hay tool. Không có giá trực tiếp."
+            detail = route.reason + "\nKiểm tra toàn bộ nội dung bên dưới, gồm chữ trích từ tệp nếu có. Không gửi tệp gốc, lịch sử hay tool. Không có giá trực tiếp."
         }
         if route.isInvestment && route.marketAccess == true {
-            alert.informativeText = route.reason + "\nClaude được nhận câu hỏi và kết quả đọc MyFin về thị trường, bộ lọc cổ phiếu, từng mã và hiệu quả tín hiệu. Không gửi lịch sử chat, sổ thu chi hoặc tệp. Chỉ duyệt nếu bạn tin cậy extension MyFin."
+            detail = route.reason + "\nClaude được nhận câu hỏi và kết quả đọc MyFin về thị trường, bộ lọc cổ phiếu, từng mã và hiệu quả tín hiệu. Không gửi lịch sử chat, sổ thu chi hoặc tệp. Chỉ duyệt nếu bạn tin cậy extension MyFin."
         }
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 440, height: 200))
-        scroll.hasVerticalScroller = true
-        let view = NSTextView(frame: scroll.bounds)
-        view.isEditable = false
-        view.isVerticallyResizable = true
-        view.autoresizingMask = [.width]
-        view.string = prompt
-        scroll.documentView = view
-        alert.accessoryView = scroll
-        alert.addButton(withTitle: "Hủy")
-        alert.addButton(withTitle: "Gửi")
-        return alert.runModal() == .alertSecondButtonReturn
+        return await ChatApproval.shared.ask(title, detail: detail, preview: prompt, action: "Gửi một lần")
     }
 
     static func run(model: String, prompt: String, cli: String, instructions: String = "",
