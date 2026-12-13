@@ -46,7 +46,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
 struct ToolCall: Identifiable, Equatable, Codable {
     private(set) var id = UUID()
     let name: String          // ListAgents, SendMessage, Read...
-    let argSummary: String    // tóm tắt input: "to: web-app", "pattern: ..."
+    var argSummary: String    // tóm tắt input: "to: web-app", "pattern: ..."
     var status: Status
     /// Nội dung chi tiết để hiện khối code/diff (Write: nội dung file; Edit: diff). nil nếu không có.
     var detail: Detail?

@@ -361,10 +361,15 @@ final class BrainSession: @unchecked Sendable {
                     let catalog = try await LocalCatalog.load()
                     trace?.catalog(catalog.entries.count)
                     trace?.advance(.ranking)
-                    let shortlist = try? await catalog.shortlist(intent: route.skill, client: client)
+                    let category = route.skill == "historicalMarket" ? "market" : route.skill
+                    let shortlist = try? await catalog.shortlist(intent: category, client: client)
                     try Task.checkCancellation()
                     let response = try await catalog.run(text, history: history, client: client, guide: guide,
-                        intent: route.skill, trace: trace, shortlist: shortlist, record: { name in
+                        intent: route.skill, trace: trace, shortlist: shortlist, snapshot: { summary in
+                            guard self.routedTurn == id, let i = self.routedIndex,
+                                  let j = self.messages[i].toolCalls.indices.last else { return }
+                            self.messages[i].toolCalls[j].argSummary = summary
+                        }, record: { name in
                             guard self.routedTurn == id, let i = self.routedIndex else { return }
                             self.messages[i].toolCalls.append(ToolCall(name: name, argSummary: "", status: .running))
                             self.onMessagesChanged?(self.messages)

@@ -258,3 +258,7 @@ Qwen trả đồng thời intent và asksForStockPicks. Khi chủ đề chính l
 ### Qwen trả văn bản trước khi đọc nguồn
 
 Lượt Teams và thị trường cần có dữ liệu mới. Khi chưa có lần đọc và Qwen trả văn bản, bỏ câu trả lời chưa xác minh, thử chọn lại bằng JSON có giới hạn tên tool đọc hoặc NONE. Không đưa lịch sử cũ vào yêu cầu chọn lại. Kết quả vẫn qua kiểm tra quyền và tham số trước khi thực thi. Phân biệt không tìm thấy nguồn và model không chọn được tool. Trace ghi riêng bước chọn lại.
+
+### Phiên thị trường gần nhất
+
+Qwen phân biệt tổng quan gần đây và truy vấn lịch sử trong lần phân loại hiện có. Với câu hỏi tuần trước không nêu ngày, ưu tiên tuần giao dịch mới kết thúc. Lần đọc snapshot đơn đầu tiên của nhóm market bỏ date để MyFin trả phiên mới nhất có sẵn. Giữ ngày của historicalMarket, các lần so sánh sau và nhóm nhiều snapshot. Hiện ngày yêu cầu và as_of thực tế trên dòng tool. Một phiên riêng lẻ chưa chứng minh diễn biến cả tuần.

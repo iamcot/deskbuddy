@@ -3,7 +3,7 @@ import CryptoKit
 
 enum AutoClassifier {
     enum Intent: String, CaseIterable, Codable {
-        case general, teams, tasks, reminder, calendar, balance, market, investment, research, inventory, otherTool, fallback
+        case general, teams, tasks, reminder, calendar, balance, market, historicalMarket, investment, research, inventory, otherTool, fallback
     }
     struct Result: Decodable {
         let intent: Intent
@@ -11,7 +11,7 @@ enum AutoClassifier {
 
         // A secondary request for judgment changes a market recap, never a private-data route.
         var resolved: Intent {
-            intent == .market && asksForStockPicks ? .investment : intent
+            (intent == .market || intent == .historicalMarket) && asksForStockPicks ? .investment : intent
         }
     }
 
@@ -38,7 +38,9 @@ enum AutoClassifier {
         intent: classify the main task independently.
         teams: work chats, messages, meetings, transcripts, catch-up.
         calendar: scheduling and availability. tasks: listing or managing todos. reminder: create a reminder.
-        balance: personal account balance lookup. market: market data, market recap or watchlist including last week.
+        balance: personal account balance lookup.
+        market: latest market data, watchlist, recent recap. An unqualified "tuần trước" or "tuần rồi" means the most recently completed trading week.
+        historicalMarket: user specifically requests a dated session, fixed range, earlier period, comparison, yesterday or previous calendar week. Preserve explicit dates.
         investment: detailed investment analysis, valuation, financial statement analysis or investment recommendations.
         research: explicit deep research. inventory: show available MCP servers/tools.
         otherTool: other personal or private records, spending, budgets, or app actions. general: ordinary conversation, greetings, or questions that need no tools or personal records.

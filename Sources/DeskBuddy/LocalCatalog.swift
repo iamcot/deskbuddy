@@ -83,10 +83,13 @@ extension LocalCatalog {
              intent: String, trace: LocalTurnTrace?, shortlist: [String]? = nil,
              infer: (@MainActor (Data) async throws -> Data)? = nil,
              execute: (@MainActor (Entry, Data) async throws -> String)? = nil,
+             snapshot: (String) -> Void = { _ in },
              record: (String) -> Void, done: () -> Void,
              balances: @MainActor () async throws -> String) async throws -> String {
         guard client.isLocalEndpoint, !entries.isEmpty else { throw LocalCall.Problem.unavailable }
-        let needsSource = ["teams","market"].contains(intent)
+        let market = intent == "market" || intent == "historicalMarket"
+        let needsSource = intent == "teams" || market
+        var needsLatest = intent == "market"
         let system = BrainSession.nowStamp() + """
          You are Cotlet. Answer in the user's language. Use tools for current or personal facts. Independent read calls may be grouped. Request writes separately.
          Use read_teams_today with since yyyy-MM-dd for a Teams chat digest from a given day, even if the user just says chat.
@@ -107,7 +110,13 @@ extension LocalCatalog {
         var offered = shortlist?.filter { entries[$0] != nil } ?? all
         if offered.isEmpty { offered = all }
         let expand = "REQUEST_FULL_CATALOG"
-        let policy = system + (needsSource ? "\nUse a fresh MCP source for " + intent + " before answering." : "")
+        let period = needsLatest ? """
+        Start with get_market_snapshot({}) without date to establish the latest available session.
+        "Tuần trước" means the most recently completed trading week. At the weekend include the Friday just passed.
+        Use as_of from the current result, never earlier chat, as the data cutoff. For a weekly comparison request
+        additional dated sessions as needed. Flag stale data and do not present a single session as a weekly change.
+        """ : ""
+        let policy = system + "\n" + period + (needsSource ? "\nUse a fresh MCP source for " + intent + " before answering." : "")
         messages[0]["content"] = policy + (offered.count < all.count
             ? "\nIf the tools are insufficient reply only " + expand : "")
         var seen = Set<Data>()
@@ -116,7 +125,7 @@ extension LocalCatalog {
         var recovering = false
         let readers = all.filter { name in
             guard let entry = entries[name] else { return false }
-            return intent == "market" ? entry.marketRead : entry.automatic
+            return market ? entry.marketRead : entry.automatic
         }
         if needsSource && readers.isEmpty {
             let source = intent == "market" ? "MyFin" : "DeskBuddy MCP"
@@ -200,7 +209,8 @@ extension LocalCatalog {
             }
             guard !finishOnly, step < 6, calls.count <= 6 - seen.count else { throw LocalAgent.LoopFailure.limit }
             let firstAction = seen.isEmpty
-            let batch = try validate(calls, active: active, seen: &seen)
+            let batch = try validate(calls, active: active, seen: &seen, anchorLatest: needsLatest)
+            if batch.contains(where: { $0.entry.id == Self.snapshotID }) { needsLatest = false }
             let normalized: [[String:Any]] = batch.map { proposal in
                 ["function":["name":proposal.entry.alias, "arguments":proposal.args] as [String:Any]]
             }
@@ -241,6 +251,11 @@ extension LocalCatalog {
                 }
                 catch { throw LocalCall.Problem.unavailable }
                 try Task.checkCancellation()
+                if id == Self.snapshotID {
+                    let summary = Self.snapshotSummary(args, result: text)
+                    snapshot(summary)
+                    DiagLog.write("brain", "Market snapshot · " + summary)
+                }
                 done()
                 guard budget > 0 else { throw LocalAgent.LoopFailure.limit }
                 let used = min(budget / (batch.count - index), text.utf8.count)
@@ -267,7 +282,13 @@ extension LocalCatalog {
         return .malformed
     }
 
-    private func validate(_ calls: [[String:Any]], active: [String], seen: inout Set<Data>) throws -> [Proposal] {
+    private func validate(_ calls: [[String:Any]], active: [String], seen: inout Set<Data>, anchorLatest: Bool) throws -> [Proposal] {
+        // Do not overwrite dates when comparing multiple sessions in one call batch.
+        let snapshotCount = calls.filter { call in
+            guard let function = call["function"] as? [String:Any],
+                  let name = function["name"] as? String else { return false }
+            return entries[name]?.id == Self.snapshotID
+        }.count
         var batch = [Proposal]()
         var pending = seen
         for call in calls {
@@ -292,6 +313,9 @@ extension LocalCatalog {
             guard let schema = try JSONSerialization.jsonObject(with: entry.tool.inputSchema) as? [String:Any],
                   (schema["required"] as? [String] ?? []).allSatisfy({ args[$0] != nil && !(args[$0] is NSNull) })
             else { throw Self.invalidBatch("missing required field") }
+            if anchorLatest && snapshotCount == 1 && entry.id == Self.snapshotID {
+                args.removeValue(forKey: "date")
+            }
             if entry.bundled && entry.id.name == "list_tasks" {
                 if args.isEmpty { args["status"] = "active" }
                 else if args["status"] as? String == "all" { args.removeValue(forKey: "status") }
@@ -302,5 +326,21 @@ extension LocalCatalog {
         }
         seen = pending
         return batch
+    }
+}
+
+extension LocalCatalog {
+    private static let snapshotID = MCPToolID(server: "myfin", name: "get_market_snapshot")
+
+    static func snapshotSummary(_ args: [String:Any], result: String) -> String {
+        func date(_ raw: Any?) -> String? {
+            guard let value = raw as? String, value.utf8.count == 10,
+                  value.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#, options: .regularExpression) != nil else { return nil }
+            return value
+        }
+        let payload = try? JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String:Any]
+        let requested = args["date"] == nil || args["date"] is NSNull ? "mới nhất" : date(args["date"]) ?? "ngày khác"
+        let actual = date(payload?["as_of"]) ?? "chưa rõ ngày"
+        return requested + " → " + actual + (payload?["data_stale"] as? Bool == true ? " · dữ liệu cũ" : "")
     }
 }
