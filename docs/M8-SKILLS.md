@@ -16,7 +16,7 @@ Các skill MCP cho chọn Instruct 30B, Thinking 30B hoặc 14B đã cài. Cấu
 
 Trong chat chính, nhập riêng `@brief` để yêu cầu hai lượt đọc local rồi tổng hợp. Lệnh này dùng ngày trên máy, không gửi lịch sử cho model và không cho phép ghi. Lịch lấy từ bản lưu của DeskBuddy. Khi một nguồn bị tắt, lệnh dừng. Trong Auto, model lấy từ cấu hình skill. Nếu đang ở phiên Claude cố định, lệnh này chuyển riêng lượt đó sang local.
 
-Mở khối tool call để xem tên và trạng thái từng lần gọi. Dấu tích biểu thị MCP trả thành công, không xác thực độ chính xác của bản tổng hợp. Nhãn “Không gọi MCP trong lượt này” báo không ghi nhận lần thực thi mới. Câu trả lời vẫn có thể sử dụng lịch sử.
+Mở khối tool call để xem tên và trạng thái từng lần gọi. Dấu tích biểu thị MCP trả thành công, không xác thực độ chính xác của bản tổng hợp. Chỉ hiện khối tool khi có lần gọi. Câu trả lời vẫn có thể sử dụng lịch sử.
 
 ## Thử với báo cáo
 

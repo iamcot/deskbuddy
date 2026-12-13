@@ -40,7 +40,7 @@ final class SkillPermissionTests: XCTestCase {
     func testToolStatusSurvivesLaterFailure() throws {
         var answer = ChatMessage(role: .assistant)
         answer.route = ModelRoute(model: BrainSession.localAlias, provider: "Ollama", skill: "chat", reason: "")
-        XCTAssertEqual(answer.localSourceLabel, "Không gọi MCP trong lượt này")
+        XCTAssertNil(answer.localSourceLabel)
         answer.toolCalls.append(ToolCall(name: "list_tasks", argSummary: "", status: .running))
         answer.finishRunningTools(.done)
         answer.toolCalls.append(ToolCall(name: "get_saved_calendar", argSummary: "", status: .running))

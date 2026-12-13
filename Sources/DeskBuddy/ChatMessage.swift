@@ -20,8 +20,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     var localSourceLabel: String? {
         guard role == .assistant, !streaming, toolCalls.isEmpty, let route else { return nil }
         if route.skill == "mcp-inventory" { return "Đọc cấu hình trên máy" }
-        guard route.provider == "Ollama" else { return nil }
-        return "Không gọi MCP trong lượt này"
+        return nil
     }
 
     mutating func finishRunningTools(_ status: ToolCall.Status) {
