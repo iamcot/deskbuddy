@@ -93,7 +93,8 @@ enum AutoClassifier {
         let reason = (automatic ? "Auto" : "Model chỉ định") + " · Qwen → " + intent.rawValue
         return .turn(ModelRoute(model: model, provider: cloud ? "Claude CLI" : "Ollama",
                                 skill: skill ?? intent.rawValue, reason: reason, allowedSkills: [],
-                                fullLocalMCP: catalog ? true : nil), prompt)
+                                fullLocalMCP: catalog ? true : nil,
+                                marketAccess: automatic && plain && cloud && intent == .investment ? true : nil), prompt)
     }
 }
 

@@ -103,7 +103,7 @@ struct ChatMessageView: View {
                     }
             }
             if message.route?.isInvestment == true {
-                Text("Phân tích theo dữ liệu cung cấp · Không có giá trực tiếp")
+                Text(message.route?.marketAccess == true ? (message.toolCalls.isEmpty ? "Chưa có kết quả MyFin" : "MyFin · Kiểm tra ngày dữ liệu") : "Phân tích theo dữ liệu cung cấp · Không có giá trực tiếp")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !message.toolCalls.isEmpty {

@@ -253,6 +253,10 @@ final class BrainSession: @unchecked Sendable {
                     approve: @MainActor (ModelRoute, String) -> Bool = { CloudTurn.approve($0, prompt: $1) },
                     runCloud: (@Sendable (String, String) async throws -> String)? = nil) -> Bool {
         guard !busy else { onError?("Hãy chờ lượt hiện tại hoàn tất."); return false }
+        var route = route
+        let market: MCPManager.Server? = route.marketAccess == true && route.isCloud && route.isInvestment && Self.model == ModelRouter.auto
+            ? (try? MCPManager.configured("myfin")) : nil
+        route.marketAccess = market == nil ? nil : true
         var guide = ""
         if route.isInvestment {
             guard let skill = try? SkillDefinition.load(route.skill), skill.enabled(), skill.tools.isEmpty,
@@ -300,7 +304,7 @@ final class BrainSession: @unchecked Sendable {
         let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
         let trace = route.isCloud ? nil : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1, balanceOnly: lookup)
         if let trace { lastLocalTrace = trace }
-        routedTask = Task { @MainActor [weak self, history, guide] in
+        routedTask = Task { @MainActor [weak self, history, guide, route] in
             var completed = false
             defer { trace?.finish(Task.isCancelled ? .cancelled : (completed ? .success : .failed)) }
             do {
@@ -310,8 +314,19 @@ final class BrainSession: @unchecked Sendable {
                     if let runCloud {
                         response = try await runCloud(route.model, text)
                     } else {
-                        response = try await CloudTurn.run(model: route.model, prompt: text,
-                            cli: Self.findClaude(), instructions: route.skill == "auto-recovery" ? AutoClassifier.teacher : guide)
+                        let (result, calls) = try await CloudTurn.run(model: route.model, prompt: text,
+                            cli: Self.findClaude(), instructions: route.skill == "auto-recovery" ? AutoClassifier.teacher : guide,
+                            market: market)
+                        try Task.checkCancellation()
+                        response = result
+                        if market != nil, let self, self.routedTurn == id, let index = self.routedIndex {
+                            for line in calls.split(separator: "\n") {
+                                let fields = line.split(separator: " ")
+                                guard fields.count == 2, MarketBridge.tools.contains(String(fields[0])) else { continue }
+                                self.messages[index].toolCalls.append(ToolCall(name: "mcp__myfin__" + String(fields[0]),
+                                    argSummary: "", status: fields[1] == "ok" ? .done : .error))
+                            }
+                        }
                     }
                     try Task.checkCancellation()
                     let answer = route.skill == "auto-recovery" ? AutoClassifier.learn(response, prompt: text) : response

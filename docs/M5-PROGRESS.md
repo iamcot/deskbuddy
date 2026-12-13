@@ -179,4 +179,9 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 ### M5 Pro · lượt đo 13:17
 - [x] Teams chọn read_teams_today 2/2 với 6 tool, trung bình 1,46 s so với 9,00 s. Market chọn get_market_snapshot 2/2 với 8 tool, 2,22 s so với 9,19 s. Lần phân nhóm đầu tốn thêm 1,99 s và 2,85 s.
 - [x] Sửa trình xử lý để nhận nhóm tool đọc độc lập. Thêm kiểm thử hai nguồn, trùng lệnh và nhóm có thao tác ghi.
-- [ ] Chạy lại ToolShortlistTests/testMarketFollowup trên M5 sau lỗi malformed. Số đo trên chỉ gồm bước chọn nguồn đầu tiên.
+- [x] ToolShortlistTests/testMarketFollowup trên M5 pass sau sửa, 6,160 s với Qwen thật và hai nguồn giả. Số đo trên chỉ gồm bước chọn nguồn đầu tiên.
+
+### Auto · đầu tư qua Claude
+- [x] Cho Claude gọi trực tiếp bốn tool thị trường qua tiến trình MCP riêng sau khi duyệt. Không dùng Qwen tổng hợp trung gian.
+- [ ] Build lại trên Mac và chạy `DESKBUDDY_MARKET_BRIDGE="$PWD/DeskBuddy.app/Contents/MacOS/DeskBuddy" DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter 'MarketBridgeTests|AutoClassifierTests'`. Bài kiểm tra kết nối chỉ đọc tools/list, không gọi Claude.
+- [ ] Kiểm tra Auto với câu hỏi chọn mã, duyệt cloud và xác nhận tên tool thực thi trên UI. Thử hủy, Local Only và lượt có tệp.

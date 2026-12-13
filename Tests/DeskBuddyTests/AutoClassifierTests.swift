@@ -81,6 +81,7 @@ final class AutoClassifierTests: XCTestCase {
         else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL to the local classifier") }
         for (text, intent) in [("ê xem chat hôm thứ 6 có gì cần quan tâm không", AutoClassifier.Intent.teams),
                                ("thế thị trường tuần rồi cần để ý gì", .market),
+                               ("Thế thị trường tuần trước thì sao? Có mã nào đáng quan tâm không?", .investment),
                                ("techcom còn nhiêu tiền đó ?", .balance),
                                ("xin chào", .general), ("ủa sao lâu dợ", .general)] {
             let result = try await AutoClassifier.classify(text)

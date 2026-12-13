@@ -7,6 +7,7 @@ struct ModelRoute: Codable, Equatable, Sendable {
     let reason: String
     var allowedSkills: [String]? = nil
     var fullLocalMCP: Bool? = nil
+    var marketAccess: Bool? = nil
     var isInvestment: Bool { skill == SkillDefinition.investment }
     var isCloud: Bool { provider == "Claude CLI" }
     var label: String { provider + " · " + model }

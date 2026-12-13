@@ -35,7 +35,7 @@ enum MCPManager {
         case rejected = "Server trả lỗi"
         case limit = "Vượt giới hạn dữ liệu"
     }
-    struct Server: Sendable, Equatable {
+    struct Server: Sendable, Equatable, Encodable {
         let name: String
         let executable: URL
         let arguments: [String]
@@ -115,7 +115,7 @@ enum MCPManager {
         }
     }
 
-    private static func session<T>(_ server: Server, action: String? = nil, timeout: TimeInterval = 15,
+    static func session<T>(_ server: Server, action: String? = nil, timeout: TimeInterval = 15,
         work: ((_ method: String, _ params: [String: Any]) throws -> [String: Any]) throws -> T) throws -> T {
         let process = Process()
         let input = Pipe(), output = Pipe()
