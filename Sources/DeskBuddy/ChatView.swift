@@ -362,9 +362,7 @@ struct ChatView: View {
                                onStart: onStartRecording, onStop: onStopRecording,
                                onSendPrompt: { onSend($0, []) })
             }
-            if classifying {
-                ProgressView("Qwen đang phân loại…").controlSize(.small)
-            } else if preparingReport {
+            if preparingReport {
                 ProgressView("Đang đọc báo cáo…").controlSize(.small)
             }
             HStack(spacing: 8) {
