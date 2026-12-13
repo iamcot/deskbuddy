@@ -6,6 +6,7 @@ final class LocalTurnTrace {
     enum Stage: String {
         case routing = "Định tuyến", chat = "Chờ chữ đầu tiên", inventory = "Đọc cấu hình"
         case ranking = "Chọn nhóm tool"
+        case retrySelection = "Chọn lại nguồn đọc bằng JSON"
         case streaming = "Hiển thị phần còn lại"
         case balanceFallback = "Model trả chữ · app đề nghị finance_overview"
         case balanceProposal = "Model đề nghị finance_overview"

@@ -184,3 +184,82 @@ extension ToolShortlistTests {
         }
     }
 }
+
+extension ToolShortlistTests {
+    @MainActor
+    func testMarketRecoveryWithoutStaleAnswer() async throws {
+        let server = MCPManager.Server(name: "myfin", executable: URL(fileURLWithPath: "/dev/null"),
+                                       arguments: [], environment: [:])
+        var catalog = LocalCatalog()
+        let tools = try MCPManager.catalog("myfin") { _ in
+            ["tools":["get_market_snapshot","add_transaction"].map {
+                ["name":$0, "inputSchema":["type":"object"]] as [String:Any]
+            }]
+        }
+        try catalog.add(server, tools: tools)
+        for choice in ["get_market_snapshot", "add_transaction", "NONE"] {
+            var executed = [String]()
+            var count = 0
+            let answer = try await catalog.run("Thị trường tuần trước thế nào?",
+                history: [["role":"assistant","content":"STALE_ANSWER"]], client: OllamaClient(),
+                guide: "", intent: "market", trace: nil, shortlist: ["mcp__myfin__get_market_snapshot"],
+                infer: { payload in
+                    count += 1
+                    switch count {
+                    case 1: return Data(#"{"done":true,"message":{"content":"unverified"}}"#.utf8)
+                    case 2:
+                        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String:Any])
+                        XCTAssertNotNil(body["format"])
+                        XCTAssertNil(body["tools"])
+                        let request = String(decoding: payload, as: UTF8.self)
+                        XCTAssertFalse(request.contains("STALE_ANSWER"))
+                        XCTAssertFalse(request.contains("add_transaction"))
+                        let name = choice == "NONE" ? choice : "mcp__myfin__" + choice
+                        let content = #"{"name":"\#(name)","arguments":{}}"#
+                        return try JSONSerialization.data(withJSONObject: ["done":true,"message":["content":content]] as [String:Any])
+                    default: return Data(#"{"done":true,"message":{"content":"OK"}}"#.utf8)
+                    }
+                }, execute: { entry, _ in executed.append(entry.id.name); return "{}" },
+                record: { _ in }, done: {}, balances: { XCTFail(); return "" })
+            if choice == "get_market_snapshot" {
+                XCTAssertEqual(executed, [choice])
+                XCTAssertEqual(answer, "OK")
+                XCTAssertEqual(count, 3)
+            } else {
+                XCTAssertTrue(executed.isEmpty)
+                XCTAssertEqual(count, 2)
+                XCTAssertTrue(answer.contains("chưa chọn"))
+            }
+        }
+    }
+}
+
+extension ToolShortlistTests {
+    @MainActor
+    func testMarketRecoveryLiveSelection() async throws {
+        guard ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_MODEL"] == BrainSession.localAlias
+        else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL for real local inference") }
+        let server = MCPManager.Server(name: "myfin", executable: URL(fileURLWithPath: "/dev/null"),
+                                       arguments: [], environment: [:])
+        var catalog = LocalCatalog()
+        let tools = try MCPManager.catalog("myfin") { _ in
+            let schema: [String:Any] = ["type":"object","properties":[String:String]()]
+            return ["tools":[
+                ["name":"get_market_snapshot","description":"Index close, market trend and breadth","inputSchema":schema] as [String:Any],
+                ["name":"get_symbol_analysis","description":"Individual stock analysis","inputSchema":schema] as [String:Any]
+            ]]
+        }
+        try catalog.add(server, tools: tools)
+        let client = try OllamaClient()
+        var executed = [String]()
+        var count = 0
+        _ = try await catalog.run("Thị trường tuần trước thế nào?", history: [], client: client,
+            guide: "", intent: "market", trace: nil, infer: { payload in
+                count += 1
+                if count == 2 { return try await client.agentResponse(payload) }
+                return Data(#"{"done":true,"message":{"content":"text"}}"#.utf8)
+            }, execute: { entry, _ in executed.append(entry.id.name); return "{}" },
+            record: { _ in }, done: {}, balances: { XCTFail(); return "" })
+        XCTAssertEqual(executed, ["get_market_snapshot"])
+    }
+}

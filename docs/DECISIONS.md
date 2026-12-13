@@ -254,3 +254,7 @@ Sau duyệt, Claude CLI chỉ nhận cấu hình MCP của tiến trình cầu n
 ### Câu hỏi thị trường có nhiều ý
 
 Qwen trả đồng thời intent và asksForStockPicks. Khi chủ đề chính là market và model xác nhận có yêu cầu chọn cổ phiếu, dùng skill investment theo cấu hình. Trường này không chuyển dữ liệu Teams hay số dư sang cloud. Câu hỏi không bị dò từ khóa và không cần thêm lượt inference.
+
+### Qwen trả văn bản trước khi đọc nguồn
+
+Lượt Teams và thị trường cần có dữ liệu mới. Khi chưa có lần đọc và Qwen trả văn bản, bỏ câu trả lời chưa xác minh, thử chọn lại bằng JSON có giới hạn tên tool đọc hoặc NONE. Không đưa lịch sử cũ vào yêu cầu chọn lại. Kết quả vẫn qua kiểm tra quyền và tham số trước khi thực thi. Phân biệt không tìm thấy nguồn và model không chọn được tool. Trace ghi riêng bước chọn lại.
