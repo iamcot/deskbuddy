@@ -636,7 +636,9 @@ struct ChatView: View {
                     model.showBubble("Nội dung hoặc model đã đổi. Hãy kiểm tra và gửi lại.")
                     return
                 }
-                let decision = ModelRouter.decide(typed: t, pasted: chips, mode: mode, intent: classification.resolved, files: !files.isEmpty)
+                let routingMode = classification.routingMode(mode, hasReference: previous != nil)
+                let decision = ModelRouter.decide(typed: t, pasted: chips, mode: routingMode,
+                                                  intent: classification.resolved, files: !files.isEmpty)
                 switch decision {
                 case .block(let reason):
                     model.showBubble(reason)

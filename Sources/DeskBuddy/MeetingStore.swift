@@ -513,7 +513,7 @@ extension MeetingStore {
             guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
             else { return false }
             snapshot = file
-            if !copyDatabase(to: file) {
+            if !copyDatabase(to: file) || !readableSnapshot(file) {
                 try? fm.removeItem(at: file)
                 return false
             }
@@ -549,7 +549,27 @@ extension MeetingStore {
         guard sqlite3_open(url.path, &target) == SQLITE_OK,
               let backup = sqlite3_backup_init(target, "main", db, "main") else { return false }
         let result = sqlite3_backup_step(backup, -1)
-        return sqlite3_backup_finish(backup) == SQLITE_OK && result == SQLITE_DONE
+        guard sqlite3_backup_finish(backup) == SQLITE_OK, result == SQLITE_DONE else { return false }
+        // The backup inherits the source WAL header. Make only the snapshot standalone.
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(target, "PRAGMA journal_mode=DELETE", -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_ROW, let mode = sqlite3_column_text(stmt, 0) else { return false }
+        return String(cString: mode).lowercased() == "delete"
+    }
+
+    private func readableSnapshot(_ url: URL) -> Bool {
+        var snapshot: OpaquePointer?
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt); sqlite3_close_v2(snapshot) }
+        let sql = "SELECT MAX(version) FROM schema_version"
+        guard sqlite3_open_v2(url.path, &snapshot, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+              sqlite3_prepare_v2(snapshot, sql, -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_ROW, let current = queryInt(sql) else {
+            DiagLog.write("db", "Pre-migration backup read failed · SQLite \(sqlite3_errcode(snapshot))")
+            return false
+        }
+        return Int(sqlite3_column_int(stmt, 0)) == current
     }
 
     /// nil means absent or unreadable. Never merge a partial decode with a JSONL import.

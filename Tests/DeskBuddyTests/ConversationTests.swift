@@ -25,7 +25,10 @@ final class ConversationTests: XCTestCase {
         defer { sqlite3_finalize(stmt); sqlite3_close_v2(db) }
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
               sqlite3_prepare_v2(db, "SELECT max(version) FROM schema_version", -1, &stmt, nil) == SQLITE_OK,
-              sqlite3_step(stmt) == SQLITE_ROW else { return -1 }
+              sqlite3_step(stmt) == SQLITE_ROW else {
+            XCTFail("Cannot read schema version: " + String(cString: sqlite3_errmsg(db)))
+            return -1
+        }
         return sqlite3_column_int(stmt, 0)
     }
 
@@ -54,7 +57,13 @@ final class ConversationTests: XCTestCase {
                                                                includingPropertiesForKeys: nil)
         let backups = files.filter { $0.lastPathComponent.hasPrefix("inbox-before-v5-") && $0.pathExtension == "db" }
         XCTAssertEqual(backups.count, 1)
-        XCTAssertEqual(version(try XCTUnwrap(backups.first)), 4)
+        let backup = try XCTUnwrap(backups.first)
+        XCTAssertEqual(version(backup), 4)
+        let standalone = url.deletingLastPathComponent().appendingPathComponent("standalone.db")
+        try FileManager.default.copyItem(at: backup, to: standalone)
+        XCTAssertEqual(version(standalone), 4)
+        XCTAssertEqual(Array(try Data(contentsOf: standalone)[18...19]), [1, 1])
+        XCTAssertEqual(Array(try Data(contentsOf: url)[18...19]), [2, 2])
         XCTAssertEqual(version(url), 5)
     }
 

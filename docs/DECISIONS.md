@@ -274,3 +274,11 @@ Chat chính dùng thẻ ngay trên ô nhập cho lượt cloud, đọc số dư 
 ### M8.6 · Phạm vi lịch sử của từng lượt
 
 Mở rộng ngữ cảnh phân loại từ nhóm tài chính sang các lượt local đủ điều kiện. Chỉ dùng nhãn chủ đề và tối đa hai câu hỏi trước trong 240 ký tự, không dùng câu trả lời hoặc dữ liệu tool để phân loại. Khi Qwen xác nhận câu hỏi tiếp nối, app mới ghép lịch sử cho bước trả lời. Trường contextScope trong ModelRoute là tùy chọn để đọc được lịch sử SQLite cũ. App dừng ở đầu chủ đề, lượt lỗi, lượt chưa xong, nội dung đính kèm được đánh dấu tách riêng hoặc lượt cloud. Số dư trong sessionBalances không đi vào câu trả lời lưu trữ. Trace chỉ ghi phạm vi và số tin.
+
+### M8.6 · Phân biệt thao tác và chủ đề
+
+Classifier trả thêm operation trong cùng JSON. Khi chỉ viết lại câu trả lời vừa có, Auto giữ lượt ở local và dùng lịch sử, tránh truy vấn lại MCP. Truy vấn đổi khoảng ngày vẫn cần nguồn mới. Nhận xét hội thoại không cần mở nhóm otherTool.
+
+### Sao lưu trước schema 5
+
+Sau sqlite3_backup, chỉ chuyển bản sao sang journal_mode DELETE để đọc được bằng một tệp. Mở lại bản sao ở chế độ chỉ đọc và so phiên bản với nguồn trước khi bắt đầu migration. Database chính giữ WAL. Không thay đổi database đã ở phiên bản 5.

@@ -95,6 +95,22 @@ final class AutoClassifierTests: XCTestCase {
         XCTAssertNil(local.marketAccess)
     }
 
+    func testOperationSeparatesTopicFromRequiredAction() throws {
+        let feedback = AutoClassifier.Result(intent: .otherTool, asksForStockPicks: false, operation: .chat)
+        XCTAssertEqual(feedback.resolved, .general)
+        let rewrite = AutoClassifier.Result(intent: .teams, asksForStockPicks: false, operation: .rewrite)
+        XCTAssertEqual(rewrite.resolved, .general)
+        let mode = rewrite.routingMode(ModelRouter.auto, hasReference: true)
+        guard case .turn(let route, _) = ModelRouter.decide(typed: "test", pasted: [], mode: mode,
+                                                           intent: rewrite.resolved) else { return XCTFail() }
+        XCTAssertFalse(route.isCloud)
+        XCTAssertNil(route.fullLocalMCP)
+        let fresh = AutoClassifier.Result(intent: .teams, asksForStockPicks: false, followUp: true, operation: .task)
+        XCTAssertEqual(fresh.resolved, .teams)
+        XCTAssertEqual(fresh.routingMode(ModelRouter.auto, hasReference: true), ModelRouter.auto)
+        XCTAssertEqual(AutoClassifier.Result(intent: .otherTool, asksForStockPicks: false, operation: .task).resolved, .otherTool)
+    }
+
     func testLiveIntent() async throws {
         guard ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_MODEL"] == BrainSession.localAlias
         else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL to the local classifier") }

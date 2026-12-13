@@ -60,6 +60,7 @@ final class FollowUpTests: XCTestCase {
             ("calendar", "Thứ hai có lịch họp nào?", "Còn thứ ba thì sao?", .calendar, true),
             ("tasks", "Liệt kê việc đang mở", "Thế còn những việc đã hoàn thành?", .tasks, true),
             ("teams", "Tóm tắt tin nhắn Teams hôm qua", "Viết lại ngắn hơn đi", .general, true),
+            ("teams", "Tóm tắt tin nhắn Teams hôm qua", "Còn tin nhắn hôm nay?", .teams, true),
             ("calendar", "Lịch họp ngày mai?", "Giải thích cách hoạt động của cầu vồng", .general, false)
         ]
         for (topic, previous, text, intent, follow) in samples {

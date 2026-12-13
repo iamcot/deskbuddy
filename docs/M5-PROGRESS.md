@@ -204,3 +204,4 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [ ] M5 · Chạy MyFinTests.testLiveCardCorrections với Qwen và thử lại câu hỏi dư nợ trên UI.
 - [x] Chuyển bốn hộp thoại duyệt từng lượt thành thẻ trong chat. Thêm test hủy và duyệt một lần.
 - [ ] Mac · Chạy ChatApprovalTests và ModelRouterTests, kiểm tra duyệt/hủy MyFin, cloud, tạo nhắc việc và tool cần quyền ngay trên ô nhập.
+- [ ] M8.6 · Mac 23:27 chạy 14 test, 3 lỗi ở phản hồi về độ trễ, viết lại câu trả lời Teams và đọc bản sao v4. Đã bổ sung phân loại thao tác trong cùng lượt Qwen và xác minh bản sao trước migration. SQLite Linux đã kiểm tra bản sao độc lập và database chính. Chờ chạy lại nhóm test trên Mac.
