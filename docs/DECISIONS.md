@@ -230,3 +230,7 @@ Chat local thông thường dùng tools/list của server đi kèm và các exte
 ### Độ trễ chat thường
 
 Khi classifier chọn general và lượt chạy local, dùng streaming ngay sau phân loại, bỏ tools/list và schema MCP cho lượt đó. Các lượt cần công cụ vẫn dùng catalog. Trong brain.log, Classifier đo thời gian phân loại, Chat first delta tính từ lúc bắt đầu xử lý lượt sau phân loại đến khi nhận phần chữ đầu tiên. Hai phép đo không ghi nội dung chat.
+
+### Giảm số schema mỗi lượt local
+
+Với 9–200 tool, Ollama xếp hạng tối đa 8 tool theo nhóm tác vụ từ tên và phần đầu mô tả. Cache lưu chỉ số và mã băm metadata trong UserDefaults. Lỗi hoặc không khớp thì dùng toàn bộ. Model có thể yêu cầu mở rộng. Nếu chưa gọi tool và chỉ nhận văn bản, app cũng thử lại với toàn bộ danh sách. Chỉ thực thi đề xuất thuộc danh sách đã gửi ở bước hiện tại. Không cấp thêm quyền. Trace ghi số tool gửi/tổng khả dụng, byte request và thời gian Ollama.

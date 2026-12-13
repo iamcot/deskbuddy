@@ -5,6 +5,7 @@ import Foundation
 final class LocalTurnTrace {
     enum Stage: String {
         case routing = "Định tuyến", chat = "Chờ chữ đầu tiên", inventory = "Đọc cấu hình"
+        case ranking = "Chọn nhóm tool"
         case streaming = "Hiển thị phần còn lại"
         case balanceFallback = "Model trả chữ · app đề nghị finance_overview"
         case balanceProposal = "Model đề nghị finance_overview"
@@ -65,6 +66,12 @@ final class LocalTurnTrace {
         guard stage == .chat, !finished else { return }
         DiagLog.write("brain", "Chat first delta · " + elapsed(start))
         advance(.streaming)
+    }
+
+    func request(count: Int, total: Int, bytes: Int, start: TimeInterval) {
+        let line = "Ollama · \(count)/\(total) tool · \(bytes) B · " + elapsed(start)
+        rows.append(line)
+        DiagLog.write("brain", line)
     }
 
     func catalog(_ count: Int) {

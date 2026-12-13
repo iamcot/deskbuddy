@@ -168,3 +168,6 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [x] Khám phá MCP stdio cho lượt local trong cả Auto và chế độ local cố định.
 - [ ] Mac · DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter AutoClassifierTests
 - [ ] Thử chat thứ Sáu, thị trường tuần trước, kiểm tra tool và mốc thời gian nguồn. Thử từ chối fallback, kiểm tra Local Only.
+
+- [x] Thêm xếp hạng tool local, cache và mở rộng danh sách khi thiếu.
+- [ ] Mac · Sau build app, chạy `DESKBUDDY_BENCH_MCP="$PWD/DeskBuddy.app/Contents/MacOS/DeskBuddyMCP" swift test --filter ToolShortlistTests`. So sánh thời gian ranking, số byte, thời gian chọn và tên tool ở full/short. Chỉ discovery và inference, không thực thi đề xuất.

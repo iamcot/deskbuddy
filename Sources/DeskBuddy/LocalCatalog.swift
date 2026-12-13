@@ -75,7 +75,7 @@ struct LocalCatalog {
 extension LocalCatalog {
     @MainActor
     func run(_ prompt: String, history: [[String:String]], client: OllamaClient, guide: String,
-             intent: String, trace: LocalTurnTrace?,
+             intent: String, trace: LocalTurnTrace?, shortlist: [String]? = nil,
              infer: (@MainActor (Data) async throws -> Data)? = nil,
              execute: (@MainActor (Entry, Data) async throws -> String)? = nil,
              record: (String) -> Void, done: () -> Void,
@@ -94,10 +94,13 @@ extension LocalCatalog {
         var messages: [[String:Any]] = [["role":"system","content":system]]
         for item in history where item["role"] != "system" { messages.append(item) }
         messages.append(["role":"user","content":client.userPrompt(prompt)])
-        let schemas = try entries.keys.sorted().compactMap { try entries[$0]?.schema() }
-        if needsSource {
-            messages.insert(["role":"system","content":"Use a fresh MCP source for " + intent + " before answering."], at: 1)
-        }
+        let all = entries.keys.sorted()
+        var offered = shortlist?.filter { entries[$0] != nil } ?? all
+        if offered.isEmpty { offered = all }
+        let expand = "REQUEST_FULL_CATALOG"
+        let policy = system + (needsSource ? "\nUse a fresh MCP source for " + intent + " before answering." : "")
+        messages[0]["content"] = policy + (offered.count < all.count
+            ? "\nIf the tools are insufficient reply only " + expand : "")
         var seen = Set<Data>()
         var budget = 48000
         var finishOnly = false
@@ -109,8 +112,10 @@ extension LocalCatalog {
                 throw LocalAgent.LoopFailure.malformed
             }
             body["messages"] = messages
-            if step < 6 && !finishOnly { body["tools"] = schemas }
+            let active = step < 6 && !finishOnly ? offered : []
+            if !active.isEmpty { body["tools"] = try active.compactMap { try entries[$0]?.schema() } }
             let payload = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
+            let start = ProcessInfo.processInfo.systemUptime
             let data: Data
             if let infer { data = try await infer(payload) }
             else { data = try await client.agentResponse(payload) }
@@ -118,7 +123,17 @@ extension LocalCatalog {
             guard let reply = try JSONSerialization.jsonObject(with: data) as? [String:Any],
                   reply["done"] as? Bool == true, reply["done_reason"] as? String != "length",
                   let message = reply["message"] as? [String:Any] else { throw LocalAgent.LoopFailure.malformed }
+            trace?.request(count: active.count, total: all.count, bytes: payload.count, start: start)
             let calls = message["tool_calls"] as? [[String:Any]] ?? []
+            if step < 5 && !active.isEmpty && active.count < all.count {
+                let proposed = (calls.first?["function"] as? [String:Any])?["name"] as? String
+                let requested = (message["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) == expand
+                if requested || (calls.isEmpty && seen.isEmpty) || (proposed.map { !active.contains($0) } ?? false) {
+                    offered = all
+                    messages[0]["content"] = policy
+                    continue
+                }
+            }
             if calls.isEmpty {
                 if needsSource && seen.isEmpty {
                     if step == 0 {
@@ -130,11 +145,11 @@ extension LocalCatalog {
                 return try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
             }
             guard !finishOnly, step < 6, calls.count == 1, let function = calls[0]["function"] as? [String:Any],
-                  let name = function["name"] as? String, let entry = entries[name],
+                  let name = function["name"] as? String, active.contains(name), let entry = entries[name],
                   var args = function["arguments"] as? [String:Any] else { throw LocalAgent.LoopFailure.malformed }
             let id = entry.id
             if entry.bundled && id.name == "add_task" {
-                guard step == 0, let strings = args as? [String:String] else { throw LocalAgent.LoopFailure.mixedWrite }
+                guard seen.isEmpty, let strings = args as? [String:String] else { throw LocalAgent.LoopFailure.mixedWrite }
                 let call = LocalCall(name: id.name, arguments: strings)
                 _ = try call.validated(for: [.reminder])
                 return try await LocalAgent.confirmReminder(call, prompt: prompt, skills: [.reminder], trace: trace,
