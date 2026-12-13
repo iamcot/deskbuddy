@@ -161,3 +161,18 @@ final class ExtensionsTests: XCTestCase {
         XCTAssertFalse(Diagnostics.configFilesForBundle.contains { $0.path.hasPrefix(extPath) })
     }
 }
+
+extension ExtensionsTests {
+    func testMyFinInventoryReflectsLocalPolicy() throws {
+        let file = try makeEcho().appendingPathComponent("mcp.json")
+        for disabled in [false, true] {
+            try """
+            {"mcpServers":{"myfin":{"command":"/bin/echo","disabled":\(disabled)}}}
+            """.write(to: file, atomically: true, encoding: .utf8)
+            let answer = LocalAgent.inventory(root: root)
+            XCTAssertEqual(answer.contains("finance_overview"), !disabled)
+            XCTAssertEqual(answer.contains("duyệt từng lần"), !disabled)
+            XCTAssertFalse(answer.contains("/bin/echo"))
+        }
+    }
+}

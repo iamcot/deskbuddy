@@ -10,9 +10,17 @@ enum LocalAgent {
         let permissions = allowed.isEmpty ? "" : "\nTool được cấp quyền sẵn cho Claude · " + allowed.joined(separator: ", ")
         let tools = names.isEmpty ? "không có công cụ đang bật" : names.joined(separator: ", ")
         let extra = servers.isEmpty ? "Không thấy server trong cấu hình extension của DeskBuddy." :
-            "Extension cấu hình cho phiên Claude CLI cố định (chưa kiểm tra kết nối) · " + servers.joined(separator: ", ")
-        return "DeskBuddy MCP · Local được dùng " + tools + ".\n" + extra + permissions +
-            (servers.contains("myfin") ? "\nGõ riêng @myfin để duyệt xem số dư theo sổ MyFin." : "")
+            "Extension đã cấu hình (chưa kiểm tra kết nối trong lượt này) · " + servers.joined(separator: ", ")
+        var lines = ["DeskBuddy MCP · Local được dùng " + tools + "."]
+        if servers.contains("myfin") {
+            if (try? MCPManager.configured("myfin", root: root)) != nil {
+                lines.append("MyFin · Local được đề xuất finance_overview để xem số dư theo sổ. Cần duyệt từng lần. Hỏi trực tiếp hoặc gõ @myfin.")
+            } else {
+                lines.append("MyFin · Chưa dùng được trong chat local. Kiểm tra cấu hình stdio.")
+            }
+        }
+        lines.append(extra + permissions)
+        return lines.joined(separator: "\n")
     }
 
     struct Selection: Decodable {
