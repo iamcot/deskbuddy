@@ -94,3 +94,7 @@ Mốc 23:58 trên M5 trước khi đổi router · Hai test có ba assertion sai
 Bộ 11 mẫu giữ nguyên kỳ vọng market, thêm biến thể tuần gần nhất và phiên có ngày cụ thể. absentArguments kiểm tra trường phải vắng mặt sau khi app chuẩn hóa. issues cho biết lỗi skill, provider, model, tool hoặc tên trường sai mà không in giá trị. ranking_ms đo lọc tool, proposal_ms gồm đề xuất và kiểm tra đối số.
 
 Chạy `./scripts/eval-agent.sh --list-skills --verbose` để xem ID và chẩn đoán liên kết. DeskBuddy giữ tên liên kết, đọc thư mục con tối đa bốn cấp dưới gốc skill, dừng ở thư mục có SKILL.md và bỏ qua vòng lặp. Hỗ trợ liên kết trực tiếp tới SKILL.md và liên kết .md ở gốc tới tài liệu Markdown. Không chạy script cài đặt của skill. Kiểm tra danh sách trước khi đo lại vì thêm skill thay đổi đầu vào của model.
+
+### Toolkit · Chọn skill từ câu hỏi tự nhiên
+
+Chạy `./scripts/eval-agent.sh --toolkit` trên M5. Tệp eval/toolkit.json gồm 10 yêu cầu chọn skill và hai câu trò chuyện có từ liên quan để phát hiện chọn nhầm. Các nhãn kỳ vọng dựa vào tên skill đã thấy trên máy. Đối chiếu mô tả trong SKILL.md nếu phạm vi thực tế khác. Không dùng mẫu này để huấn luyện hay đưa vào prompt. Chỉ đo lựa chọn skill, provider và độ trễ định tuyến. Không chạy script Toolkit, không truy cập file mẫu, Jira, MCP hay cloud.

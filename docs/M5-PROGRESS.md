@@ -227,3 +227,5 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [x] M5 00:21 · 8/9. Cả ba câu từng sai lúc 23:58 đã qua ở bước định tuyến. Câu tổng kết tuần chọn historicalMarket, chưa biết ngày thực tế.
 - [x] Thêm khám phá symlink của Toolkit, mô tả nhiều dòng, chẩn đoán --verbose và báo lỗi đối số độc lập với lỗi skill.
 - [ ] M5 · Đối chiếu danh sách Toolkit qua --list-skills --verbose và chạy lại 11 mẫu với --tools.
+- [x] M5 · 0a880ad nhận 18 skill Claude, gồm 16 liên kết báo symlink OK, và mcp/myfin.
+- [ ] Đo chọn skill với ./scripts/eval-agent.sh --toolkit. Chưa xác minh khả năng thực thi từng skill.

@@ -1,0 +1,14 @@
+[
+  {"id":"diagram","prompt":"Vẽ sơ đồ kiến trúc thể hiện web app gọi API, API ghi vào PostgreSQL và đẩy việc sang hàng đợi.","skills":["claude/arch-diagram"],"provider":"Ollama"},
+  {"id":"mockup","prompt":"Phác thảo giao diện màn hình quản lý đơn hàng trên điện thoại, có bộ lọc và danh sách đơn.","skills":["claude/ui-mockup"],"provider":"Ollama"},
+  {"id":"ui-check","prompt":"Kiểm thử giao diện trang đăng nhập trên trình duyệt, thử nhập sai mật khẩu và kiểm tra thông báo lỗi.","skills":["claude/ui-test"],"provider":"Ollama"},
+  {"id":"transcribe","prompt":"Chuyển lời nói trong bản ghi âm phỏng vấn thành văn bản tiếng Việt.","skills":["claude/stt"],"provider":"Ollama"},
+  {"id":"narrate","prompt":"Đọc đoạn giới thiệu này thành giọng nói tiếng Việt và lưu file âm thanh.","skills":["claude/tts"],"provider":"Ollama"},
+  {"id":"import-doc","prompt":"Chuyển tài liệu Word sang Markdown, giữ lại cấu trúc tiêu đề và bảng.","skills":["claude/doc-to-md"],"provider":"Ollama"},
+  {"id":"export-doc","prompt":"Xuất bản hướng dẫn Markdown thành file PDF để gửi cho khách hàng.","skills":["claude/doc-export"],"provider":"Ollama"},
+  {"id":"new-image","prompt":"Tạo một bức tranh màu nước phong cảnh Đà Lạt lúc bình minh từ mô tả này.","skills":["claude/image-gen"],"provider":"Ollama"},
+  {"id":"resize","prompt":"Đổi kích thước hàng loạt ảnh PNG có sẵn xuống chiều rộng 800 pixel, giữ tỉ lệ.","skills":["claude/image-tools"],"provider":"Ollama"},
+  {"id":"jira","prompt":"Soạn một ticket Jira cho lỗi nút lưu bị vô hiệu hóa sau khi sửa tên, kèm bước tái hiện.","skills":["claude/jira-ticket"],"provider":"Ollama"},
+  {"id":"explain","prompt":"Markdown là gì vậy, giải thích ngắn gọn thôi nhé.","skills":["general"],"provider":"Ollama"},
+  {"id":"chat","prompt":"Giọng mình hôm nay hơi khàn, chắc tối qua hát nhiều quá rồi.","skills":["general"],"provider":"Ollama"}
+]
