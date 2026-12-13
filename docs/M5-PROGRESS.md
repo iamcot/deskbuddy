@@ -107,7 +107,12 @@
 - [x] Ba chế độ giữ model 5, 15 và 30 phút trong Cài đặt. Chỉ nạp trước ở loopback, tránh nạp trùng và bỏ qua nếu đã có model trong RAM.
 - [x] Ghi thời gian nạp trước và load_duration của classifier trong brain.log.
 - [ ] Mac · swift test --filter 'OllamaLifetimeTests|OllamaClientTests'. Kiểm tra ollama ps trước và sau khi mở chat ở mỗi chế độ, so sánh lượt lạnh và nóng.
-- [ ] M8.8 · MyFin ghi có xác nhận.
+
+## M8.8 · MyFin ghi có xác nhận
+- [x] Thêm nhãn myfinWrite, lấy đúng các tool ghi đã kết nối, giữ quyền duyệt trong chat cho từng lệnh.
+- [x] Đối chiếu phản hồi cho 8 tool. Thêm test giả lập duyệt, hủy, lỗi, mất phản hồi và sai số tiền.
+- [ ] M5 · Chạy `DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter 'MyFinWriteTests|ChatApprovalTests|AutoClassifierTests'`. Test live chỉ phân loại.
+- [ ] UI · Yêu cầu ghi khoản chi thử, kiểm tra số tiền và bấm Hủy. Chỉ thử xác nhận ghi trên sổ thử nghiệm.
 
 ## M9 · Phản hồi và dữ liệu
 - [x] Ghi hai lỗi phân loại trên M5 lúc 23:45 vào M5-EVALUATION.md, giữ nguyên testLiveIntent.

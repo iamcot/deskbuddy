@@ -83,10 +83,12 @@ extension LocalCatalog {
              intent: String, trace: LocalTurnTrace?, shortlist: [String]? = nil,
              infer: (@MainActor (Data) async throws -> Data)? = nil,
              execute: (@MainActor (Entry, Data) async throws -> String)? = nil,
+             approveWrite: (@MainActor (MyFinWrite.Proposal) async -> Bool)? = nil,
              snapshot: (String) -> Void = { _ in },
              record: (String) -> Void, done: () -> Void,
              balances: @MainActor () async throws -> String) async throws -> String {
         guard client.isLocalEndpoint, !entries.isEmpty else { throw LocalCall.Problem.unavailable }
+        let writing = intent == AutoClassifier.Intent.myfinWrite.rawValue
         let market = intent == "market" || intent == "historicalMarket"
         let review = intent == "meetingReview"
         var records = MeetingReview()
@@ -109,8 +111,13 @@ extension LocalCatalog {
         var messages: [[String:Any]] = [["role":"system","content":system]]
         for item in history where item["role"] != "system" { messages.append(item) }
         messages.append(["role":"user","content":client.userPrompt(prompt)])
-        let all = entries.keys.sorted()
-        var offered = shortlist?.filter { entries[$0] != nil } ?? all
+        let all = entries.keys.filter { name in
+            guard writing else { return true }
+            guard let entry = entries[name] else { return false }
+            return MyFinWrite.operation(entry.id) != nil
+        }.sorted()
+        if all.isEmpty { return "Không tìm thấy tool ghi MyFin. Chưa thực hiện thay đổi." }
+        var offered = writing ? all : (shortlist?.filter { entries[$0] != nil } ?? all)
         if offered.isEmpty { offered = all }
         let expand = "REQUEST_FULL_CATALOG"
         let period = needsLatest ? """
@@ -124,7 +131,12 @@ extension LocalCatalog {
         Request list_teams_calendar and get_meeting_actions in one batch with independent from/to ranges.
         Use get_saved_calendar only if live calendar is unavailable.
         """ : ""
-        let policy = system + "\n" + reviewPolicy + "\n" + period + (needsSource ? "\nUse a fresh MCP source for " + intent + " before answering." : "")
+        let writePolicy = writing ? """
+        Propose exactly one MyFin change explicitly requested in this turn. Use integer VND and ISO dates.
+        Never invent amounts, IDs, file paths or account names. Omit unspecified fields. For recategorization set
+        remember and apply_similar false unless explicitly requested. For statement preview set dry_run true.
+        """ : ""
+        let policy = system + "\n" + writePolicy + "\n" + reviewPolicy + "\n" + period + (needsSource ? "\nUse a fresh MCP source for " + intent + " before answering." : "")
         messages[0]["content"] = policy + (offered.count < all.count
             ? "\nIf the tools are insufficient reply only " + expand : "")
         var seen = Set<Data>()
@@ -215,6 +227,7 @@ extension LocalCatalog {
                 }
             }
             if calls.isEmpty {
+                if writing { return "Chưa ghi MyFin. Hãy nêu rõ một thay đổi và thông tin cần ghi." }
                 if review { return records.report }
                 return try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
             }
@@ -232,6 +245,41 @@ extension LocalCatalog {
                 let name = entry.alias
                 let args = proposal.args
                 let encoded = proposal.encoded
+                if let operation = MyFinWrite.operation(id),
+                   !(operation == .watchlist && args["action"] as? String == "list") {
+                    guard firstAction, batch.count == 1 else { throw LocalAgent.LoopFailure.mixedWrite }
+                    let proposal = try operation.prepare(args)
+                    if operation == .statement && !proposal.previewOnly && BrainSession.model == ModelRouter.only {
+                        return "MyFin có thể dùng Claude khi nhập sao kê. Chế độ Chỉ local chỉ hỗ trợ xem trước."
+                    }
+                    trace?.advance(.approval)
+                    let approved: Bool
+                    if let approveWrite { approved = await approveWrite(proposal) }
+                    else {
+                        approved = await ChatApproval.shared.ask(proposal.title, detail: proposal.detail,
+                            preview: name + "\n" + String(decoding: proposal.payload, as: UTF8.self),
+                            action: proposal.previewOnly ? "Xem trước" : "Xác nhận một lần")
+                    }
+                    guard approved else {
+                        trace?.finish(.declined)
+                        return "Đã hủy. Chưa gọi MyFin."
+                    }
+                    try Task.checkCancellation()
+                    trace?.advance(.execution)
+                    record(name)
+                    let receipt: String
+                    do {
+                        let response: String
+                        if let execute { response = try await execute(entry, proposal.payload) }
+                        else { response = try await MCPManager.invoke(entry.server, tool: entry.tool, arguments: proposal.payload) }
+                        trace?.advance(.verification)
+                        receipt = try operation.receipt(response, for: proposal)
+                    } catch MyFinWrite.Failure.rejected { throw MyFinWrite.Failure.rejected }
+                    catch { throw MyFinWrite.Failure.uncertain }
+                    done()
+                    return receipt
+                }
+                if writing { return "Chưa có thay đổi MyFin để xác nhận." }
                 if entry.bundled && id.name == "add_task" {
                     guard firstAction, let strings = args as? [String:String] else { throw LocalAgent.LoopFailure.mixedWrite }
                     let call = LocalCall(name: id.name, arguments: strings)

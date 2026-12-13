@@ -360,7 +360,9 @@ final class BrainSession: @unchecked Sendable {
                     trace?.catalog(catalog.entries.count)
                     trace?.advance(.ranking)
                     let category = route.skill == "historicalMarket" ? "market" : route.skill
-                    let shortlist = try? await catalog.shortlist(intent: category, client: client)
+                    let shortlist: [String]?
+                    if category == AutoClassifier.Intent.myfinWrite.rawValue { shortlist = nil }
+                    else { shortlist = try? await catalog.shortlist(intent: category, client: client) }
                     try Task.checkCancellation()
                     let response = try await catalog.run(text, history: history, client: client, guide: guide,
                         intent: route.skill, trace: trace, shortlist: shortlist, snapshot: { summary in
@@ -407,12 +409,20 @@ final class BrainSession: @unchecked Sendable {
                 }
                 completed = true
                 self?.endRouted(id, error: nil)
+            } catch let issue as MyFinWrite.Failure {
+                let message: String
+                switch issue {
+                case .invalid: message = "Thông tin ghi MyFin chưa hợp lệ. Kiểm tra các trường bắt buộc và số tiền nguyên theo VND."
+                case .rejected: message = "MyFin báo lỗi. Kiểm tra sổ và thông tin đã nhập."
+                case .uncertain: message = "Chưa xác minh được kết quả MyFin. Có thể đã ghi. Hãy kiểm tra sổ trước khi thử lại."
+                }
+                self?.endRouted(id, error: message)
             } catch is MCPManager.Failure {
                 self?.endRouted(id, error: "Không đọc được số dư từ MyFin. Kiểm tra extension và finance_overview.")
             } catch let issue as LocalAgent.LoopFailure {
                 let reason: String
                 switch issue {
-                case .mixedWrite: reason = "Hãy gửi yêu cầu tạo nhắc việc trong một lượt riêng."
+                case .mixedWrite: reason = "Hãy gửi từng yêu cầu ghi trong một lượt riêng."
                 case .limit: reason = "Đã đạt giới hạn đọc dữ liệu. Hãy thu hẹp yêu cầu."
                 case .repeated: reason = "Model lặp lại cùng truy vấn. Đã dừng để tránh gọi trùng."
                 case .malformed: reason = "Model trả phản hồi không đầy đủ hoặc sai định dạng."
@@ -483,6 +493,11 @@ final class BrainSession: @unchecked Sendable {
     @MainActor
     func cancelLocal() {
         guard let id = routedTurn else { return }
+        if let index = routedIndex, let last = messages[index].toolCalls.last, last.status == .running,
+           MyFinWrite.allCases.contains(where: { "mcp__myfin__" + $0.rawValue == last.name }) {
+            onError?("Đang kiểm tra kết quả MyFin. Chờ xác nhận để tránh ghi trùng.")
+            return
+        }
         if let index = routedIndex, messages[index].toolCalls.last?.name == LocalSkill.reminder.rawValue {
             onError?("Đang xác minh nhắc việc đã duyệt. Chờ kết quả trước khi thử lại.")
             return

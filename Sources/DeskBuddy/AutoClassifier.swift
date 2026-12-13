@@ -3,7 +3,7 @@ import CryptoKit
 
 enum AutoClassifier {
     enum Intent: String, CaseIterable, Codable {
-        case general, teams, meetingReview, tasks, reminder, calendar, balance, market, historicalMarket, investment, research, inventory, otherTool, fallback
+        case general, teams, meetingReview, tasks, reminder, calendar, balance, myfinWrite, market, historicalMarket, investment, research, inventory, otherTool, fallback
     }
     enum Operation: String, Decodable, CaseIterable {
         case chat, rewrite, task
@@ -86,6 +86,7 @@ enum AutoClassifier {
         meetingReview: combined request for a schedule AND follow-up actions from meetings. Prefer this over calendar or teams for that combination.
         teams: work chats, messages, meetings, transcripts, catch-up.
         calendar: scheduling and availability. tasks: listing or managing todos. reminder: create a reminder.
+        myfinWrite: explicit request to record income, expense, transfer or completed purchase, change a budget, account, watchlist, category rule or import a statement in MyFin. Use task. Exclude lookups and advice.
         balance: personal bank balance, credit card outstanding debt or a clarification about such a lookup.
         market: latest market data, watchlist, recent recap. An unqualified "tuần trước" or "tuần rồi" means the most recently completed trading week.
         historicalMarket: user specifically requests a dated session, fixed range, earlier period, comparison, yesterday or previous calendar week. Preserve explicit dates.
@@ -132,7 +133,7 @@ enum AutoClassifier {
         let automatic = mode == ModelRouter.auto && override == nil
         let forcedCloud = override == "opus" || override == "sonnet"
         if forcedCloud && (mode == ModelRouter.only || ModelRouter.sensitive(prompt) ||
-            [.balance, .teams, .meetingReview, .tasks, .calendar, .reminder, .otherTool, .inventory].contains(intent)) {
+            [.balance, .teams, .meetingReview, .tasks, .calendar, .reminder, .myfinWrite, .otherTool, .inventory].contains(intent)) {
             return .block("Yêu cầu này chỉ dùng local.")
         }
         if plain && intent == .inventory {

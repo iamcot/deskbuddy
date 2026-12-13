@@ -85,6 +85,9 @@ Qwen nhận biết câu hỏi tiếp nối trong cùng lượt phân loại. Khi
 
 Cài đặt → Ollama · Giữ model trong RAM. Tiết kiệm chỉ nạp theo yêu cầu, giữ 5 phút. Cân bằng thử nạp khi mở chat, giữ 15 phút. Sẵn sàng là mặc định, thử nạp khi khởi chạy ở chế độ local, khi chuyển sang local hoặc mở chat, giữ 30 phút. Thời gian mới áp dụng từ yêu cầu tiếp theo. Tác vụ nền cũng có thể nạp lại model và gia hạn thời gian. Kiểm tra /api/ps trước khi nạp trước, bỏ qua nếu đã có model hoặc không đọc được trạng thái. Không ép Ollama dừng model của ứng dụng khác.
 
+### M8.8 · Ghi MyFin
+Qwen phân loại và đề xuất một thao tác từ các tool MyFin đã kết nối. DeskBuddy hiển thị tác động và đối số trong chat, chờ duyệt một lần rồi kiểm tra phản hồi. Hỗ trợ giao dịch, ngân sách, tài khoản, đổi danh mục, xóa quy tắc, nhập sao kê, ghi nhận khoản mua và danh sách theo dõi. Kiểm thử lỗi bằng server giả và xác nhận trên sổ thử nghiệm.
+
 ## M9 · Phản hồi và quản lý dữ liệu
 
 Thêm đánh giá, sửa câu trả lời và lưu mẫu theo lựa chọn. Lưu bản gốc, bản sửa, skill, model và tool đã dùng. Cho xem trước, loại thông tin nhạy cảm, xóa hoặc duyệt từng mẫu. Chỉ xuất JSONL từ mẫu có quyền sử dụng đã duyệt. Tách train, validation và test theo cuộc họp hoặc dự án để tránh trùng dữ liệu. Giữ bộ M6 độc lập.

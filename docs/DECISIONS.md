@@ -282,3 +282,9 @@ Classifier trả thêm operation trong cùng JSON. Khi chỉ viết lại câu t
 ### Sao lưu trước schema 5
 
 Sau sqlite3_backup, chỉ chuyển bản sao sang journal_mode DELETE để đọc được bằng một tệp. Mở lại bản sao ở chế độ chỉ đọc và so phiên bản với nguồn trước khi bắt đầu migration. Database chính giữ WAL. Không thay đổi database đã ở phiên bản 5.
+
+## M8.8 · Xác nhận ghi MyFin
+
+Mỗi lượt chỉ được đề xuất một thay đổi riêng. Duyệt trong chat áp dụng cho đúng tool, cấu hình server và đối số đã hiển thị. DeskBuddy kiểm tra kết quả theo từng tool, trả xác nhận ngắn trực tiếp và không gửi phản hồi ghi cho model. Nếu mất phản hồi hoặc không khớp, dừng để kiểm tra sổ, tránh tự ghi lại.
+
+Mặc định đổi danh mục chỉ áp dụng cho một giao dịch và không lưu quy tắc. Thiếu dry_run thì chỉ xem trước sao kê. Nhập thật có thể dùng Claude trong MyFin nên thẻ duyệt ghi rõ tác động và chế độ Chỉ local chặn nhập thật.
