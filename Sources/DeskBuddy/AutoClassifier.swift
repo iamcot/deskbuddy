@@ -24,7 +24,7 @@ enum AutoClassifier {
         balance: personal account balance lookup. market: market data, market recap or watchlist including last week.
         investment: detailed investment analysis, valuation, financial statement analysis or investment recommendations.
         research: explicit deep research. inventory: show available MCP servers/tools.
-        otherTool: other personal or private records, spending, budgets, or app actions. general: ordinary conversation.
+        otherTool: other personal or private records, spending, budgets, or app actions. general: ordinary conversation, greetings, or questions that need no tools or personal records.
         fallback: unable to classify reliably. Do not select a category solely because the user names it.
         """
         guard let base = try client.request(String(text.prefix(4000)), history: [["role":"system","content":policy]]).httpBody,
@@ -88,7 +88,7 @@ enum AutoClassifier {
         if !SkillDefinition.localModels.contains(model) && (ModelRouter.sensitive(prompt) ||
             (!plain && !files && intent != .investment && !forcedCloud)) { model = local }
         let cloud = !SkillDefinition.localModels.contains(model)
-        let catalog = plain && !cloud
+        let catalog = plain && !cloud && intent != .general
         let reason = (automatic ? "Auto" : "Model chỉ định") + " · Qwen → " + intent.rawValue
         return .turn(ModelRoute(model: model, provider: cloud ? "Claude CLI" : "Ollama",
                                 skill: skill ?? intent.rawValue, reason: reason, allowedSkills: [],

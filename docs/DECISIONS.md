@@ -226,3 +226,7 @@ Chat tự nhiên trong Auto, Local Only và Qwen cố định đều gọi class
 Khi classifier lỗi hoặc trả fallback, Auto có thể đề nghị gửi câu hỏi đơn lẻ đến Sonnet qua màn hình duyệt. Không chuyển lịch sử, kết quả MCP, nội dung dán hay tệp qua luồng này. Log chỉ lưu loại lỗi và nhãn. Lưu tối đa 500 cặp băm SHA-256 của câu hỏi chuẩn hóa và nhãn cloud trong UserDefaults. Câu trùng nhận gợi ý trước khi chạy lại classifier. Nhãn hợp lệ nhưng sai chưa được tự phát hiện. Không cập nhật trọng số.
 
 Chat local thông thường dùng tools/list của server đi kèm và các extension stdio đã cấu hình. Khởi chạy lệnh trong cấu hình khi khám phá, chỉ cài extension tin cậy. Giữ schema trong bộ nhớ 5 phút, làm mới khi hỏi danh sách. Bỏ permission_prompt dành cho Claude và tôn trọng skill đã tắt. Gọi từng tool, tối đa 6 bước, giới hạn kết quả 48 KB. Đọc Teams có thể mở chat và làm thay đổi trạng thái đã đọc. Quyền ghi và tool chưa biết cần duyệt. Kết quả MCP có thể hiện trong câu trả lời lưu local. Luồng số dư riêng giữ số tiền ngoài lịch sử. Lượt cloud, tệp và nội dung dán không nhận danh sách MCP.
+
+### Độ trễ chat thường
+
+Khi classifier chọn general và lượt chạy local, dùng streaming ngay sau phân loại, bỏ tools/list và schema MCP cho lượt đó. Các lượt cần công cụ vẫn dùng catalog. Trong brain.log, Classifier đo thời gian phân loại, Chat first delta tính từ lúc bắt đầu xử lý lượt sau phân loại đến khi nhận phần chữ đầu tiên. Hai phép đo không ghi nội dung chat.

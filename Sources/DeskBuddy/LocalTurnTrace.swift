@@ -4,7 +4,8 @@ import Foundation
 @MainActor
 final class LocalTurnTrace {
     enum Stage: String {
-        case routing = "Định tuyến", chat = "Chat không có tool", inventory = "Đọc cấu hình"
+        case routing = "Định tuyến", chat = "Chờ chữ đầu tiên", inventory = "Đọc cấu hình"
+        case streaming = "Hiển thị phần còn lại"
         case balanceFallback = "Model trả chữ · app đề nghị finance_overview"
         case balanceProposal = "Model đề nghị finance_overview"
         case workflow = "Skill chọn nguồn đọc"
@@ -58,6 +59,12 @@ final class LocalTurnTrace {
     func selectionFailure(_ issue: LocalAgent.SelectionFailure) {
         guard !finished else { return }
         rows.append("Chọn tool · " + String(describing: issue))
+    }
+
+    func firstDelta() {
+        guard stage == .chat, !finished else { return }
+        DiagLog.write("brain", "Chat first delta · " + elapsed(start))
+        advance(.streaming)
     }
 
     func catalog(_ count: Int) {

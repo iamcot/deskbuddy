@@ -285,7 +285,7 @@ final class BrainSession: @unchecked Sendable {
         }
         var history: [[String: String]] = (route.isCloud || route.isInvestment || isBrief || directBalances || lookup) ? [] : LocalContext.history(messages, prompt: text)
         history.insert(["role":"system", "content": route.isInvestment ? guide : Self.nowStamp() +
-            " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. You cannot query bank balances or extension MCP servers in local mode. For bank queries explain this limitation without guessing account data. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
+            " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. This turn has no live source. Never guess account data or make claims about system-wide capabilities. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
         let id = UUID()
         routedTurn = id
         var question = ChatMessage(role: .user, text: display ?? text)
@@ -359,6 +359,7 @@ final class BrainSession: @unchecked Sendable {
                 } else if skills.isEmpty && !lookup {
                     trace?.advance(.chat)
                     try await client.stream(text, history: history) { [weak self] delta in
+                        await trace?.firstDelta()
                         await self?.appendRouted(delta, id: id)
                     }
                 } else {

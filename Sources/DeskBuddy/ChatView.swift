@@ -576,12 +576,15 @@ struct ChatView: View {
             classifying = true
             Task { @MainActor in
                 defer { classifying = false }
+                let started = ProcessInfo.processInfo.systemUptime
                 let intent: AutoClassifier.Intent
                 do { intent = try await AutoClassifier.classify(t) }
                 catch {
                     DiagLog.write("brain", "Auto classification failed · " + String(describing: type(of: error)))
                     intent = .fallback
                 }
+                let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
+                DiagLog.write("brain", "Classifier · " + String(ms) + " ms")
                 guard original == input, files == model.pendingFiles, images == model.pendingImages,
                       chips == model.pendingTexts, mode == model.brainModel else {
                     model.showBubble("Nội dung đã đổi. Hãy kiểm tra và gửi lại.")

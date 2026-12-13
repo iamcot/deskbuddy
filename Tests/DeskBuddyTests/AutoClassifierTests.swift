@@ -16,6 +16,19 @@ final class AutoClassifierTests: XCTestCase {
         }
     }
 
+    func testOrdinaryChatStreamsWithoutCatalog() {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for mode in [ModelRouter.auto, ModelRouter.only, BrainSession.localAlias] {
+            guard case .turn(let route, _) = ModelRouter.decide(typed: "test", pasted: [], mode: mode,
+                defaults: defaults, intent: .general) else { return XCTFail() }
+            XCTAssertFalse(route.isCloud)
+            XCTAssertNotEqual(route.fullLocalMCP, true)
+            XCTAssertEqual(route.allowedSkills, [])
+        }
+    }
+
     func testRecoveryAndPrivacy() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -68,7 +81,8 @@ final class AutoClassifierTests: XCTestCase {
         else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL to the local classifier") }
         for (text, intent) in [("ê xem chat hôm thứ 6 có gì cần quan tâm không", AutoClassifier.Intent.teams),
                                ("thế thị trường tuần rồi cần để ý gì", .market),
-                               ("techcom còn nhiêu tiền đó ?", .balance)] {
+                               ("techcom còn nhiêu tiền đó ?", .balance),
+                               ("xin chào", .general), ("ủa sao lâu dợ", .general)] {
             let result = try await AutoClassifier.classify(text)
             XCTAssertEqual(result, intent, text)
         }
