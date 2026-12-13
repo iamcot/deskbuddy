@@ -120,7 +120,7 @@ enum LocalAgent {
         if offerBalances && workflow == nil && exchanges.isEmpty {
             let function: [String: Any] = [
                 "name": "finance_overview",
-                "description": "Show personal bank account balances from MyFin in a private window. Use alone for balance questions, e.g. số dư tài khoản. Never for investment advice or transfers.",
+                "description": "Show personal account balances from MyFin in a temporary chat panel. Use alone for balance questions, e.g. số dư tài khoản. Never for investment advice or transfers.",
                 "parameters": ["type": "object", "properties": [String:String](), "additionalProperties": false] as [String:Any]
             ]
             tools.append(["type":"function", "function":function])

@@ -28,6 +28,7 @@ struct CopyButton: View {
 /// Một lượt chat. Cache rendered AttributedString để tránh re-run linkifyPaths
 /// (FileManager.fileExists) mỗi lần SwiftUI re-render — đó là nguyên nhân nháy.
 struct ChatMessageView: View {
+    @State private var showBalances = true
     let message: ChatMessage
 
     struct CachedSeg: Identifiable {
@@ -134,6 +135,19 @@ struct ChatMessageView: View {
                 Text("…").foregroundColor(.secondary)
             }
             // Copy cả tin (markdown gốc) — hiện khi rê chuột, không chiếm chỗ khi đang stream.
+            if let balances = message.sessionBalances {
+                DisclosureGroup("Số dư tài khoản · VND", isExpanded: $showBalances) {
+                    Text(verbatim: balances)
+                        .monospacedDigit()
+                        .lineSpacing(5)
+                        .textSelection(.enabled)
+                        .privacySensitive()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 4)
+                }
+                .padding(10)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+            }
             if !message.text.isEmpty && !message.streaming {
                 HStack(spacing: 10) {
                     CopyButton(text: message.text)

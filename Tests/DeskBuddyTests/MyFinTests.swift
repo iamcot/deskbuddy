@@ -101,3 +101,16 @@ extension MyFinTests {
         XCTAssertEqual(missing, BalanceLookup.unavailable)
     }
 }
+
+extension MyFinTests {
+    func testSessionBalancesExcludedFromPersistenceAndHistory() throws {
+        let question = ChatMessage(role: .user, text: "@myfin")
+        var reply = ChatMessage(role: .assistant, text: "MyFin")
+        reply.sessionBalances = "PRIVATE_BALANCE_123"
+        let data = try JSONEncoder().encode(reply)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("PRIVATE_BALANCE_123"))
+        XCTAssertNil(try JSONDecoder().decode(ChatMessage.self, from: data).sessionBalances)
+        let history = LocalContext.history([question, reply], prompt: "next")
+        XCTAssertFalse(history.contains { $0["content"]?.contains("PRIVATE_BALANCE_123") == true })
+    }
+}

@@ -234,3 +234,7 @@ Khi classifier chọn general và lượt chạy local, dùng streaming ngay sau
 ### Giảm số schema mỗi lượt local
 
 Với 9–200 tool, Ollama xếp hạng tối đa 8 tool theo nhóm tác vụ từ tên và phần đầu mô tả. Cache lưu chỉ số và mã băm metadata trong UserDefaults. Lỗi hoặc không khớp thì dùng toàn bộ. Model có thể yêu cầu mở rộng. Nếu chưa gọi tool và chỉ nhận văn bản, app cũng thử lại với toàn bộ danh sách. Chỉ thực thi đề xuất thuộc danh sách đã gửi ở bước hiện tại. Không cấp thêm quyền. Trace ghi số tool gửi/tổng khả dụng, byte request và thời gian Ollama.
+
+### Hiển thị số dư trong phiên
+
+Sau khi duyệt đọc sổ, @myfin và luồng số dư dùng khối thu gọn trong chat thay cho cửa sổ kết quả. Giá trị hiển thị nằm trong sessionBalances, tách khỏi text và bị loại khỏi CodingKeys. Khôi phục lịch sử chỉ hiện thông báo nguồn. Dữ liệu thị trường qua MCP vẫn được model tổng hợp và lưu như câu trả lời thông thường.

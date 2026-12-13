@@ -422,7 +422,7 @@ final class BrainSession: @unchecked Sendable {
         let alert = NSAlert()
         alert.messageText = "Xem số dư theo sổ MyFin?"
         alert.informativeText = "Chạy extension myfin tại " + server.executable.path +
-            " và gọi finance_overview một lần. Chỉ tiếp tục nếu bạn tin cậy cấu hình này. Số dư sẽ hiện riêng trên máy."
+            " và gọi finance_overview một lần. Chỉ tiếp tục nếu bạn tin cậy cấu hình này. Số dư chỉ hiện trong phiên chat này."
         alert.addButton(withTitle: "Hủy")
         alert.addButton(withTitle: "Xem số dư")
         guard alert.runModal() == .alertSecondButtonReturn else { return "Đã hủy xem số dư." }
@@ -436,20 +436,8 @@ final class BrainSession: @unchecked Sendable {
         catch { throw MCPManager.Failure.rejected }
         guard !Task.isCancelled, routedTurn == id else { throw CancellationError() }
         messages[i].finishRunningTools(.done)
-        onMessagesChanged?(messages)
-        let result = NSAlert()
-        result.messageText = "MyFin · Số dư theo sổ (VND)"
-        result.informativeText = "Dữ liệu có thể khác số dư ngân hàng hiện tại."
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 180))
-        scroll.hasVerticalScroller = true
-        let view = NSTextView(frame: scroll.contentView.bounds)
-        view.isEditable = false
-        view.isVerticallyResizable = true
-        view.string = balances
-        scroll.documentView = view
-        result.accessoryView = scroll
-        result.runModal()
-        return "Đã mở số dư theo sổ MyFin trong cửa sổ riêng."
+        messages[i].sessionBalances = balances
+        return "Số dư theo sổ MyFin · Có thể khác số dư ngân hàng hiện tại."
     }
 
     @MainActor

@@ -16,6 +16,12 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     var route: ModelRoute?
     var localModel: String?
     var failed: Bool?
+    // UI only. Never put this in text, tool details or Codable history.
+    var sessionBalances: String? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, role, text, toolCalls, time, streaming, imagePaths, route, localModel, failed
+    }
 
     var localSourceLabel: String? {
         guard role == .assistant, !streaming, toolCalls.isEmpty, let route else { return nil }
