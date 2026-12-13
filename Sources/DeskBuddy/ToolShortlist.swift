@@ -13,7 +13,7 @@ extension LocalCatalog {
         }
         let metadata = try JSONEncoder().encode(rows)
         let hash = SHA256.hash(data: metadata).map { String(format: "%02x", $0) }.joined()
-        let key = "deskbuddy.shortlist.v2." + intent
+        let key = "deskbuddy.shortlist.v2." + (intent == "meetingReview" ? "meetingReview.live" : intent)
         if let cached = defaults.dictionary(forKey: key), cached["hash"] as? String == hash,
            let ids = cached["ids"] as? [String], let selected = Self.resolve(ids, names: names) {
             return selected
@@ -21,7 +21,7 @@ extension LocalCatalog {
         let policy = """
         Select up to 8 exact tool names for the whole category "\(intent)", not one specific query.
         Cover the different operations in this category. Prefer direct data sources over diagnostics.
-        For meetingReview select only saved calendar lookup and open meeting action items, no chat digests.
+        For meetingReview select live Teams calendar, saved calendar fallback and open meeting action items, no chat digests.
         For teams prioritize message content, multi-chat digests by date, saved history and transcripts.
         Scheduling and calendars belong to the separate calendar category.
         For market prioritize broad snapshots and historical indicators, then signal performance.

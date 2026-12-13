@@ -83,13 +83,13 @@ extension LocalCatalog {
              intent: String, trace: LocalTurnTrace?, shortlist: [String]? = nil,
              infer: (@MainActor (Data) async throws -> Data)? = nil,
              execute: (@MainActor (Entry, Data) async throws -> String)? = nil,
-             receive: (@Sendable (String) async -> Void)? = nil,
              snapshot: (String) -> Void = { _ in },
              record: (String) -> Void, done: () -> Void,
              balances: @MainActor () async throws -> String) async throws -> String {
         guard client.isLocalEndpoint, !entries.isEmpty else { throw LocalCall.Problem.unavailable }
         let market = intent == "market" || intent == "historicalMarket"
         let review = intent == "meetingReview"
+        var records = MeetingReview()
         let needsSource = review || intent == "teams" || market
         var needsLatest = intent == "market"
         let system = BrainSession.nowStamp() + """
@@ -119,12 +119,10 @@ extension LocalCatalog {
         additional dated sessions as needed. Flag stale data and do not present a single session as a weekly change.
         """ : ""
         let reviewPolicy = review ? """
-        For meeting follow-ups use get_meeting_actions with from and to by local meeting date.
-        For an upcoming schedule use get_saved_calendar. If both are asked, request both in one batch,
-        each with its own date range. On weekends "tuần vừa rồi" includes the Friday just passed.
-        Summarize briefly by date and owner. Empty saved data means no records found, not no commitments.
+        \(MeetingReview.weeks())
+        Request list_teams_calendar and get_meeting_actions in one batch with independent from/to ranges.
+        Use get_saved_calendar only if live calendar is unavailable.
         """ : ""
-        var reviewSources = Set<String>()
         let policy = system + "\n" + reviewPolicy + "\n" + period + (needsSource ? "\nUse a fresh MCP source for " + intent + " before answering." : "")
         messages[0]["content"] = policy + (offered.count < all.count
             ? "\nIf the tools are insufficient reply only " + expand : "")
@@ -171,15 +169,8 @@ extension LocalCatalog {
             } else if !active.isEmpty {
                 body["tools"] = try active.compactMap { try entries[$0]?.schema() }
             }
-            let streaming = review && active.isEmpty && !seen.isEmpty && receive != nil && infer == nil
-            if streaming { body["stream"] = true }
             let payload = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
             let start = ProcessInfo.processInfo.systemUptime
-            if streaming, let receive {
-                try await client.streamAgent(payload, receive: receive)
-                trace?.request(count: 0, total: all.count, bytes: payload.count, start: start)
-                return ""
-            }
             let data: Data
             if let infer { data = try await infer(payload) }
             else { data = try await client.agentResponse(payload) }
@@ -221,6 +212,7 @@ extension LocalCatalog {
                 }
             }
             if calls.isEmpty {
+                if review { return records.report }
                 return try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
             }
             guard !finishOnly, step < 6, calls.count <= 6 - seen.count else { throw LocalAgent.LoopFailure.limit }
@@ -273,11 +265,7 @@ extension LocalCatalog {
                     DiagLog.write("brain", "Market snapshot · " + summary)
                 }
                 if review && entry.bundled {
-                    reviewSources.insert(name)
-                    if reviewSources.isSuperset(of: ["get_saved_calendar", "get_meeting_actions"]) {
-                        finishOnly = true
-                        messages[0]["content"] = policy
-                    }
+                    records.add(name, args: args, text: text)
                 }
                 done()
                 guard budget > 0 else { throw LocalAgent.LoopFailure.limit }
@@ -288,6 +276,7 @@ extension LocalCatalog {
                 finishOnly = finishOnly || budget == 0
                 messages.append(["role":"tool","tool_name":name,"content":evidence])
             }
+            if review && records.complete { return records.report }
         }
         throw LocalAgent.LoopFailure.limit
     }

@@ -64,7 +64,7 @@ final class LocalTurnTrace {
     }
 
     func firstDelta() {
-        guard (stage == .chat || stage == .synthesis), !finished else { return }
+        guard stage == .chat, !finished else { return }
         DiagLog.write("brain", "Chat first delta · " + elapsed(start))
         advance(.streaming)
     }

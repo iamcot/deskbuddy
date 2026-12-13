@@ -267,7 +267,7 @@ extension ToolShortlistTests {
 extension ToolShortlistTests {
     @MainActor
     func testMeetingReviewFinishesAfterBothReads() async throws {
-        let names = ["get_saved_calendar", "get_meeting_actions"]
+        let names = ["list_teams_calendar", "get_meeting_actions"]
         let tools = try MCPManager.catalog("deskbuddy") { _ in
             ["tools":names.map { ["name":$0, "inputSchema":["type":"object"]] as [String:Any] }]
         }
@@ -275,19 +275,33 @@ extension ToolShortlistTests {
         try catalog.add(MCPManager.bundled, tools: tools)
         var executed = [String]()
         let result = try await catalog.run("test", history: [], client: OllamaClient(), guide: "",
-            intent: "meetingReview", trace: nil, infer: { payload in
-                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String:Any])
-                if executed.isEmpty {
-                    let calls = names.map { ["function":["name":$0, "arguments":"{}"]] }
-                    return try JSONSerialization.data(withJSONObject: ["done":true,"message":["tool_calls":calls]] as [String:Any])
+            intent: "meetingReview", trace: nil, infer: { _ in
+                XCTAssertTrue(executed.isEmpty, "No second inference after both reads")
+                let calls = names.map { ["function":["name":$0, "arguments":"{}"]] }
+                return try JSONSerialization.data(withJSONObject: ["done":true,"message":["tool_calls":calls]] as [String:Any])
+            }, execute: { entry, _ in
+                executed.append(entry.id.name)
+                if entry.id.name == "list_teams_calendar" {
+                    return #"{"from":"2026-12-14","to":"2026-12-20","events":[{"date_iso":"2026-12-10","title":"Old","start":"14:30"},{"date_iso":"2026-12-15","title":"Real","start":"10:00"}]}"#
                 }
-                XCTAssertNil(body["tools"])
-                let messages = try XCTUnwrap(body["messages"] as? [[String:Any]])
-                XCTAssertEqual(messages.suffix(2).compactMap { $0["content"] as? String }, names)
-                return Data(#"{"done":true,"message":{"content":"OK"}}"#.utf8)
-            }, execute: { entry, _ in executed.append(entry.id.name); return entry.id.name },
-            record: { _ in }, done: {}, balances: { XCTFail(); return "" })
-        XCTAssertEqual(result, "OK")
+                return #"[{"meeting_date":"2026-12-10","owner":"Lan","task":"Review","due_text":""}]"#
+            }, record: { _ in }, done: {}, balances: { XCTFail(); return "" })
+        XCTAssertFalse(result.contains("Old"))
+        XCTAssertTrue(result.contains("2026-12-15 10:00 · Real"))
+        XCTAssertTrue(result.contains("Lan · Review"))
+        XCTAssertFalse(result.contains("hạn"))
         XCTAssertEqual(executed, names)
+    }
+
+    func testReviewWeeksAndMissingSources() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-13T07:00:00Z"))
+        let weeks = MeetingReview.weeks(now, zone: try XCTUnwrap(TimeZone(identifier: "Asia/Ho_Chi_Minh")))
+        XCTAssertTrue(weeks.contains("2026-12-14 to 2026-12-20"))
+        XCTAssertTrue(weeks.contains("2026-12-07 to 2026-12-13"))
+        var review = MeetingReview()
+        review.add("get_saved_calendar", args: ["from":"2026-12-14","to":"2026-12-20"],
+                   text: #"{"from":"2026-12-07","to":"2026-12-13","events":[]}"#)
+        XCTAssertTrue(review.report.contains("Không xác minh"))
+        XCTAssertTrue(review.report.contains("Chưa xác minh"))
     }
 }

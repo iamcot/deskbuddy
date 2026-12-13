@@ -163,20 +163,9 @@ struct OllamaClient: Sendable {
 
     /// AsyncBytes.lines reassembles UTF-8 even across TCP packet boundaries.
     func stream(_ prompt: String, history: [[String: String]] = [], receive: @Sendable (String) async -> Void) async throws {
-        try await streamRequest(request(prompt, streaming: true, history: history), receive: receive)
-    }
-
-    func streamAgent(_ payload: Data, receive: @Sendable (String) async -> Void) async throws {
-        guard isLocalEndpoint else { throw Failure.remoteDisabled }
-        var req = try request("", streaming: true)
-        req.httpBody = payload
-        try await streamRequest(req, receive: receive)
-    }
-
-    private func streamRequest(_ req: URLRequest, receive: @Sendable (String) async -> Void) async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: req)
+        let (bytes, response) = try await session.bytes(for: request(prompt, streaming: true, history: history))
         guard let http = response as? HTTPURLResponse else { throw Failure.malformed }
         guard http.statusCode != 404 else { throw Failure.notFound }
         guard (200..<300).contains(http.statusCode) else { throw Failure.http(http.statusCode) }
