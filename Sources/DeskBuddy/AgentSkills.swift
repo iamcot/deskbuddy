@@ -10,6 +10,7 @@ struct AgentSkills: Sendable {
         var server: String? = nil
     }
     let cards: [Card]
+    var diagnostics: [String] = []
 
     static func discover() async throws -> Self {
         try await Task.detached(priority: .userInitiated) { try Self.load() }.value
@@ -34,9 +35,54 @@ struct AgentSkills: Sendable {
             cards.append(Card(id: id, intent: .otherTool, description: document.description,
                               guide: document.body, server: server))
         }
-        func scan(_ dir: URL, prefix: String) {
-            for child in Extensions.directories(root: dir) where valid(child.lastPathComponent) {
-                add(prefix + child.lastPathComponent, child.appendingPathComponent("SKILL.md"))
+        var diagnostics = [String]()
+        let fm = FileManager.default
+        // Keep the installed alias for routing, resolve only the filesystem lookup.
+        func scan(_ dir: URL, prefix: String, ancestors: Set<String> = []) {
+            let target = dir.resolvingSymlinksInPath()
+            guard ancestors.count < 5, !ancestors.contains(target.path) else {
+                diagnostics.append(prefix + " · vòng lặp hoặc quá sâu")
+                return
+            }
+            guard let children = try? fm.contentsOfDirectory(at: target, includingPropertiesForKeys: nil,
+                                                              options: [.skipsHiddenFiles]) else {
+                if !ancestors.isEmpty || fm.fileExists(atPath: dir.path) {
+                    diagnostics.append(prefix + " · không đọc được thư mục")
+                }
+                return
+            }
+            for child in children.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                let name = child.lastPathComponent
+                guard valid(name), !["node_modules", "vendor", "build", "dist"].contains(name) else { continue }
+                let resolved = child.resolvingSymlinksInPath()
+                var directory: ObjCBool = false
+                let id = prefix + name
+                guard fm.fileExists(atPath: resolved.path, isDirectory: &directory) else {
+                    diagnostics.append(id + " · liên kết hỏng hoặc không có quyền đọc")
+                    continue
+                }
+                let file: URL
+                let alias: String
+                if directory.boolValue {
+                    file = resolved.appendingPathComponent("SKILL.md")
+                    alias = id
+                    if !fm.fileExists(atPath: file.path) {
+                        scan(resolved, prefix: id + "/", ancestors: ancestors.union([target.path]))
+                        continue
+                    }
+                } else {
+                    guard resolved.lastPathComponent.lowercased() == "skill.md" ||
+                            (ancestors.isEmpty && name.lowercased().hasSuffix(".md") && resolved.pathExtension.lowercased() == "md"),
+                          (try? fm.destinationOfSymbolicLink(atPath: child.path)) != nil else { continue }
+                    file = resolved
+                    alias = name.lowercased().hasSuffix(".md") ? String(id.dropLast(3)) : id
+                }
+                let count = cards.count
+                add(alias, file)
+                if cards.count == count { diagnostics.append(alias + " · trùng tên, bị tắt hoặc SKILL.md không hợp lệ") }
+                else if child.path != resolved.path || file.path != file.resolvingSymlinksInPath().path {
+                    diagnostics.append(alias + " · symlink OK")
+                }
             }
         }
         scan(home.appendingPathComponent(".deskbuddy/skills"), prefix: "local/")
@@ -65,14 +111,15 @@ struct AgentSkills: Sendable {
                 add(prefix + "/prompt", prompt)
             }
         }
-        return Self(cards: cards)
+        return Self(cards: cards, diagnostics: diagnostics)
     }
 
     static func valid(_ id: String) -> Bool {
         !id.isEmpty && id.count <= 80 && id.allSatisfy { $0.isLetter || $0.isNumber || "-_.".contains($0) }
     }
 
-    static func document(_ file: URL) -> (description: String, body: String)? {
+    static func document(_ source: URL) -> (description: String, body: String)? {
+        let file = source.resolvingSymlinksInPath()
         guard (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
               let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
@@ -84,8 +131,12 @@ struct AgentSkills: Sendable {
             guard let end = lines.dropFirst().firstIndex(of: "---") else { return nil }
             let header = lines[1..<end]
             if header.contains(where: { $0.trimmingCharacters(in: .whitespaces) == "disable-model-invocation: true" }) { return nil }
-            if let line = header.first(where: { $0.hasPrefix("description:") }) {
-                summary = String(line.dropFirst(12)).trimmingCharacters(in: .whitespaces)
+            if let start = header.firstIndex(where: { $0.hasPrefix("description:") }) {
+                summary = String(header[start].dropFirst(12)).trimmingCharacters(in: .whitespaces)
+                if ["", ">", "|", ">-", "|-", ">+", "|+"].contains(summary) {
+                    summary = header[(start + 1)...].prefix { $0.isEmpty || $0.hasPrefix(" ") || $0.hasPrefix("\t") }
+                        .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+                }
             }
             lines.removeFirst(end + 1)
         }

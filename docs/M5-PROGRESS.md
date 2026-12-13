@@ -224,3 +224,6 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [x] Thêm bộ đánh giá 9 câu và chế độ xem đề xuất, không thực thi tool.
 - [ ] M5 · Chạy ./scripts/eval-agent.sh --tools hai lần, kiểm tra lựa chọn, tham số và độ trễ. So sánh với ba lỗi lúc 23:58.
 - [ ] Thử skill cài ngoài và xác nhận trên giao diện. Chưa đánh giá chất lượng trả lời sau khi gọi tool.
+- [x] M5 00:21 · 8/9. Cả ba câu từng sai lúc 23:58 đã qua ở bước định tuyến. Câu tổng kết tuần chọn historicalMarket, chưa biết ngày thực tế.
+- [x] Thêm khám phá symlink của Toolkit, mô tả nhiều dòng, chẩn đoán --verbose và báo lỗi đối số độc lập với lỗi skill.
+- [ ] M5 · Đối chiếu danh sách Toolkit qua --list-skills --verbose và chạy lại 11 mẫu với --tools.

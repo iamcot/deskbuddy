@@ -59,3 +59,34 @@ final class AgentSkillsTests: XCTestCase {
         XCTAssertEqual(calls, ["mcp__demo__record"])
     }
 }
+
+extension AgentSkillsTests {
+    func testToolkitAliasesAndNestedSkills() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: home) }
+        let root = home.appendingPathComponent(".claude/skills")
+        let toolkit = home.appendingPathComponent("toolkit")
+        let folder = toolkit.appendingPathComponent("skills/weather")
+        for dir in [root, folder, root.appendingPathComponent("linked-file")] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let doc = folder.appendingPathComponent("SKILL.md")
+        try "---\ndescription: >-\n  Forecast for\n  a city\n---\nRead temperatures.".write(to: doc, atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: root.appendingPathComponent("folder"), withDestinationURL: folder)
+        try fm.createSymbolicLink(at: root.appendingPathComponent("linked-file/SKILL.md"), withDestinationURL: doc)
+        try fm.createSymbolicLink(at: root.appendingPathComponent("direct.md"), withDestinationURL: doc)
+        try fm.createSymbolicLink(at: root.appendingPathComponent("collection"), withDestinationURL: toolkit)
+        try fm.createSymbolicLink(at: toolkit.appendingPathComponent("loop"), withDestinationURL: root)
+        try fm.createSymbolicLink(at: root.appendingPathComponent("broken"), withDestinationURL: home.appendingPathComponent("missing"))
+        let index = try AgentSkills.load(home: home)
+        for alias in ["folder", "linked-file", "direct", "collection/skills/weather"] {
+            let card = try XCTUnwrap(index.card("claude/" + alias))
+            XCTAssertEqual(card.description, "Forecast for a city")
+            XCTAssertEqual(card.guide, "Read temperatures.")
+        }
+        XCTAssertNil(index.card("claude/broken"))
+        XCTAssertTrue(index.diagnostics.contains { $0.contains("claude/broken") })
+        XCTAssertTrue(index.diagnostics.contains { $0.contains("loop") })
+    }
+}

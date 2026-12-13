@@ -87,3 +87,10 @@ Chạy từ thư mục repo trên Mac. `./scripts/eval-agent.sh --list-skills` l
 Mỗi dòng cho biết ID mẫu, skill, model, route_ms và total_ms. Thời gian tổng gồm chọn tool nếu có, không tính lần khám phá server ban đầu. Cache xếp hạng dùng chung với app. Đo riêng lần lạnh và lần chạy lại. Mã thoát 1 nếu có mẫu sai. Mẫu đầu tư mặc định kỳ vọng Opus, điều chỉnh bộ mẫu nếu đã đổi model. Dùng DESKBUDDY_CASES trỏ tới tệp JSON riêng theo eval/agent.json. Chỉ dùng câu hỏi giả lập. Không đưa lịch sử cá nhân vào repo.
 
 Mốc 23:58 trên M5 trước khi đổi router · Hai test có ba assertion sai ở chọn mã kèm tổng kết phiên, ghi khoản chi và sửa watchlist. ChatApprovalTests cùng các test ghi giả lập đã qua. Chưa có kết quả M5 cho router mới.
+
+### M5 · 00:21, 17dba1f
+8/9 mẫu qua, 49 tool, 0 server báo lỗi. Sau lượt đầu (1.922 ms), định tuyến 427–484 ms. Mẫu market chọn historicalMarket và đúng tên get_market_snapshot. Log cũ không có đối số nên chưa rõ ngày truy vấn. Danh sách chỉ thấy hai skill claude/crs_skill và claude/jira-ticket.
+
+Bộ 11 mẫu giữ nguyên kỳ vọng market, thêm biến thể tuần gần nhất và phiên có ngày cụ thể. absentArguments kiểm tra trường phải vắng mặt sau khi app chuẩn hóa. issues cho biết lỗi skill, provider, model, tool hoặc tên trường sai mà không in giá trị. ranking_ms đo lọc tool, proposal_ms gồm đề xuất và kiểm tra đối số.
+
+Chạy `./scripts/eval-agent.sh --list-skills --verbose` để xem ID và chẩn đoán liên kết. DeskBuddy giữ tên liên kết, đọc thư mục con tối đa bốn cấp dưới gốc skill, dừng ở thư mục có SKILL.md và bỏ qua vòng lặp. Hỗ trợ liên kết trực tiếp tới SKILL.md và liên kết .md ở gốc tới tài liệu Markdown. Không chạy script cài đặt của skill. Kiểm tra danh sách trước khi đo lại vì thêm skill thay đổi đầu vào của model.

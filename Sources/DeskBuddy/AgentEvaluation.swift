@@ -11,12 +11,42 @@ enum AgentEvaluation {
         let model: String?
         let tool: String?
         let arguments: [String:String]?
+        let absentArguments: [String]?
+
+        // Inspect the effective proposal even when routing already failed. Never print argument values.
+        func issues(route: ModelRoute, proposals: [(String, Data)], inspect: Bool) -> [String] {
+            var failures = [String]()
+            if !skills.contains(route.skill) { failures.append("skill") }
+            if let provider, provider != route.provider { failures.append("provider") }
+            if let model, model != route.model { failures.append("model") }
+            guard inspect, let tool else { return failures }
+            let matches = proposals.filter { $0.0 == tool }
+            guard !matches.isEmpty else { return failures + ["tool"] }
+            for (_, data) in matches {
+                guard let fields = try? JSONSerialization.jsonObject(with: data) as? [String:Any] else {
+                    return failures + ["arguments"]
+                }
+                for (key, value) in arguments ?? [:] {
+                    guard let actual = fields[key], String(describing: actual) == value else {
+                        failures.append("wrong-or-missing:" + key)
+                        continue
+                    }
+                }
+                for key in absentArguments ?? [] where fields[key] != nil {
+                    failures.append("unexpected:" + key)
+                }
+            }
+            return failures
+        }
     }
 
     static func run(_ arguments: [String]) async throws -> Int32 {
         if arguments.contains("--list-skills") {
             let index = try await AgentSkills.discover()
             for card in index.cards { print(card.id) }
+            if arguments.contains("--verbose") {
+                for line in index.diagnostics { print("·", line) }
+            }
             return 0
         }
         guard let path = arguments.first else { return 2 }
@@ -41,31 +71,24 @@ enum AgentEvaluation {
                     mode: ModelRouter.auto, intent: result.resolved, selectedSkill: result.selectedSkill)
                 else { print("FAIL", sample.id, "blocked"); continue }
                 let routed = ms()
+                var ranking = 0
                 var proposals = [(String, Data)]()
                 if let catalog, sample.tool != nil, !route.isCloud, route.fullLocalMCP == true {
                     let client = try OllamaClient(model: route.model)
                     let list = await catalog.candidates(for: route.skill, client: client)
+                    ranking = ms() - routed
                     _ = try await catalog.run(prompt, history: [], client: client, guide: "", intent: route.skill,
                         trace: nil, shortlist: list, execute: { _,_ in throw LocalCall.Problem.denied },
                         previewCalls: { proposals = $0 }, approveWrite: { _ in false },
                         record: { _ in }, done: {}, balances: { throw LocalCall.Problem.denied })
                 }
-                var ok = sample.skills.contains(route.skill) &&
-                    (sample.provider == nil || sample.provider == route.provider) &&
-                    (sample.model == nil || sample.model == route.model)
-                if inspect, let expected = sample.tool {
-                    ok = ok && proposals.contains { name, data in
-                        guard name == expected,
-                              let fields = try? JSONSerialization.jsonObject(with: data) as? [String:Any] else { return false }
-                        return (sample.arguments ?? [:]).allSatisfy { key, value in
-                            guard let actual = fields[key] else { return false }
-                            return String(describing: actual) == value
-                        }
-                    }
-                }
-                if ok { passed += 1 }
-                print(ok ? "PASS" : "FAIL", sample.id, route.skill, route.model,
-                      "route_ms", routed, "total_ms", ms(), "tools", proposals.map { $0.0 })
+                let elapsed = ms()
+                let failures = sample.issues(route: route, proposals: proposals, inspect: inspect)
+                if failures.isEmpty { passed += 1 }
+                print(failures.isEmpty ? "PASS" : "FAIL", sample.id, route.skill, route.model,
+                      "route_ms", routed, "ranking_ms", ranking, "proposal_ms", elapsed - routed - ranking,
+                      "total_ms", elapsed, "tools", proposals.map { $0.0 },
+                      failures.isEmpty ? "" : "issues " + failures.joined(separator: ","))
             } catch { print("FAIL", sample.id, type(of: error), "total_ms", ms()) }
         }
         print("Result", passed, "/", samples.count, inspect ? "route + proposals" : "route only")
