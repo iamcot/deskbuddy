@@ -5,6 +5,8 @@ import Foundation
 final class LocalTurnTrace {
     enum Stage: String {
         case routing = "Định tuyến", chat = "Chat không có tool", inventory = "Đọc cấu hình"
+        case balanceFallback = "Model trả chữ · app đề nghị finance_overview"
+        case balanceProposal = "Model đề nghị finance_overview"
         case workflow = "Skill chọn nguồn đọc"
         case selection = "Model chọn tool", validation = "Kiểm tra tham số"
         case clarification = "Hỏi lại thời gian, chưa gọi MCP"
@@ -21,12 +23,12 @@ final class LocalTurnTrace {
     private var rows: [String]
     private var finished = false
 
-    init(model: String, skills: [LocalSkill], historyCount: Int) {
+    init(model: String, skills: [LocalSkill], historyCount: Int, balanceOnly: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
         start = now
         since = now
         let label = SkillDefinition.localModels.contains(model) ? model : "nội bộ"
-        let tools = skills.map { $0.rawValue }.joined(separator: ", ")
+        let tools = balanceOnly ? "finance_overview (cần duyệt)" : skills.map { $0.rawValue }.joined(separator: ", ")
         rows = ["Model · " + label, "Tin lịch sử · " + String(historyCount),
                 "Tool được phép · " + (tools.isEmpty ? "không có" : tools)]
     }

@@ -87,7 +87,8 @@ enum LocalAgent {
          Never guess dates or times. If unclear ask for clarification. For saved calendar mention data freshness.
          After a tool result, summarize only that data in the user's language. Never claim to have made changes. Count only active tasks as outstanding. List skipped separately.
         """
-        let phase = skills.isEmpty ? "\nAll reads are finished. Answer now using the supplied evidence." : ""
+        let balanceOnly = offerBalances && skills.isEmpty && workflow == nil && exchanges.isEmpty
+        let phase = balanceOnly ? "\nFor account balances call finance_overview with {} now. Never supply an amount yourself." : skills.isEmpty ? "\nAll reads are finished. Answer now using the supplied evidence." : ""
         var instructions = try skills.map { try $0.instructions() }
         if let workflow { instructions.append(workflow.instructions) }
         let guides = instructions.joined(separator: "\n")
@@ -108,7 +109,7 @@ enum LocalAgent {
         }
         body["messages"] = messages
         var tools = skills.map { $0.schema }
-        if offerBalances && workflow == nil && exchanges.isEmpty && !skills.isEmpty {
+        if offerBalances && workflow == nil && exchanges.isEmpty {
             let function: [String: Any] = [
                 "name": "finance_overview",
                 "description": "Show personal bank account balances from MyFin in a private window. Use alone for balance questions, e.g. số dư tài khoản. Never for investment advice or transfers.",
@@ -124,12 +125,16 @@ enum LocalAgent {
     static func run(_ prompt: String, history: [[String:String]], client: OllamaClient,
                     skills: [LocalSkill], trace: LocalTurnTrace? = nil,
                     brief: Bool = false,
+                    balanceOnly: Bool = false,
                     showBalances: (@MainActor () async throws -> String)? = nil,
                     didRead: () -> Void = {},
                     infer: (@MainActor (Data) async throws -> Data)? = nil,
                     read: (@MainActor (LocalCall) async throws -> String)? = nil,
                     record: (LocalCall) -> Void) async throws -> String {
         guard client.isLocalEndpoint else { throw LocalCall.Problem.denied }
+        if balanceOnly {
+            guard !brief, skills.isEmpty, history.isEmpty, showBalances != nil else { return BalanceLookup.unavailable }
+        }
         let now = Date()
         let workflow = brief ? try SkillDefinition.load(SkillDefinition.brief) : nil
         if let workflow {
@@ -161,6 +166,13 @@ enum LocalAgent {
                 guard let reply = try? JSONDecoder().decode(Selection.self, from: data),
                       reply.done, reply.done_reason != "length" else { throw LoopFailure.malformed }
                 proposals = (reply.message.tool_calls ?? []).map { $0.function }
+                if balanceOnly, let showBalances {
+                    // No generated answer or unrelated tool may satisfy a balance lookup.
+                    guard proposals.isEmpty || (proposals.count == 1 && proposals[0].name == "finance_overview"
+                          && proposals[0].arguments.isEmpty) else { return BalanceLookup.unavailable }
+                    trace?.advance(proposals.isEmpty ? .balanceFallback : .balanceProposal)
+                    return try await showBalances()
+                }
                 if proposals.isEmpty {
                     let text = try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
                     let calendar = exchanges.contains { $0.call.name == LocalSkill.calendar.rawValue }

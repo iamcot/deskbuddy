@@ -48,10 +48,12 @@ extension MyFinTests {
         guard let model = ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_MODEL"], !model.isEmpty
         else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL") }
         let client = try OllamaClient(model: model, context: 32768)
-        for (prompt, expected) in [("bank techcom đang dư nhiêu?", ["finance_overview"]),
+        for (prompt, expected) in [("techcom còn nhiêu tiền đó ?", ["finance_overview"]),
+                                   ("bank techcom đang dư nhiêu?", ["finance_overview"]),
                                    ("Tài khoản của mình còn bao nhiêu tiền?", ["finance_overview"]),
                                    ("Số dư khả dụng nghĩa là gì?", [])] {
-            let body = try LocalAgent.body(client: client, prompt: prompt, skills: LocalSkill.allCases,
+            let skills = BalanceLookup.matches(prompt) ? [] : LocalSkill.allCases
+            let body = try LocalAgent.body(client: client, prompt: prompt, skills: skills,
                                            history: [], offerBalances: true)
             let data = try await client.agentResponse(body)
             let reply = try JSONDecoder().decode(LocalAgent.Selection.self, from: data)
@@ -63,5 +65,40 @@ extension MyFinTests {
                 XCTAssertFalse((reply.message.content ?? "").isEmpty)
             }
         }
+    }
+}
+
+extension MyFinTests {
+    func testLocalBalanceRouting() {
+        for question in ["techcom còn nhiêu tiền đó ?", "bank techcom đang dư nhiêu?", "Số dư tài khoản của mình"] {
+            guard case .turn(let route, _) = ModelRouter.decide(typed: question, pasted: [], mode: ModelRouter.auto)
+            else { return XCTFail(question) }
+            XCTAssertEqual(route.skill, BalanceLookup.skill)
+            XCTAssertEqual(route.provider, "Ollama")
+            XCTAssertEqual(route.allowedSkills, [])
+        }
+        for question in ["Số dư khả dụng nghĩa là gì?", "Nhắc mình xem số dư", "Còn bao nhiêu task?"] {
+            XCTAssertFalse(BalanceLookup.matches(question))
+        }
+        if case .turn(let route, _) = ModelRouter.decide(typed: "Xem số dư", pasted: ["data"], mode: ModelRouter.only) {
+            XCTAssertNotEqual(route.skill, BalanceLookup.skill)
+        }
+    }
+
+    @MainActor
+    func testUnverifiedTextNeverDisplayed() async throws {
+        let question = "techcom còn nhiêu tiền đó ?"
+        let result = try await LocalAgent.run(question, history: [], client: OllamaClient(), skills: [],
+            balanceOnly: true, showBalances: { "Đã hủy" }, infer: { data in
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String:Any])
+                let tools = try XCTUnwrap(body["tools"] as? [[String:Any]])
+                XCTAssertEqual(tools.count, 1)
+                XCTAssertEqual((tools.first?["function"] as? [String:Any])?["name"] as? String, "finance_overview")
+                return Data(#"{"done":true,"message":{"content":"Số dư hiện tại là 999999 đồng"}}"#.utf8)
+            }, record: { _ in XCTFail() })
+        XCTAssertEqual(result, "Đã hủy")
+        let missing = try await LocalAgent.run(question, history: [], client: OllamaClient(), skills: [],
+            balanceOnly: true, infer: { _ in XCTFail(); return Data() }, record: { _ in XCTFail() })
+        XCTAssertEqual(missing, BalanceLookup.unavailable)
     }
 }

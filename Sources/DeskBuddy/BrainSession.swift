@@ -271,6 +271,7 @@ final class BrainSession: @unchecked Sendable {
             guard previousMode != ModelRouter.only, approve(route, text),
                   previousMode == Self.model, !busy else { return false }
         }
+        let lookup = route.skill == BalanceLookup.skill && route.provider == "Ollama"
         let directBalances = route.skill == "myfin-balances"
         if directBalances && (route.provider != "DeskBuddy" || text != "@myfin") { return false }
         let isBrief = route.skill == SkillDefinition.brief
@@ -282,7 +283,7 @@ final class BrainSession: @unchecked Sendable {
                 return false
             }
         }
-        var history: [[String: String]] = (route.isCloud || route.isInvestment || isBrief || directBalances) ? [] : LocalContext.history(messages, prompt: text)
+        var history: [[String: String]] = (route.isCloud || route.isInvestment || isBrief || directBalances || lookup) ? [] : LocalContext.history(messages, prompt: text)
         history.insert(["role":"system", "content": route.isInvestment ? guide : Self.nowStamp() +
             " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. You cannot query bank balances or extension MCP servers in local mode. For bank queries explain this limitation without guessing account data. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
         let id = UUID()
@@ -297,7 +298,7 @@ final class BrainSession: @unchecked Sendable {
         routedIndex = messages.count - 1
         onMessagesChanged?(messages)
         let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
-        let trace = route.isCloud ? nil : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1)
+        let trace = route.isCloud ? nil : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1, balanceOnly: lookup)
         if let trace { lastLocalTrace = trace }
         routedTask = Task { @MainActor [weak self, history, guide] in
             var completed = false
@@ -333,7 +334,7 @@ final class BrainSession: @unchecked Sendable {
                     return
                 }
                 let client = try OllamaClient(model: route.model)
-                if skills.isEmpty {
+                if skills.isEmpty && !lookup {
                     trace?.advance(.chat)
                     try await client.stream(text, history: history) { [weak self] delta in
                         await self?.appendRouted(delta, id: id)
@@ -347,8 +348,8 @@ final class BrainSession: @unchecked Sendable {
                             return try await self.showBalances(id: id, trace: trace)
                         }
                     }
-                    let response = try await LocalAgent.run(text, history: history, client: client, skills: skills,
-                        trace: trace, brief: isBrief, showBalances: balances, didRead: {
+                    let response = try await LocalAgent.run(text, history: lookup ? [] : history, client: client, skills: skills,
+                        trace: trace, brief: isBrief, balanceOnly: lookup, showBalances: balances, didRead: {
                             guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
                             self.messages[index].finishRunningTools(.done)
                             self.onMessagesChanged?(self.messages)

@@ -91,6 +91,15 @@ enum ModelRouter {
             return .turn(ModelRoute(model: "MCP", provider: "DeskBuddy", skill: "mcp-inventory",
                                     reason: "Cấu hình trên máy", allowedSkills: []), question)
         }
+        let noPersonalTools = quoted || question.isEmpty || !pasted.isEmpty ||
+            has(["tóm tắt", "summarize", "transcript", "biên bản", "dịch đoạn", "phụ đề"])
+        if !noPersonalTools, !sensitive, BalanceLookup.matches(question),
+           !has(["phân tích", "đầu tư", "định giá", "cổ phiếu"]) {
+            guard !explicit || tag == "@local" else { return .block("Dùng @local để tra số dư MyFin.") }
+            let model = !explicit && mode == BrainSession.thinkingAlias ? mode : BrainSession.localAlias
+            return .turn(ModelRoute(model: model, provider: "Ollama", skill: BalanceLookup.skill,
+                                    reason: "Tra số dư theo sổ MyFin", allowedSkills: []), question)
+        }
         let candidates = quoted ? [] : LocalSkill.select(question)
         let category: Category
         if has(["báo cáo tài chính", "bctc", "phân tích mã cổ phiếu", "đầu tư", "cổ phiếu", "định giá", "phân tích tài chính", "investment", "stock analysis"]) ||
@@ -142,8 +151,7 @@ enum ModelRouter {
             reason: reason)
         // Hints above choose provider preferences only. The model gets all enabled
         // local capabilities for ordinary typed chat, never documents or cloud turns.
-        let noTools = route.isCloud || finance || quoted || question.isEmpty || !pasted.isEmpty ||
-            has(["tóm tắt", "summarize", "transcript", "biên bản", "dịch đoạn", "phụ đề"])
+        let noTools = route.isCloud || finance || noPersonalTools
         route.allowedSkills = noTools ? [] : LocalSkill.allCases.compactMap { skill in
             guard let definition = try? SkillDefinition.load(skill.rawValue),
                   (try? definition.authorizedTools(defaults)) == [skill] else { return nil }

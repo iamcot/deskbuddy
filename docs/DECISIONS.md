@@ -214,3 +214,7 @@ Lệnh gõ trực tiếp @brief thực thi kế hoạch chỉ đọc đã địn
 ### M8.5 · Số dư MyFin
 
 Lệnh @myfin đi thẳng đến bước duyệt. Chat local cũng có thể đề nghị finance_overview ở bước đầu, không tham số và không kèm tool khác. Mỗi lần duyệt dùng bản cấu hình đã đọc trước khi hỏi. Kiểm tra tools/list và gọi finance_overview với tham số rỗng trong cùng phiên. Chỉ hiển thị tên và số dư trong cửa sổ riêng. Không chuyển kết quả vào model, trace hoặc lịch sử. Quyền này giới hạn lời gọi từ DeskBuddy. Extension là tiến trình do người dùng tin cậy và có thể khởi tạo dữ liệu mặc định khi mở sổ.
+
+### Tra số dư trong chat local
+
+Câu hỏi số dư được nhận diện theo cụm từ, chạy local với một tool và không gửi lịch sử. Nếu Qwen chỉ trả văn bản, bỏ văn bản và đề nghị người dùng duyệt đọc MyFin. Trace phân biệt hai nguồn đề xuất. Thiếu cấu hình hoặc model đề xuất sai tool thì báo chưa xác minh. Các cách hỏi ngoài bộ nhận diện vẫn đi qua chat thông thường.
