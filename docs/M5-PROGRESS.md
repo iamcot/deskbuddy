@@ -93,6 +93,7 @@
 ## M8.5 · MyFin chỉ đọc
 - [x] @myfin mở số dư theo sổ riêng sau khi duyệt finance_overview.
 - [ ] Mac · swift test --filter MyFinTests, thử Hủy và Xem số dư, kiểm tra lịch sử không chứa số tiền.
+- [x] Người dùng xác nhận @myfin chạy trên Mac. Đã nối đề xuất từ Qwen vào cùng bước duyệt.
 - [ ] Đánh giá chọn tool từ câu hỏi tự nhiên.
 - [ ] M8.6–M8.8 · context hội thoại, vòng đời model và MyFin ghi có xác nhận.
 

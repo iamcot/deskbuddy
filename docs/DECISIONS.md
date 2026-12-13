@@ -213,4 +213,4 @@ Lệnh gõ trực tiếp @brief thực thi kế hoạch chỉ đọc đã địn
 
 ### M8.5 · Số dư MyFin
 
-Chỉ lệnh riêng @myfin mới đề nghị chạy extension. Mỗi lần duyệt dùng bản cấu hình đã đọc trước khi hỏi. Kiểm tra tools/list và gọi finance_overview với tham số rỗng trong cùng phiên. Chỉ hiển thị tên và số dư trong cửa sổ riêng. Không chuyển kết quả vào model, trace hoặc lịch sử. Quyền này giới hạn lời gọi từ DeskBuddy. Extension là tiến trình do người dùng tin cậy và có thể khởi tạo dữ liệu mặc định khi mở sổ.
+Lệnh @myfin đi thẳng đến bước duyệt. Chat local cũng có thể đề nghị finance_overview ở bước đầu, không tham số và không kèm tool khác. Mỗi lần duyệt dùng bản cấu hình đã đọc trước khi hỏi. Kiểm tra tools/list và gọi finance_overview với tham số rỗng trong cùng phiên. Chỉ hiển thị tên và số dư trong cửa sổ riêng. Không chuyển kết quả vào model, trace hoặc lịch sử. Quyền này giới hạn lời gọi từ DeskBuddy. Extension là tiến trình do người dùng tin cậy và có thể khởi tạo dữ liệu mặc định khi mở sổ.

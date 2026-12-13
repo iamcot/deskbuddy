@@ -271,24 +271,8 @@ final class BrainSession: @unchecked Sendable {
             guard previousMode != ModelRouter.only, approve(route, text),
                   previousMode == Self.model, !busy else { return false }
         }
-        let financeServer: MCPManager.Server?
-        if route.skill == "myfin-balances" {
-            guard route.provider == "DeskBuddy", text == "@myfin",
-                  let server = try? MCPManager.configured("myfin") else {
-                onError?("Kiểm tra cấu hình MyFin stdio trong Extensions.")
-                return false
-            }
-            let alert = NSAlert()
-            alert.messageText = "Xem số dư theo sổ MyFin?"
-            alert.informativeText = "Chạy extension myfin tại " + server.executable.path +
-                " và gọi finance_overview một lần. Chỉ tiếp tục nếu bạn tin cậy cấu hình này. Số dư sẽ hiện riêng trên máy."
-            alert.addButton(withTitle: "Hủy")
-            alert.addButton(withTitle: "Xem số dư")
-            guard alert.runModal() == .alertSecondButtonReturn, !busy else { return false }
-            financeServer = server
-        } else {
-            financeServer = nil
-        }
+        let directBalances = route.skill == "myfin-balances"
+        if directBalances && (route.provider != "DeskBuddy" || text != "@myfin") { return false }
         let isBrief = route.skill == SkillDefinition.brief
         if isBrief {
             guard !route.isCloud, text == "@brief",
@@ -298,7 +282,7 @@ final class BrainSession: @unchecked Sendable {
                 return false
             }
         }
-        var history: [[String: String]] = (route.isCloud || route.isInvestment || isBrief || financeServer != nil) ? [] : LocalContext.history(messages, prompt: text)
+        var history: [[String: String]] = (route.isCloud || route.isInvestment || isBrief || directBalances) ? [] : LocalContext.history(messages, prompt: text)
         history.insert(["role":"system", "content": route.isInvestment ? guide : Self.nowStamp() +
             " You are Cotlet in text-only mode. No tools, live data or reminders are available. Never claim actions. You cannot query bank balances or extension MCP servers in local mode. For bank queries explain this limitation without guessing account data. Reply in the user's language. " + OllamaClient.evidenceRule], at: 0)
         let id = UUID()
@@ -333,32 +317,12 @@ final class BrainSession: @unchecked Sendable {
                     self?.endRouted(id, error: nil)
                     return
                 }
-                if let financeServer, let self {
-                    guard self.routedTurn == id, let i = self.routedIndex else { return }
-                    trace?.advance(.execution)
-                    self.messages[i].toolCalls.append(ToolCall(name: "mcp__myfin__finance_overview", argSummary: "", status: .running))
-                    self.onMessagesChanged?(self.messages)
-                    do {
-                        let balances = try await MCPManager.balances(financeServer)
-                        guard !Task.isCancelled, self.routedTurn == id else { return }
-                        completed = true
-                        self.appendRouted("Đã mở số dư theo sổ MyFin trong cửa sổ riêng.", id: id)
-                        self.endRouted(id, error: nil)
-                        let result = NSAlert()
-                        result.messageText = "MyFin · Số dư theo sổ (VND)"
-                        result.informativeText = "Dữ liệu có thể khác số dư ngân hàng hiện tại."
-                        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 180))
-                        scroll.hasVerticalScroller = true
-                        let view = NSTextView(frame: scroll.contentView.bounds)
-                        view.isEditable = false
-                        view.isVerticallyResizable = true
-                        view.string = balances
-                        scroll.documentView = view
-                        result.accessoryView = scroll
-                        result.runModal()
-                    } catch {
-                        self.endRouted(id, error: "Không đọc được số dư từ MyFin. Kiểm tra extension và finance_overview.")
-                    }
+                if directBalances {
+                    guard let self else { return }
+                    let response = try await self.showBalances(id: id, trace: trace)
+                    completed = true
+                    self.appendRouted(response, id: id)
+                    self.endRouted(id, error: nil)
                     return
                 }
                 if route.skill == "mcp-inventory" {
@@ -375,8 +339,16 @@ final class BrainSession: @unchecked Sendable {
                         await self?.appendRouted(delta, id: id)
                     }
                 } else {
+                    var balances: (@MainActor () async throws -> String)?
+                    if !isBrief, route.provider == "Ollama", !route.isInvestment,
+                       !ModelRouter.sensitive(text), (try? MCPManager.configured("myfin")) != nil {
+                        balances = { [weak self] in
+                            guard let self else { throw CancellationError() }
+                            return try await self.showBalances(id: id, trace: trace)
+                        }
+                    }
                     let response = try await LocalAgent.run(text, history: history, client: client, skills: skills,
-                        trace: trace, brief: isBrief, didRead: {
+                        trace: trace, brief: isBrief, showBalances: balances, didRead: {
                             guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
                             self.messages[index].finishRunningTools(.done)
                             self.onMessagesChanged?(self.messages)
@@ -390,6 +362,8 @@ final class BrainSession: @unchecked Sendable {
                 }
                 completed = true
                 self?.endRouted(id, error: nil)
+            } catch is MCPManager.Failure {
+                self?.endRouted(id, error: "Không đọc được số dư từ MyFin. Kiểm tra extension và finance_overview.")
             } catch let issue as LocalAgent.LoopFailure {
                 let reason: String
                 switch issue {
@@ -412,6 +386,43 @@ final class BrainSession: @unchecked Sendable {
             }
         }
         return true
+    }
+
+    @MainActor
+    private func showBalances(id: UUID, trace: LocalTurnTrace?) async throws -> String {
+        guard routedTurn == id, let i = routedIndex else { throw CancellationError() }
+        let server = try MCPManager.configured("myfin")
+        let alert = NSAlert()
+        alert.messageText = "Xem số dư theo sổ MyFin?"
+        alert.informativeText = "Chạy extension myfin tại " + server.executable.path +
+            " và gọi finance_overview một lần. Chỉ tiếp tục nếu bạn tin cậy cấu hình này. Số dư sẽ hiện riêng trên máy."
+        alert.addButton(withTitle: "Hủy")
+        alert.addButton(withTitle: "Xem số dư")
+        guard alert.runModal() == .alertSecondButtonReturn else { return "Đã hủy xem số dư." }
+        try Task.checkCancellation()
+        guard routedTurn == id else { throw CancellationError() }
+        trace?.advance(.execution)
+        messages[i].toolCalls.append(ToolCall(name: "mcp__myfin__finance_overview", argSummary: "", status: .running))
+        onMessagesChanged?(messages)
+        let balances: String
+        do { balances = try await MCPManager.balances(server) }
+        catch { throw MCPManager.Failure.rejected }
+        guard !Task.isCancelled, routedTurn == id else { throw CancellationError() }
+        messages[i].finishRunningTools(.done)
+        onMessagesChanged?(messages)
+        let result = NSAlert()
+        result.messageText = "MyFin · Số dư theo sổ (VND)"
+        result.informativeText = "Dữ liệu có thể khác số dư ngân hàng hiện tại."
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 180))
+        scroll.hasVerticalScroller = true
+        let view = NSTextView(frame: scroll.contentView.bounds)
+        view.isEditable = false
+        view.isVerticallyResizable = true
+        view.string = balances
+        scroll.documentView = view
+        result.accessoryView = scroll
+        result.runModal()
+        return "Đã mở số dư theo sổ MyFin trong cửa sổ riêng."
     }
 
     @MainActor

@@ -75,7 +75,7 @@ enum LocalAgent {
     enum LoopFailure: Error { case repeated, limit, mixedWrite, malformed }
 
     static func body(client: OllamaClient, prompt: String, skills: [LocalSkill],
-                     history: [[String:String]], exchanges: [Exchange] = [], now: Date = Date(), workflow: SkillDefinition? = nil) throws -> Data {
+                     history: [[String:String]], exchanges: [Exchange] = [], now: Date = Date(), workflow: SkillDefinition? = nil, offerBalances: Bool = false) throws -> Data {
         let policy = BrainSession.nowStamp(now) + """
          You are Cotlet. Use the supplied read tools for personal records, including unfinished work and availability.
          Never answer about current records from memory. Use one tool per step. Read both sources when needed.
@@ -107,7 +107,16 @@ enum LocalAgent {
             throw LocalCall.Problem.invalid
         }
         body["messages"] = messages
-        if !skills.isEmpty { body["tools"] = skills.map { $0.schema } }
+        var tools = skills.map { $0.schema }
+        if offerBalances && workflow == nil && exchanges.isEmpty && !skills.isEmpty {
+            let function: [String: Any] = [
+                "name": "finance_overview",
+                "description": "Show personal bank account balances from MyFin in a private window. Use alone for balance questions, e.g. số dư tài khoản. Never for investment advice or transfers.",
+                "parameters": ["type": "object", "properties": [String:String](), "additionalProperties": false] as [String:Any]
+            ]
+            tools.append(["type":"function", "function":function])
+        }
+        if !tools.isEmpty { body["tools"] = tools }
         return try JSONSerialization.data(withJSONObject: body)
     }
 
@@ -115,6 +124,7 @@ enum LocalAgent {
     static func run(_ prompt: String, history: [[String:String]], client: OllamaClient,
                     skills: [LocalSkill], trace: LocalTurnTrace? = nil,
                     brief: Bool = false,
+                    showBalances: (@MainActor () async throws -> String)? = nil,
                     didRead: () -> Void = {},
                     infer: (@MainActor (Data) async throws -> Data)? = nil,
                     read: (@MainActor (LocalCall) async throws -> String)? = nil,
@@ -142,7 +152,7 @@ enum LocalAgent {
             } else {
                 trace?.advance(exchanges.isEmpty ? .selection : .synthesis)
                 let request = try body(client: client, prompt: brief ? "Tổng hợp lịch hôm nay và công việc đang mở." : prompt,
-                                       skills: offered, history: brief ? [] : history, exchanges: exchanges, now: now, workflow: workflow)
+                                       skills: offered, history: brief ? [] : history, exchanges: exchanges, now: now, workflow: workflow, offerBalances: showBalances != nil)
                 let data: Data
                 if let infer { data = try await infer(request) }
                 else { data = try await client.agentResponse(request, limit: remaining) }
@@ -159,6 +169,12 @@ enum LocalAgent {
             }
             trace?.advance(.validation)
             guard exchanges.count + proposals.count <= maxReads else { throw LoopFailure.limit }
+            if proposals.contains(where: { $0.name == "finance_overview" }) {
+                guard let showBalances, !brief, !offered.isEmpty, exchanges.isEmpty,
+                      proposals.count == 1, proposals[0].arguments.isEmpty else { throw LocalCall.Problem.denied }
+                trace?.advance(.approval)
+                return try await showBalances()
+            }
             if proposals.contains(where: { $0.name == LocalSkill.reminder.rawValue }) {
                 guard proposals.count == 1, exchanges.isEmpty, offered.contains(.reminder)
                 else { throw LoopFailure.mixedWrite }
