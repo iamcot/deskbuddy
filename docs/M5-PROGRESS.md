@@ -166,7 +166,7 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 ## Phân loại và MCP local
 - [x] Dùng model phân loại, nhận nhãn sửa từ cloud sau duyệt và gợi ý cho câu trùng.
 - [x] Khám phá MCP stdio cho lượt local trong cả Auto và chế độ local cố định.
-- [ ] Mac · DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter AutoClassifierTests
+- [x] Mac · DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter AutoClassifierTests
 - [ ] Thử chat thứ Sáu, thị trường tuần trước, kiểm tra tool và mốc thời gian nguồn. Thử từ chối fallback, kiểm tra Local Only.
 
 - [x] Thêm xếp hạng tool local, cache và mở rộng danh sách khi thiếu.
@@ -183,8 +183,8 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 
 ### Auto · đầu tư qua Claude
 - [x] Cho Claude gọi trực tiếp bốn tool thị trường qua tiến trình MCP riêng sau khi duyệt. Không dùng Qwen tổng hợp trung gian.
-- [ ] Build lại trên Mac và chạy `DESKBUDDY_MARKET_BRIDGE="$PWD/DeskBuddy.app/Contents/MacOS/DeskBuddy" DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter 'MarketBridgeTests|AutoClassifierTests'`. Bài kiểm tra kết nối chỉ đọc tools/list, không gọi Claude.
+- [x] Mac · Đã kiểm tra MarketBridgeTests và AutoClassifierTests ở hai lượt riêng. Bài kiểm tra kết nối chỉ đọc tools/list, không gọi Claude.
 - [ ] Kiểm tra Auto với câu hỏi chọn mã, duyệt cloud và xác nhận tên tool thực thi trên UI. Thử hủy, Local Only và lượt có tệp.
 
 - [x] Mac 13:33 · MarketBridgeTests 4/4, gồm discovery thật 1,278 s. Chưa gọi Claude.
-- [ ] Chạy lại AutoClassifierTests sau khi tách yêu cầu chọn cổ phiếu thành trường riêng trong cùng một lần phân loại. Lần 13:33 nhận market thay vì investment cho câu hỏi gồm hai ý.
+- [x] Mac 13:37 · AutoClassifierTests 6/6. Qwen phân loại đúng 8/8 câu trong 2,487 s (trung bình 311 ms/câu), gồm câu hỏi tổng kết thị trường kèm chọn mã. Chưa tính thời gian MCP và sinh câu trả lời.
