@@ -90,7 +90,8 @@ extension LocalCatalog {
         let market = intent == "market" || intent == "historicalMarket"
         let review = intent == "meetingReview"
         var records = MeetingReview()
-        let needsSource = review || intent == "teams" || market
+        let needsSource = review || intent == "teams" || market ||
+            intent == LocalSkill.tasks.rawValue || intent == LocalSkill.calendar.rawValue
         var needsLatest = intent == "market"
         let system = BrainSession.nowStamp() + """
          You are Cotlet. Answer in the user's language. Use tools for current or personal facts. Independent read calls may be grouped. Request writes separately.
@@ -205,7 +206,9 @@ extension LocalCatalog {
                     guard let name = (call["function"] as? [String:Any])?["name"] as? String else { return false }
                     return !active.contains(name)
                 }
-                if requested || (calls.isEmpty && seen.isEmpty) || outside {
+                // A text reply alone is not a request to replay all schemas.
+                if requested || outside {
+                    trace?.expanded(requested: requested)
                     offered = all
                     messages[0]["content"] = policy
                     continue

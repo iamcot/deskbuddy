@@ -33,6 +33,25 @@ final class ToolShortlistTests: XCTestCase {
     }
 
     @MainActor
+    func testTextReplyDoesNotReplayEntireCatalog() async throws {
+        let catalog = try fixture()
+        let trace = LocalTurnTrace(model: "qwen3:30b-instruct", skills: [], historyCount: 18)
+        trace.route("otherTool")
+        var sizes = [Int]()
+        let answer = try await catalog.run("test", history: [], client: OllamaClient(), guide: "",
+            intent: "otherTool", trace: trace, shortlist: ["test_1"], infer: { payload in
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String:Any])
+                sizes.append((body["tools"] as? [Any])?.count ?? 0)
+                return Data(#"{"done":true,"message":{"content":"OK"}}"#.utf8)
+            }, execute: { _, _ in XCTFail(); return "" },
+            record: { _ in XCTFail() }, done: {}, balances: { XCTFail(); return "" })
+        XCTAssertEqual(answer, "OK")
+        XCTAssertEqual(sizes, [1])
+        XCTAssertTrue(trace.report.contains("otherTool"))
+        XCTAssertFalse(trace.report.contains("Mở rộng"))
+    }
+
+    @MainActor
     func testExpansionBeforeExecution() async throws {
         let catalog = try fixture()
         var sizes = [Int]()

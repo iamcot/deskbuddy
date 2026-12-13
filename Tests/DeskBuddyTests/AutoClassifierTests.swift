@@ -105,6 +105,7 @@ final class AutoClassifierTests: XCTestCase {
                                ("Chọn giúp vài cổ phiếu đáng theo dõi và tổng kết phiên hôm qua.", .investment),
                                ("Tổng kết thị trường tuần qua, không cần đề xuất cổ phiếu.", .market),
                                ("techcom còn nhiêu tiền đó ?", .balance),
+                               ("mà sao bạn trả lời chậm vậy", .general),
                                ("xin chào", .general), ("ủa sao lâu dợ", .general)] {
             let result = try await AutoClassifier.classify(text)
             XCTAssertEqual(result, intent, text)

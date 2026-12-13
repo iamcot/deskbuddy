@@ -191,3 +191,5 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [x] Mac 14:06 · MarketDateTests 3/3. Người dùng xác nhận Auto đã chọn Opus và trả lời được câu hỏi chọn mã.
 - [x] Bổ sung phân loại meetingReview, lọc đầu việc theo ngày họp trong SQLite và trình bày bản ghi MCP trực tiếp khi có cả lịch và đầu việc. Đã kiểm tra biên ngày giờ Việt Nam bằng dữ liệu giả.
 - [ ] M5 · Kiểm tra Qwen chọn lịch tuần sau và đầu việc tuần vừa rồi trong cùng một lượt. Đo thời gian xử lý trong Trace lượt local gần nhất.
+- [x] Hiện tin tạm khi nhấn Enter, giữ bản nháp mới khi phân loại. Bỏ lần gửi lại toàn bộ schema chỉ vì model trả lời bằng chữ. Trace ghi nhóm yêu cầu và lý do mở rộng.
+- [ ] M5 · Đo lại câu hỏi về tốc độ trả lời. Kiểm tra nhập tiếp khi đang phân loại và hủy duyệt cloud. Mốc cũ 1.755 ms với 8 tool rồi 9.280 ms với 49 tool.

@@ -75,6 +75,18 @@ final class LocalTurnTrace {
         DiagLog.write("brain", line)
     }
 
+    func route(_ skill: String) {
+        guard !finished else { return }
+        if AutoClassifier.Intent(rawValue: skill) != nil || LocalSkill(rawValue: skill) != nil {
+            rows.append("Nhóm yêu cầu · " + skill)
+        }
+    }
+
+    func expanded(requested: Bool) {
+        guard !finished else { return }
+        rows.append(requested ? "Mở rộng · model yêu cầu thêm tool" : "Mở rộng · tool ngoài nhóm")
+    }
+
     func catalog(_ count: Int) {
         if rows.indices.contains(2) { rows[2] = "Danh sách MCP · " + String(count) + " tool" }
     }

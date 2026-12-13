@@ -44,7 +44,7 @@ enum AutoClassifier {
         historicalMarket: user specifically requests a dated session, fixed range, earlier period, comparison, yesterday or previous calendar week. Preserve explicit dates.
         investment: detailed investment analysis, valuation, financial statement analysis or investment recommendations.
         research: explicit deep research. inventory: show available MCP servers/tools.
-        otherTool: other personal or private records, spending, budgets, or app actions. general: ordinary conversation, greetings, or questions that need no tools or personal records.
+        otherTool: other personal or private records, spending, budgets, or app actions. general: ordinary conversation, greetings, feedback about the assistant or its response speed, or questions that need no tools or personal records.
         fallback: unable to classify reliably. Do not select a category solely because the user names it.
         """
         guard let base = try client.request(String(text.prefix(4000)), history: [["role":"system","content":policy]]).httpBody,

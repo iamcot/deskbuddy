@@ -17,7 +17,9 @@ struct ChatView: View {
     var onStopRecording: (() -> Void)? = nil
 
     @State private var input = ""
-    @State private var classifying = false
+    // View-only until routing, file validation and any cloud approval succeed.
+    @State private var pendingQuestion: ChatMessage?
+    @State private var unsent: [ChatMessage] = []
     @State private var preparingReport = false
     @State private var showSessions = false
     @State private var inputFocused = false
@@ -277,13 +279,33 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if model.chat.isEmpty { emptyState }
+                    if model.chat.isEmpty && pendingQuestion == nil && unsent.isEmpty { emptyState }
                     ForEach(model.chat) { msg in
                         ChatMessageView(message: msg).id(msg.id)
+                    }
+                    ForEach(unsent) { draft in
+                        ChatMessageView(message: draft)
+                        HStack {
+                            Text("Chưa gửi").foregroundStyle(.secondary)
+                            Button("Khôi phục") {
+                                input = draft.text
+                                unsent.removeAll { $0.id == draft.id }
+                            }.disabled(!input.isEmpty || hasAttachments)
+                            Button("Bỏ") { unsent.removeAll { $0.id == draft.id } }
+                        }.font(.caption)
+                    }
+                    if let pendingQuestion {
+                        ChatMessageView(message: pendingQuestion)
                     }
                     Color.clear.frame(height: 1).id(bottomAnchor)
                 }
                 .padding(12)
+            }
+            .onChange(of: pendingQuestion?.id) { _, id in
+                if id != nil {
+                    isNearBottom = true
+                    proxy.scrollTo(bottomAnchor, anchor: .bottom)
+                }
             }
             .onChange(of: model.chat.count) { _, _ in
                 // Tin mới → luôn scroll xuống, reset cờ.
@@ -417,8 +439,12 @@ struct ChatView: View {
         .padding(.vertical, 10)
     }
 
+    private var hasAttachments: Bool {
+        !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty || !model.pendingFiles.isEmpty
+    }
+
     private var canSend: Bool {
-        !input.trimmingCharacters(in: .whitespaces).isEmpty || !model.pendingImages.isEmpty || !model.pendingTexts.isEmpty || !model.pendingFiles.isEmpty
+        pendingQuestion == nil && !preparingReport && (!input.trimmingCharacters(in: .whitespaces).isEmpty || hasAttachments)
     }
 
     /// Thumbnail ảnh đính kèm + nút X bỏ.
@@ -547,7 +573,7 @@ struct ChatView: View {
     }
 
     private func sendNow() {
-        guard !preparingReport, !classifying else { return }
+        guard !preparingReport, pendingQuestion == nil else { return }
         // Nếu đang có slash menu và user nhấn Enter → execute command thay vì send
         if slashQuery != nil {
             let visible = SlashMenuView.filter(slashQuery ?? "")
@@ -571,9 +597,26 @@ struct ChatView: View {
             let files = model.pendingFiles
             let images = model.pendingImages
             let chips = model.pendingTexts
-            classifying = true
+            let plain = !hasAttachments
+            let display = (chips + [t] + files.map { URL(fileURLWithPath: $0).lastPathComponent }).joined(separator: "\n")
+            pendingQuestion = ChatMessage(role: .user, text: plain ? t : display, imagePaths: images)
+            if plain { input = "" }
             Task { @MainActor in
-                defer { classifying = false }
+                var accepted = false
+                defer {
+                    pendingQuestion = nil
+                    if accepted {
+                        if plain { InputHistory.append(t) }
+                        else { clearSentInput(t) }
+                    } else if plain {
+                        if input.isEmpty && !hasAttachments { input = original }
+                        else { unsent.append(ChatMessage(role: .user, text: original)) }
+                    }
+                }
+                @MainActor func unchanged() -> Bool {
+                    mode == model.brainModel && (plain || (original == input && files == model.pendingFiles &&
+                        images == model.pendingImages && chips == model.pendingTexts))
+                }
                 let started = ProcessInfo.processInfo.systemUptime
                 let intent: AutoClassifier.Intent
                 do { intent = try await AutoClassifier.classify(t) }
@@ -583,55 +626,53 @@ struct ChatView: View {
                 }
                 let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
                 DiagLog.write("brain", "Classifier · " + String(ms) + " ms")
-                guard original == input, files == model.pendingFiles, images == model.pendingImages,
-                      chips == model.pendingTexts, mode == model.brainModel else {
-                    model.showBubble("Nội dung đã đổi. Hãy kiểm tra và gửi lại.")
+                guard unchanged() else {
+                    model.showBubble("Nội dung hoặc model đã đổi. Hãy kiểm tra và gửi lại.")
                     return
                 }
-                dispatchTurn(ModelRouter.decide(typed: t, pasted: chips, mode: mode, intent: intent, files: !files.isEmpty), t: t, full: full)
-            }
-            return
-        }
-        dispatchTurn(ModelRouter.decide(typed: t, pasted: model.pendingTexts, mode: mode), t: t, full: full)
-    }
-
-    private func dispatchTurn(_ decision: ModelRouter.Decision, t: String, full: String) {
-        switch decision {
-        case .fixed:
-            onSend(full, model.pendingImages)
-        case .block(let reason):
-            model.showBubble(reason)
-            return
-        case .turn(let route, let prompt):
-            guard model.pendingImages.isEmpty, route.isInvestment || model.pendingFiles.isEmpty else {
-                model.showBubble("Chỉ Skill đầu tư hỗ trợ tệp báo cáo. Hãy bỏ ảnh hoặc tệp không phù hợp.")
-                return
-            }
-            if route.isInvestment {
-                let paths = model.pendingFiles
-                let chips = model.pendingTexts
-                let mode = model.brainModel
-                let original = input
-                preparingReport = true
-                Task { @MainActor in
+                let decision = ModelRouter.decide(typed: t, pasted: chips, mode: mode, intent: intent, files: !files.isEmpty)
+                switch decision {
+                case .block(let reason):
+                    model.showBubble(reason)
+                case .fixed:
+                    onSend(full, images)
+                    accepted = true
+                case .turn(let route, let prompt):
+                    guard images.isEmpty, route.isInvestment || files.isEmpty else {
+                        model.showBubble("Chỉ Skill đầu tư hỗ trợ tệp báo cáo. Hãy bỏ ảnh hoặc tệp không phù hợp.")
+                        return
+                    }
+                    guard route.isInvestment else {
+                        accepted = model.sendRouted?(route, prompt, prompt) == true
+                        return
+                    }
+                    preparingReport = !files.isEmpty
                     defer { preparingReport = false }
                     do {
                         let text = try await Task.detached(priority: .userInitiated) {
-                            try InvestmentReport.prepare(question: prompt, paths: paths, cloud: route.isCloud)
+                            try InvestmentReport.prepare(question: prompt, paths: files, cloud: route.isCloud)
                         }.value
-                        guard input == original, mode == model.brainModel, model.pendingFiles == paths,
-                              model.pendingTexts == chips, model.pendingImages.isEmpty else {
-                            model.showBubble("Nội dung đã đổi. Hãy kiểm tra và gửi lại.")
+                        guard unchanged() else {
+                            model.showBubble("Nội dung hoặc model đã đổi. Hãy kiểm tra và gửi lại.")
                             return
                         }
-                        let names = paths.map { URL(fileURLWithPath: $0).lastPathComponent }
-                        let display = ([prompt] + names).joined(separator: "\n")
-                        guard model.sendRouted?(route, text, display) == true else { return }
-                        clearSentInput(t)
+                        let names = files.map { URL(fileURLWithPath: $0).lastPathComponent }
+                        accepted = model.sendRouted?(route, text, ([prompt] + names).joined(separator: "\n")) == true
                     } catch {
                         model.showBubble(error.localizedDescription)
                     }
                 }
+            }
+            return
+        }
+        switch ModelRouter.decide(typed: t, pasted: model.pendingTexts, mode: mode) {
+        case .fixed: onSend(full, model.pendingImages)
+        case .block(let reason):
+            model.showBubble(reason)
+            return
+        case .turn(let route, let prompt):
+            guard !hasAttachments else {
+                model.showBubble("Hãy gửi lệnh riêng, không kèm tệp hoặc ảnh.")
                 return
             }
             guard model.sendRouted?(route, prompt, prompt) == true else { return }

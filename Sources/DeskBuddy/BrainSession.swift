@@ -303,6 +303,7 @@ final class BrainSession: @unchecked Sendable {
         onMessagesChanged?(messages)
         let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
         let trace = route.isCloud ? nil : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1, balanceOnly: lookup)
+        trace?.route(route.skill)
         if let trace { lastLocalTrace = trace }
         routedTask = Task { @MainActor [weak self, history, guide, route] in
             var completed = false
