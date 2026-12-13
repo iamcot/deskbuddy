@@ -175,3 +175,8 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 ### Benchmark trên M5 · 13/12
 - [x] 27 tool DeskBuddy + 23 MyFin, 49 khả dụng. Teams full 8,83 s, short 1,41 s nhưng chọn nhầm lịch 2/2. Market full 8,94 s, short 1,86 s. Chỉ đo đề xuất đầu tiên. Phân nhóm lần đầu tốn thêm 1,89–2,00 s.
 - [ ] Đo lại sau khi đổi sang tên tool, kiểm tra nguồn đầu tiên, và kiểm tra tổng hợp hai nguồn MyFin với dữ liệu giả.
+
+### M5 Pro · lượt đo 13:17
+- [x] Teams chọn read_teams_today 2/2 với 6 tool, trung bình 1,46 s so với 9,00 s. Market chọn get_market_snapshot 2/2 với 8 tool, 2,22 s so với 9,19 s. Lần phân nhóm đầu tốn thêm 1,99 s và 2,85 s.
+- [x] Sửa trình xử lý để nhận nhóm tool đọc độc lập. Thêm kiểm thử hai nguồn, trùng lệnh và nhóm có thao tác ghi.
+- [ ] Chạy lại ToolShortlistTests/testMarketFollowup trên M5 sau lỗi malformed. Số đo trên chỉ gồm bước chọn nguồn đầu tiên.

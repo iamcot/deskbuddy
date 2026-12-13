@@ -14,6 +14,11 @@ struct LocalCatalog {
                         "teams_find","list_meetings","get_transcript","search_meetings",
                         "get_meeting_actions","get_version"].contains(id.name)
         }
+        var marketRead: Bool {
+            id.server == "myfin" && ["get_market_snapshot","get_live_market","get_company_analysis",
+                "get_symbol_analysis","get_screener","get_longterm_list","get_signal_performance","myfin_version"].contains(id.name)
+        }
+
         func schema() throws -> [String:Any] {
             let function: [String:Any] = ["name":alias, "description":tool.description,
                 "parameters":try JSONSerialization.jsonObject(with: tool.inputSchema)]
@@ -83,7 +88,7 @@ extension LocalCatalog {
         guard client.isLocalEndpoint, !entries.isEmpty else { throw LocalCall.Problem.unavailable }
         let needsSource = ["teams","market"].contains(intent)
         let system = BrainSession.nowStamp() + """
-         You are Cotlet. Answer in the user's language. Call one tool per step for current or personal facts.
+         You are Cotlet. Answer in the user's language. Use tools for current or personal facts. Independent read calls may be grouped. Request writes separately.
          Use read_teams_today with since yyyy-MM-dd for a Teams chat digest from a given day, even if the user just says chat.
          Calendar entries are not chat messages. For a cross-chat request use a message digest, not a schedule.
          For one past day filter the results to that date. Use get_saved_chat for archived conversations.
@@ -120,7 +125,7 @@ extension LocalCatalog {
                 options["temperature"] = 0
                 body["options"] = options
             }
-            let active = step < 6 && !finishOnly ? offered : []
+            let active = step < 6 && seen.count < 6 && !finishOnly ? offered : []
             if !active.isEmpty { body["tools"] = try active.compactMap { try entries[$0]?.schema() } }
             let payload = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
             let start = ProcessInfo.processInfo.systemUptime
@@ -132,11 +137,16 @@ extension LocalCatalog {
                   reply["done"] as? Bool == true, reply["done_reason"] as? String != "length",
                   let message = reply["message"] as? [String:Any] else { throw LocalAgent.LoopFailure.malformed }
             trace?.request(count: active.count, total: all.count, bytes: payload.count, start: start)
-            let calls = message["tool_calls"] as? [[String:Any]] ?? []
+            guard let calls = (message["tool_calls"] ?? []) as? [[String:Any]] else {
+                throw Self.invalidBatch("tool_calls shape")
+            }
             if step < 5 && !active.isEmpty && active.count < all.count {
-                let proposed = (calls.first?["function"] as? [String:Any])?["name"] as? String
+                let outside = calls.contains { call in
+                    guard let name = (call["function"] as? [String:Any])?["name"] as? String else { return false }
+                    return !active.contains(name)
+                }
                 let requested = (message["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) == expand
-                if requested || (calls.isEmpty && seen.isEmpty) || (proposed.map { !active.contains($0) } ?? false) {
+                if requested || (calls.isEmpty && seen.isEmpty) || outside {
                     offered = all
                     messages[0]["content"] = policy
                     continue
@@ -152,58 +162,109 @@ extension LocalCatalog {
                 }
                 return try OllamaClient.parse(data, status: 200, filterQwen: client.needsQwenFilter).message.content
             }
-            guard !finishOnly, step < 6, calls.count == 1, let function = calls[0]["function"] as? [String:Any],
-                  let name = function["name"] as? String, active.contains(name), let entry = entries[name],
-                  var args = function["arguments"] as? [String:Any] else { throw LocalAgent.LoopFailure.malformed }
-            let id = entry.id
-            if entry.bundled && id.name == "add_task" {
-                guard seen.isEmpty, let strings = args as? [String:String] else { throw LocalAgent.LoopFailure.mixedWrite }
-                let call = LocalCall(name: id.name, arguments: strings)
-                _ = try call.validated(for: [.reminder])
-                return try await LocalAgent.confirmReminder(call, prompt: prompt, skills: [.reminder], trace: trace,
-                                                            record: { record($0.name) })
+            guard !finishOnly, step < 6, calls.count <= 6 - seen.count else { throw LocalAgent.LoopFailure.limit }
+            let firstAction = seen.isEmpty
+            let batch = try validate(calls, active: active, seen: &seen)
+            let normalized: [[String:Any]] = batch.map { proposal in
+                ["function":["name":proposal.entry.alias, "arguments":proposal.args] as [String:Any]]
             }
-            if id.server == "myfin" && id.name == "finance_overview" && args.isEmpty {
-                return try await balances()
+            messages.append(["role":"assistant","content":"","tool_calls":normalized])
+            for (index, proposal) in batch.enumerated() {
+                let entry = proposal.entry
+                let id = entry.id
+                let name = entry.alias
+                let args = proposal.args
+                let encoded = proposal.encoded
+                if entry.bundled && id.name == "add_task" {
+                    guard firstAction, let strings = args as? [String:String] else { throw LocalAgent.LoopFailure.mixedWrite }
+                    let call = LocalCall(name: id.name, arguments: strings)
+                    _ = try call.validated(for: [.reminder])
+                    return try await LocalAgent.confirmReminder(call, prompt: prompt, skills: [.reminder], trace: trace,
+                                                                record: { record($0.name) })
+                }
+                if id.server == "myfin" && id.name == "finance_overview" && args.isEmpty {
+                    return try await balances()
+                }
+                if !entry.automatic && !entry.marketRead {
+                    trace?.advance(.approval)
+                    let alert = NSAlert()
+                    alert.messageText = "Cho phép gọi " + name + "?"
+                    alert.informativeText = "Kết quả sẽ được gửi cho Ollama trên máy.\n" + String(decoding: encoded, as: UTF8.self)
+                    alert.addButton(withTitle: "Hủy")
+                    alert.addButton(withTitle: "Cho phép một lần")
+                    guard alert.runModal() == .alertSecondButtonReturn else { return "Đã hủy yêu cầu gọi " + name + "." }
+                    finishOnly = true
+                }
+                try Task.checkCancellation()
+                trace?.advance(.execution)
+                record(name)
+                let text: String
+                do {
+                    if let execute { text = try await execute(entry, encoded) }
+                    else { text = try await MCPManager.invoke(entry.server, tool: entry.tool, arguments: encoded) }
+                }
+                catch { throw LocalCall.Problem.unavailable }
+                try Task.checkCancellation()
+                done()
+                guard budget > 0 else { throw LocalAgent.LoopFailure.limit }
+                let used = min(budget / (batch.count - index), text.utf8.count)
+                let evidence = String(decoding: text.utf8.prefix(used), as: UTF8.self) +
+                    (used < text.utf8.count ? "\n[Partial result. Tell the user the data was truncated.]" : "")
+                budget -= used
+                finishOnly = finishOnly || budget == 0
+                messages.append(["role":"tool","tool_name":name,"content":evidence])
             }
-            if entry.bundled && id.name == "list_tasks" {
+        }
+        throw LocalAgent.LoopFailure.limit
+    }
+}
+
+extension LocalCatalog {
+    private struct Proposal {
+        let entry: Entry
+        let args: [String:Any]
+        let encoded: Data
+    }
+
+    private static func invalidBatch(_ reason: String) -> LocalAgent.LoopFailure {
+        DiagLog.write("brain", "MCP proposal rejected · " + reason)
+        return .malformed
+    }
+
+    private func validate(_ calls: [[String:Any]], active: [String], seen: inout Set<Data>) throws -> [Proposal] {
+        var batch = [Proposal]()
+        var pending = seen
+        for call in calls {
+            guard let function = call["function"] as? [String:Any],
+                  let name = function["name"] as? String else { throw Self.invalidBatch("function shape") }
+            guard active.contains(name), let entry = entries[name] else { throw Self.invalidBatch("unknown tool") }
+            guard calls.count == 1 || entry.automatic || entry.marketRead else {
+                throw LocalAgent.LoopFailure.mixedWrite
+            }
+            var args: [String:Any]
+            switch function["arguments"] {
+            case let object as [String:Any]: args = object
+            case let json as String:
+                guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String:Any]
+                else { throw Self.invalidBatch("arguments JSON") }
+                args = object
+            case nil, is NSNull:
+                guard entry.automatic || entry.marketRead else { throw Self.invalidBatch("missing arguments") }
+                args = [:]
+            default: throw Self.invalidBatch("arguments shape")
+            }
+            guard let schema = try JSONSerialization.jsonObject(with: entry.tool.inputSchema) as? [String:Any],
+                  (schema["required"] as? [String] ?? []).allSatisfy({ args[$0] != nil && !(args[$0] is NSNull) })
+            else { throw Self.invalidBatch("missing required field") }
+            if entry.bundled && entry.id.name == "list_tasks" {
                 if args.isEmpty { args["status"] = "active" }
                 else if args["status"] as? String == "all" { args.removeValue(forKey: "status") }
             }
             let encoded = try JSONSerialization.data(withJSONObject: args, options: .sortedKeys)
-            guard seen.insert(Data(name.utf8) + encoded).inserted else { throw LocalAgent.LoopFailure.repeated }
-            let marketRead = id.server == "myfin" && ["get_market_snapshot","get_live_market","get_company_analysis",
-                "get_symbol_analysis","get_screener","get_longterm_list","get_signal_performance","myfin_version"].contains(id.name)
-            if !entry.automatic && !marketRead {
-                trace?.advance(.approval)
-                let alert = NSAlert()
-                alert.messageText = "Cho phép gọi " + name + "?"
-                alert.informativeText = "Kết quả sẽ được gửi cho Ollama trên máy.\n" + String(decoding: encoded, as: UTF8.self)
-                alert.addButton(withTitle: "Hủy")
-                alert.addButton(withTitle: "Cho phép một lần")
-                guard alert.runModal() == .alertSecondButtonReturn else { return "Đã hủy yêu cầu gọi " + name + "." }
-                finishOnly = true
-            }
-            try Task.checkCancellation()
-            trace?.advance(.execution)
-            record(name)
-            let text: String
-            do {
-                if let execute { text = try await execute(entry, encoded) }
-                else { text = try await MCPManager.invoke(entry.server, tool: entry.tool, arguments: encoded) }
-            }
-            catch { throw LocalCall.Problem.unavailable }
-            try Task.checkCancellation()
-            done()
-            guard budget > 0 else { throw LocalAgent.LoopFailure.limit }
-            let used = min(budget, text.utf8.count)
-            let evidence = String(decoding: text.utf8.prefix(used), as: UTF8.self) +
-                (used < text.utf8.count ? "\n[Partial result. Tell the user the data was truncated.]" : "")
-            budget -= used
-            finishOnly = finishOnly || budget == 0
-            messages.append(["role":"assistant","content":"","tool_calls":calls])
-            messages.append(["role":"tool","tool_name":name,"content":evidence])
+            guard pending.insert(Data(name.utf8) + encoded).inserted else { throw LocalAgent.LoopFailure.repeated }
+            batch.append(Proposal(entry: entry, args: args, encoded: encoded))
         }
-        throw LocalAgent.LoopFailure.limit
+        seen = pending
+        return batch
     }
 }

@@ -95,13 +95,13 @@ final class ToolShortlistTests: XCTestCase {
                             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String:Any])
                             let message = object["message"] as? [String:Any]
                             let calls = message?["tool_calls"] as? [[String:Any]]
-                            let fn = calls?.first?["function"] as? [String:Any]
-                            print(intent, compact ? "short" : "full", payload.count, "bytes", elapsed,
-                                  "proposal", fn?["name"] as? String ?? "text")
-                            let proposal = fn?["name"] as? String ?? "text"
-                            XCTAssertEqual(calls?.count, 1)
-                            XCTAssertTrue(accepted.contains(proposal), "Unexpected first source for " + intent + ": " + proposal)
-                            if compact { XCTAssertTrue(subset.contains(proposal)) }
+                            let proposals = (calls ?? []).compactMap { ($0["function"] as? [String:Any])?["name"] as? String }
+                            print(intent, compact ? "short" : "full", payload.count, "bytes", elapsed, proposals)
+                            XCTAssertFalse(proposals.isEmpty)
+                            XCTAssertEqual(proposals.count, calls?.count ?? 0)
+                            XCTAssertEqual(proposals.count, Set(proposals).count)
+                            XCTAssertTrue(Set(proposals).isSubset(of: Set(accepted)), "Unexpected source for " + intent)
+                            if compact { XCTAssertTrue(Set(proposals).isSubset(of: Set(subset))) }
                             throw Stop.measured
                         }, execute: { _,_ in XCTFail(); return "" }, record: { _ in XCTFail() },
                         done: {}, balances: { XCTFail(); return "" })
@@ -139,5 +139,48 @@ extension ToolShortlistTests {
                     : #"{"signal_return":0.02,"period":"previous week"}"#
             }, record: { _ in }, done: {}, balances: { XCTFail(); return "" })
         XCTAssertEqual(sources, Set(["get_market_snapshot","get_signal_performance"]))
+    }
+}
+
+extension ToolShortlistTests {
+    @MainActor
+    func testBatchValidatesBeforeReadingAndKeepsBothResults() async throws {
+        let server = MCPManager.Server(name: "myfin", executable: URL(fileURLWithPath: "/dev/null"),
+                                       arguments: [], environment: [:])
+        let names = ["get_market_snapshot", "get_signal_performance", "add_transaction"]
+        let tools = try MCPManager.catalog("myfin") { _ in
+            ["tools":names.map { ["name":$0, "inputSchema":["type":"object"]] as [String:Any] }]
+        }
+        var catalog = LocalCatalog()
+        try catalog.add(server, tools: tools)
+        for second in names {
+            var executed = [String]()
+            var sent = false
+            do {
+                let result = try await catalog.run("test", history: [], client: OllamaClient(), guide: "",
+                    intent: "market", trace: nil, infer: { payload in
+                        if !sent {
+                            sent = true
+                            let calls = [["function":["name":"mcp__myfin__get_market_snapshot","arguments":"{}"]],
+                                         ["function":["name":"mcp__myfin__" + second,"arguments":"{}"]]]
+                            return try JSONSerialization.data(withJSONObject: ["done":true,"message":["tool_calls":calls]] as [String:Any])
+                        }
+                        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String:Any])
+                        let messages = try XCTUnwrap(body["messages"] as? [[String:Any]])
+                        XCTAssertEqual(messages.suffix(2).compactMap { $0["content"] as? String }, Array(names.prefix(2)))
+                        return Data(#"{"done":true,"message":{"content":"OK"}}"#.utf8)
+                    }, execute: { entry, _ in executed.append(entry.id.name); return entry.id.name },
+                    record: { _ in }, done: {}, balances: { XCTFail(); return "" })
+                XCTAssertEqual(second, names[1])
+                XCTAssertEqual(executed, Array(names.prefix(2)))
+                XCTAssertEqual(result, "OK")
+            } catch LocalAgent.LoopFailure.repeated {
+                XCTAssertEqual(second, names[0])
+                XCTAssertTrue(executed.isEmpty)
+            } catch LocalAgent.LoopFailure.mixedWrite {
+                XCTAssertEqual(second, names[2])
+                XCTAssertTrue(executed.isEmpty)
+            }
+        }
     }
 }
