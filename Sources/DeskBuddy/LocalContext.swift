@@ -21,7 +21,7 @@ enum LocalContext {
             case .reminder: topic = "reminder"
             }
         } else {
-            topic = AutoClassifier.Intent(rawValue: route.skill)?.rawValue ?? "otherTool"
+            topic = route.skill.contains("/") ? route.skill : (AutoClassifier.Intent(rawValue: route.skill)?.rawValue ?? "otherTool")
         }
         var text = String(question.text.prefix(240))
         if route.contextScope == .followUp, messages.count >= 4 {

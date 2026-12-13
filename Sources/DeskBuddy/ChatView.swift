@@ -638,7 +638,7 @@ struct ChatView: View {
                 }
                 let routingMode = classification.routingMode(mode, hasReference: previous != nil)
                 let decision = ModelRouter.decide(typed: t, pasted: chips, mode: routingMode,
-                                                  intent: classification.resolved, files: !files.isEmpty)
+                                                  intent: classification.resolved, files: !files.isEmpty, selectedSkill: classification.selectedSkill)
                 switch decision {
                 case .block(let reason):
                     model.showBubble(reason)

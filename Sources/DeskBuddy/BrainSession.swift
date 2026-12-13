@@ -359,10 +359,7 @@ final class BrainSession: @unchecked Sendable {
                     let catalog = try await LocalCatalog.load()
                     trace?.catalog(catalog.entries.count)
                     trace?.advance(.ranking)
-                    let category = route.skill == "historicalMarket" ? "market" : route.skill
-                    let shortlist: [String]?
-                    if category == AutoClassifier.Intent.myfinWrite.rawValue { shortlist = nil }
-                    else { shortlist = try? await catalog.shortlist(intent: category, client: client) }
+                    let shortlist = await catalog.candidates(for: route.skill, client: client)
                     try Task.checkCancellation()
                     let response = try await catalog.run(text, history: history, client: client, guide: guide,
                         intent: route.skill, trace: trace, shortlist: shortlist, snapshot: { summary in

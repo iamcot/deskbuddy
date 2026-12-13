@@ -3,7 +3,7 @@ import Foundation
 struct ModelRoute: Codable, Equatable, Sendable {
     let model: String
     let provider: String
-    let skill: String
+    var skill: String
     let reason: String
     var allowedSkills: [String]? = nil
     var fullLocalMCP: Bool? = nil
@@ -57,7 +57,7 @@ enum ModelRouter {
 
     /// Only typed text can request an override. Pasted chips never participate in classification.
     static func decide(typed: String, pasted: [String], mode: String,
-                       defaults: UserDefaults = .standard, intent: AutoClassifier.Intent? = nil, files: Bool = false) -> Decision {
+                       defaults: UserDefaults = .standard, intent: AutoClassifier.Intent? = nil, files: Bool = false, selectedSkill: String? = nil) -> Decision {
         let first = typed.prefix { !$0.isWhitespace }
         let tag = String(first).lowercased()
         if tag == "@myfin" {
@@ -87,7 +87,12 @@ enum ModelRouter {
         if explicit && question.isEmpty { return .block("Nhập câu hỏi sau tên model.") }
         guard let intent else { return .block("Chưa phân loại được yêu cầu.") }
         let override = explicit ? String(tag.dropFirst()) : nil
-        return AutoClassifier.decision(intent, typed: question, pasted: pasted, files: files,
+        let decision = AutoClassifier.decision(intent, typed: question, pasted: pasted, files: files,
                                        mode: mode, override: override, defaults: defaults)
+        guard intent == .otherTool, let id = selectedSkill, id.contains("/"),
+              case .turn(var route, let prompt) = decision, !route.isCloud, route.fullLocalMCP == true
+        else { return decision }
+        route.skill = id
+        return .turn(route, prompt)
     }
 }

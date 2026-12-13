@@ -91,6 +91,8 @@ final class LocalTurnTrace {
         guard !finished else { return }
         if skill == BalanceLookup.skill {
             rows.append("Nhóm yêu cầu · balance")
+        } else if skill.contains("/") {
+            rows.append("Skill · " + skill)
         } else if AutoClassifier.Intent(rawValue: skill) != nil || LocalSkill(rawValue: skill) != nil {
             rows.append("Nhóm yêu cầu · " + skill)
         }

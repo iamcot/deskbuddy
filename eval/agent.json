@@ -1,0 +1,11 @@
+[
+  {"id":"chat","prompt":"ủa sao lâu dợ","skills":["general"],"provider":"Ollama"},
+  {"id":"stock-recap","prompt":"Chọn giúp vài cổ phiếu đáng theo dõi và tổng kết phiên hôm qua.","skills":["investment-analysis"],"model":"opus"},
+  {"id":"stock-variant","prompt":"Điểm qua thị trường rồi gợi ý cho mình hai mã tiềm năng.","skills":["investment-analysis"],"model":"opus"},
+  {"id":"market","prompt":"Tổng kết thị trường tuần qua, không cần đề xuất cổ phiếu.","skills":["market"],"provider":"Ollama","tool":"mcp__myfin__get_market_snapshot"},
+  {"id":"expense","prompt":"Ghi giúp mình khoản chi cà phê 45k bằng tiền mặt.","skills":["myfinWrite","mcp/myfin"],"provider":"Ollama","tool":"mcp__myfin__add_transaction"},
+  {"id":"watchlist","prompt":"Thêm FPT vào watchlist MyFin.","skills":["myfinWrite","mcp/myfin"],"provider":"Ollama","tool":"mcp__myfin__manage_watchlist","arguments":{"action":"add","symbol":"FPT"}},
+  {"id":"private-card","prompt":"thẻ HSBC đang nợ nhiêu vậy","skills":["myfin-lookup"],"provider":"Ollama"},
+  {"id":"teams","prompt":"ê xem chat hôm thứ 6 có gì cần quan tâm không","skills":["teams"],"provider":"Ollama","tool":"read_teams_today"},
+  {"id":"todos","prompt":"Mình còn việc nào chưa xong?","skills":["list_tasks"],"provider":"Ollama","tool":"list_tasks","arguments":{"status":"active"}}
+]

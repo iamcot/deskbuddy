@@ -9,6 +9,14 @@ if CommandLine.arguments.dropFirst().first == MarketBridge.flag {
     catch { exit(1) }
 }
 
+if CommandLine.arguments.dropFirst().first == "--evaluate-agent" {
+    Task { @MainActor in
+        do { exit(try await AgentEvaluation.run(Array(CommandLine.arguments.dropFirst(2)))) }
+        catch { print("Evaluation failed · \(type(of: error))"); exit(2) }
+    }
+    dispatchMain()
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)   // không hiện ở Dock, chỉ menu bar + nhân vật
 let delegate = AppDelegate()

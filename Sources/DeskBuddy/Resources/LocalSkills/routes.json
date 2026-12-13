@@ -1,0 +1,17 @@
+[
+  {"id":"general","intent":"general","description":"Conversation, feedback on response time, greetings, general knowledge or rewriting previous text without fresh data."},
+  {"id":"teams","intent":"teams","description":"Read work messages, chat by day, Teams catch-up, meetings or transcripts. Includes requests to review chat on a past day.","guide":"For chat by date use read_teams_today with since yyyy-MM-dd. Filter to the requested day. Use get_saved_chat for archived conversations. A calendar is not a chat digest."},
+  {"id":"meetingReview","intent":"meetingReview","description":"Combined schedule AND actions from past meetings, possibly covering different weeks.","guide":"Request list_teams_calendar and get_meeting_actions together with independent date ranges. Use get_saved_calendar only if live calendar is unavailable."},
+  {"id":"get_saved_calendar","intent":"calendar","description":"Calendar, scheduled meetings, availability and date follow-ups."},
+  {"id":"list_tasks","intent":"tasks","description":"Read existing personal to-do items and completion status."},
+  {"id":"add_task","intent":"reminder","description":"Explicit request to create a reminder or personal to-do."},
+  {"id":"myfin-lookup","intent":"balance","description":"Personal bank balance or credit card debt, including corrections referring to the account."},
+  {"id":"myfinWrite","server":"myfin","intent":"myfinWrite","description":"Ghi thu chi, chuyển khoản trong sổ, sửa ngân sách, tài khoản, phân loại, nhập sao kê, ghi nhận mua, thêm hoặc xóa mã trong watchlist.","guide":"Propose one explicitly requested change. Use integer VND and ISO dates. Never invent amounts, IDs, paths or accounts. Omit unspecified fields. Default remember and apply_similar to false and dry_run to true."},
+  {"id":"market","server":"myfin","intent":"market","description":"Read latest market data, watchlist or recent trading week recap without stock recommendations.","guide":"Start with get_market_snapshot({}) without date for the latest session. Use as_of, including Friday on weekends. For comparisons request dated sessions. A single snapshot cannot establish a weekly change. Flag stale data. Do not access personal finances."},
+  {"id":"historicalMarket","server":"myfin","intent":"historicalMarket","description":"Market data for an explicit session, yesterday, fixed range, earlier period or comparison without stock recommendations.","guide":"Preserve requested dates, check source dates and flag gaps. Do not access personal finances."},
+  {"id":"investment-analysis","intent":"investment","description":"Public investment analysis, valuation, financial reports, recommending or choosing stocks to watch, including when combined with any market recap."},
+  {"id":"research","intent":"research","description":"Explicit deep research on a public subject."},
+  {"id":"inventory","intent":"inventory","description":"List MCP servers or capabilities."},
+  {"id":"otherTool","intent":"otherTool","description":"Other local tools, private records or actions. Use for mixed private and public requests."},
+  {"id":"fallback","intent":"fallback","description":"Unclear public request with no matching skill."}
+]

@@ -79,3 +79,11 @@ Lượt 23:45 ngày 13/12/2026, Qwen3 30B Instruct, commit 1cc7750. Hai assertio
 | Chọn giúp vài cổ phiếu đáng theo dõi và tổng kết phiên hôm qua. | operation=task intent=tasks picks=true | tasks | investment |
 
 Ca thứ hai có nhãn mâu thuẫn với dữ liệu công việc riêng tư. Cần kiểm tra cả câu hỏi trộn dữ liệu cá nhân với đầu tư trước khi thay đổi ưu tiên định tuyến cloud.
+
+## M9 · Đánh giá agent bằng Ollama
+
+Chạy từ thư mục repo trên Mac. `./scripts/eval-agent.sh --list-skills` liệt kê ID mà Qwen thấy, không gọi model hay MCP. `./scripts/eval-agent.sh` dùng classifier thật với model local và cấu hình Auto hiện tại. Thêm `--tools` để khởi động server MCP đã cấu hình, đọc tools/list và đối chiếu đề xuất đầu tiên đã qua kiểm tra của LocalCatalog cho các mẫu có trường tool. Dừng trước bước duyệt, tools/call hoặc gọi cloud. Không đo chất lượng câu trả lời cuối hay kiểm tra sổ thật.
+
+Mỗi dòng cho biết ID mẫu, skill, model, route_ms và total_ms. Thời gian tổng gồm chọn tool nếu có, không tính lần khám phá server ban đầu. Cache xếp hạng dùng chung với app. Đo riêng lần lạnh và lần chạy lại. Mã thoát 1 nếu có mẫu sai. Mẫu đầu tư mặc định kỳ vọng Opus, điều chỉnh bộ mẫu nếu đã đổi model. Dùng DESKBUDDY_CASES trỏ tới tệp JSON riêng theo eval/agent.json. Chỉ dùng câu hỏi giả lập. Không đưa lịch sử cá nhân vào repo.
+
+Mốc 23:58 trên M5 trước khi đổi router · Hai test có ba assertion sai ở chọn mã kèm tổng kết phiên, ghi khoản chi và sửa watchlist. ChatApprovalTests cùng các test ghi giả lập đã qua. Chưa có kết quả M5 cho router mới.

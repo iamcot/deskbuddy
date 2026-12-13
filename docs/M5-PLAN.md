@@ -95,3 +95,9 @@ Thêm đánh giá, sửa câu trả lời và lưu mẫu theo lựa chọn. Lưu
 ## M10 · MLX và fine-tuning
 
 Tích hợp MLX-LM như provider tùy chọn. Đo model gốc trước, thử LoRA lượng tử hóa trên 4B hoặc 8B rồi mới xét 30B nếu bộ nhớ và hỗ trợ MoE cho phép. So sánh adapter với model gốc trên cùng tập giữ lại về độ đúng tool, trích dẫn, độ trễ và RAM. Lưu phiên bản model gốc, adapter, dữ liệu và cấu hình. Chỉ kích hoạt sau khi duyệt, có thể tắt hoặc quay lại phiên bản trước.
+
+## M9 · Ưu tiên chọn skill trước khi thu thập phản hồi
+
+Auto dùng một lần gọi Ollama để chọn ID từ danh sách skill. routes.json gắn các skill đóng gói với bộ xử lý sẵn có. Với skill cài thêm, đọc SKILL.md trong thư mục con của ~/.deskbuddy/skills, ~/.claude/skills, ~/.agents/skills và ~/.deskbuddy/extensions/<tên>/skills. Extension cũng có thể đặt SKILL.md hoặc prompt.md ở thư mục gốc. Máy chủ stdio có thẻ mcp/<server>. Dùng description một dòng trong front matter hoặc dòng đầu của tài liệu. Tệp tối đa 64 KiB, phần hướng dẫn giới hạn 16.000 ký tự. Không hỗ trợ đầy đủ cú pháp Claude, script hay nội suy lệnh. Cờ disable-model-invocation: true loại skill khỏi Auto.
+
+Chỉ gửi tên và mô tả cho bộ chọn local. Nội dung skill ngoài đi vào bước xếp hạng và xử lý local sau khi chọn. Không dùng cấu hình model hoặc quyền trong tài liệu ngoài để nâng quyền. Chỉ thẻ mcp/<server> giới hạn danh sách vào server đó. Giữ bước duyệt ghi, kiểm tra kết quả và quyết định cloud trong app. @brief và @myfin là lệnh trực tiếp. Xem M5-EVALUATION.md để đo kết quả trước khi tinh chỉnh model.
