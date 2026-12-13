@@ -229,3 +229,11 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [ ] M5 · Đối chiếu danh sách Toolkit qua --list-skills --verbose và chạy lại 11 mẫu với --tools.
 - [x] M5 · 0a880ad nhận 18 skill Claude, gồm 16 liên kết báo symlink OK, và mcp/myfin.
 - [ ] Đo chọn skill với ./scripts/eval-agent.sh --toolkit. Chưa xác minh khả năng thực thi từng skill.
+
+## M9 · Thực thi skill ngoài
+- [x] M5 · 12/12 mẫu Toolkit chọn đúng route, lượt đầu 1.700 ms, trung bình 11 lượt còn lại 587 ms. Đây là kết quả trước bước chạy script.
+- [x] Khám phá script của skill đang dùng, đề xuất qua Ollama, duyệt trong chat, kiểm tra tệp, chạy một lần và hiển thị stdout.
+- [x] Thêm chế độ thử đầu cuối với skill tạm, kiểm tra riêng đoạn shell của mẫu và cú pháp Swift tại môi trường Linux.
+- [ ] M5 · Chạy ./scripts/eval-agent.sh --smoke-script với Ollama. Thử ./scripts/eval-agent.sh --list-skills --verbose để đối chiếu script thực tế.
+- [ ] M5 · Xem đề xuất qua ./scripts/eval-agent.sh --toolkit --tools. Kiểm tra thẻ duyệt, hủy và chạy skill tin cậy với dữ liệu mẫu.
+- [ ] Đánh giá kết quả đầu ra từng loại tệp và quy trình có nhiều bước.

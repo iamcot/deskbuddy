@@ -72,10 +72,13 @@ enum AutoClassifier {
     }
 
     static func classifyTurn(_ text: String, previous: String? = nil,
-                             afterBalance: Bool = false, priorTopic: String? = nil) async throws -> Result {
+                             afterBalance: Bool = false, priorTopic: String? = nil,
+                             skillIndex: AgentSkills? = nil) async throws -> Result {
         let client = try OllamaClient(model: BrainSession.localAlias, context: 32768)
         guard client.isLocalEndpoint else { throw OllamaClient.Failure.remoteDisabled }
-        let index = try await AgentSkills.discover()
+        let index: AgentSkills
+        if let skillIndex { index = skillIndex }
+        else { index = try await AgentSkills.discover() }
         let hint = recalled(text).flatMap { intent in index.cards.first { $0.intent == intent }?.id }
         let policy = """
         Choose the single best skill ID from the supplied menu for the current request. Rows are ID and description.

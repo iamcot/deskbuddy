@@ -98,3 +98,10 @@ Chạy `./scripts/eval-agent.sh --list-skills --verbose` để xem ID và chẩn
 ### Toolkit · Chọn skill từ câu hỏi tự nhiên
 
 Chạy `./scripts/eval-agent.sh --toolkit` trên M5. Tệp eval/toolkit.json gồm 10 yêu cầu chọn skill và hai câu trò chuyện có từ liên quan để phát hiện chọn nhầm. Các nhãn kỳ vọng dựa vào tên skill đã thấy trên máy. Đối chiếu mô tả trong SKILL.md nếu phạm vi thực tế khác. Không dùng mẫu này để huấn luyện hay đưa vào prompt. Chỉ đo lựa chọn skill, provider và độ trễ định tuyến. Không chạy script Toolkit, không truy cập file mẫu, Jira, MCP hay cloud.
+
+### M9 · Thử thực thi
+
+1. `./scripts/eval-agent.sh --smoke-script` tạo skill tạm trong thư mục riêng và yêu cầu Qwen tạo nhãn thử nghiệm. Chế độ này chỉ tự duyệt đúng tệp Bash mẫu, nội dung cố định và một tham số DB42. Kiểm tra kết quả LABEL-DB42 và đúng một lần chạy rồi xóa thư mục tạm. Không dùng skill đã cài, MCP hoặc cloud. Bài thử không kiểm tra giao diện thẻ duyệt.
+2. `./scripts/eval-agent.sh --list-skills --verbose` in các tệp script phát hiện theo skill.
+3. `./scripts/eval-agent.sh --toolkit --tools` thử đề xuất cho những skill có script. Chỉ đọc tools/list, không chạy script hay gọi tools/call. Tên sau run_skill_script là đề xuất của model. Các mẫu không có script chỉ đo định tuyến. no-script-proposal có thể do câu mẫu thiếu đường dẫn đầu vào, cần xem lại trước khi kết luận model sai.
+4. Thử trên UI với skill đã đọc mã nguồn và tệp thử vô hại. Kiểm tra thư mục, đường dẫn trình chạy và từng đối số trước khi duyệt. Không dùng dữ liệu nhạy cảm khi thử.

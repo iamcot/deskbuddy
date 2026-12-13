@@ -8,6 +8,8 @@ struct AgentSkills: Sendable {
         let description: String
         var guide: String? = nil
         var server: String? = nil
+        var scriptRoot: URL? = nil
+        var scripts: [String] { scriptRoot.map { SkillScript.names(in: $0) } ?? [] }
     }
     let cards: [Card]
     var diagnostics: [String] = []
@@ -32,8 +34,10 @@ struct AgentSkills: Sendable {
         let servers = Extensions.mcp(root: root).servers
         func add(_ id: String, _ file: URL, server: String? = nil) {
             guard let document = Self.document(file), !cards.contains(where: { $0.id == id }) else { return }
+            let source = file.resolvingSymlinksInPath()
+            let directory = source.lastPathComponent == "SKILL.md" ? source.deletingLastPathComponent() : nil
             cards.append(Card(id: id, intent: .otherTool, description: document.description,
-                              guide: document.body, server: server))
+                              guide: document.body, server: server, scriptRoot: directory))
         }
         var diagnostics = [String]()
         let fm = FileManager.default

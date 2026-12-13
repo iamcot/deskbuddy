@@ -41,10 +41,17 @@ enum AgentEvaluation {
     }
 
     static func run(_ arguments: [String]) async throws -> Int32 {
+        if arguments.contains("--smoke-script") {
+            guard arguments.count == 2 else { return 2 }
+            return try await smokeScript()
+        }
         if arguments.contains("--list-skills") {
             let index = try await AgentSkills.discover()
             for card in index.cards { print(card.id) }
             if arguments.contains("--verbose") {
+                for card in index.cards where !card.scripts.isEmpty {
+                    print("·", card.id, "scripts", card.scripts)
+                }
                 for line in index.diagnostics { print("·", line) }
             }
             return 0
@@ -73,7 +80,8 @@ enum AgentEvaluation {
                 let routed = ms()
                 var ranking = 0
                 var proposals = [(String, Data)]()
-                if let catalog, sample.tool != nil, !route.isCloud, route.fullLocalMCP == true {
+                let scripted = catalog?.skillIndex?.card(route.skill)?.scripts.isEmpty == false
+                if let catalog, sample.tool != nil || scripted, !route.isCloud, route.fullLocalMCP == true {
                     let client = try OllamaClient(model: route.model)
                     let list = await catalog.candidates(for: route.skill, client: client)
                     ranking = ms() - routed
@@ -83,15 +91,71 @@ enum AgentEvaluation {
                         record: { _ in }, done: {}, balances: { throw LocalCall.Problem.denied })
                 }
                 let elapsed = ms()
-                let failures = sample.issues(route: route, proposals: proposals, inspect: inspect)
+                var failures = sample.issues(route: route, proposals: proposals, inspect: inspect)
+                if scripted && sample.tool == nil && !proposals.contains(where: { $0.0 == SkillScript.tool }) {
+                    failures.append("no-script-proposal")
+                }
+                let names = proposals.map { name, data -> String in
+                    guard name == SkillScript.tool,
+                          let fields = try? JSONSerialization.jsonObject(with: data) as? [String:Any],
+                          let script = fields["script"] as? String else { return name }
+                    return name + "/" + script
+                }
                 if failures.isEmpty { passed += 1 }
                 print(failures.isEmpty ? "PASS" : "FAIL", sample.id, route.skill, route.model,
                       "route_ms", routed, "ranking_ms", ranking, "proposal_ms", elapsed - routed - ranking,
-                      "total_ms", elapsed, "tools", proposals.map { $0.0 },
+                      "total_ms", elapsed, "tools", names,
                       failures.isEmpty ? "" : "issues " + failures.joined(separator: ","))
             } catch { print("FAIL", sample.id, type(of: error), "total_ms", ms()) }
         }
         print("Result", passed, "/", samples.count, inspect ? "route + proposals" : "route only")
         return passed == samples.count ? 0 : 1
+    }
+}
+
+extension AgentEvaluation {
+    /// No user-installed scripts or MCP servers participate in this opt-in check.
+    static func smokeScript() async throws -> Int32 {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: home, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: home) }
+        let dir = home.appendingPathComponent(".claude/skills/label-demo")
+        try fm.createDirectory(at: dir.appendingPathComponent("scripts"), withIntermediateDirectories: true)
+        let guide = """
+        ---
+        description: Tạo nhãn thử nghiệm từ một mã bằng script cục bộ.
+        ---
+        Use run_skill_script with scripts/label.sh and exactly one argument, the requested code.
+        """
+        try guide.write(to: dir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        let file = dir.appendingPathComponent("scripts/label.sh")
+        let source = #"printf 'LABEL-%s' "$1""#
+        try source.write(to: file, atomically: true, encoding: .utf8)
+        let index = try AgentSkills.load(home: home)
+        let question = "Tạo nhãn thử nghiệm cho mã DB42 bằng script cục bộ."
+        let result = try await AutoClassifier.classifyTurn(question, skillIndex: index)
+        guard case .turn(let route, let prompt) = ModelRouter.decide(typed: question, pasted: [],
+            mode: ModelRouter.auto, intent: result.resolved, selectedSkill: result.selectedSkill),
+            route.skill == "claude/label-demo", route.fullLocalMCP == true, !route.isCloud else {
+            print("FAIL · route", result.selectedSkill ?? "-")
+            return 1
+        }
+        var catalog = LocalCatalog()
+        catalog.skillIndex = index
+        let client = try OllamaClient(model: route.model)
+        let shortlist = await catalog.candidates(for: route.skill, client: client)
+        var approvals = 0, starts = 0, finishes = 0
+        let response = try await catalog.run(prompt, history: [], client: client, guide: "", intent: route.skill,
+            trace: nil, shortlist: shortlist, approveScript: { plan in
+                approvals += 1
+                return approvals == 1 && plan.file.path == file.resolvingSymlinksInPath().path &&
+                    plan.interpreter.path == "/bin/bash" && plan.args == ["DB42"] &&
+                    (try? String(contentsOf: plan.file, encoding: .utf8)) == source
+            }, record: { if $0 == SkillScript.tool { starts += 1 } }, done: { finishes += 1 },
+            balances: { throw LocalCall.Problem.denied })
+        let ok = approvals == 1 && starts == 1 && finishes == 1 && response.contains("LABEL-DB42")
+        print(ok ? "PASS" : "FAIL", route.skill, "approval", approvals, "started", starts, "finished", finishes)
+        return ok ? 0 : 1
     }
 }

@@ -88,6 +88,7 @@ extension LocalCatalog {
              infer: (@MainActor (Data) async throws -> Data)? = nil,
              execute: (@MainActor (Entry, Data) async throws -> String)? = nil,
              previewCalls: (@MainActor ([(String, Data)]) -> Void)? = nil,
+             approveScript: (@MainActor (SkillScript) async -> Bool)? = nil,
              approveWrite: (@MainActor (MyFinWrite.Proposal) async -> Bool)? = nil,
              snapshot: (String) -> Void = { _ in },
              record: (String) -> Void, done: () -> Void,
@@ -103,7 +104,11 @@ extension LocalCatalog {
         let index = try skillIndex ?? AgentSkills.load()
         let card = index.card(intent)
         if intent.contains("/") && card == nil { throw LocalCall.Problem.unavailable }
+        let scripts = card?.scripts ?? []
         var guidance = [guide, card?.guide ?? ""]
+        if !scripts.isEmpty {
+            guidance.append("Use run_skill_script for local execution. The working directory is the skill folder. For missing input ask a question. Never claim execution in a text reply. Request the full catalog if a different tool is required.")
+        }
         if let server = card?.server, card?.id != "mcp/" + server,
            let prompt = index.card("mcp/" + server)?.guide { guidance.append(prompt) }
         if review { guidance.append(MeetingReview.weeks()) }
@@ -116,12 +121,14 @@ extension LocalCatalog {
         var messages: [[String:Any]] = [["role":"system","content":system]]
         for item in history where item["role"] != "system" { messages.append(item) }
         messages.append(["role":"user","content":client.userPrompt(prompt)])
-        let all = entries.keys.filter { name in
+        var all = entries.keys.filter { name in
+            guard name != SkillScript.tool else { return false }
             if intent.hasPrefix("mcp/") { return entries[name]?.id.server == card?.server }
             guard writing else { return true }
             guard let entry = entries[name] else { return false }
             return MyFinWrite.operation(entry.id) != nil
         }.sorted()
+        if !scripts.isEmpty { all.append(SkillScript.tool) }
         if all.isEmpty && (writing || card?.server != nil || card?.guide == nil) { throw LocalCall.Problem.unavailable }
         var offered = writing ? all : (shortlist?.filter { all.contains($0) } ?? all)
         if offered.isEmpty { offered = all }
@@ -170,7 +177,10 @@ extension LocalCatalog {
                 body["format"] = ["type":"object","properties":fields,"required":["name","arguments"],
                                   "additionalProperties":false] as [String:Any]
             } else if !active.isEmpty {
-                body["tools"] = try active.compactMap { try entries[$0]?.schema() }
+                body["tools"] = try active.compactMap { name -> [String:Any]? in
+                    if name == SkillScript.tool { return SkillScript.schema(scripts) }
+                    return try entries[name]?.schema()
+                }
             }
             let payload = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
             let start = ProcessInfo.processInfo.systemUptime
@@ -223,6 +233,40 @@ extension LocalCatalog {
             }
             guard !finishOnly, step < 6, calls.count <= 6 - seen.count else { throw LocalAgent.LoopFailure.limit }
             let firstAction = seen.isEmpty
+            let scriptsRequested = calls.compactMap { $0["function"] as? [String:Any] }
+                .filter { $0["name"] as? String == SkillScript.tool }
+            if let function = scriptsRequested.first {
+                guard firstAction, calls.count == 1 else { throw LocalAgent.LoopFailure.mixedWrite }
+                guard active.contains(SkillScript.tool), let root = card?.scriptRoot,
+                      let args = function["arguments"] as? [String:Any],
+                      let script = args["script"] as? String, scripts.contains(script) else {
+                    throw SkillScript.Failure.invalid
+                }
+                let plan = try SkillScript(root: root, arguments: args)
+                if let previewCalls {
+                    previewCalls([(SkillScript.tool, try JSONSerialization.data(withJSONObject: args))])
+                    return ""
+                }
+                trace?.advance(.approval)
+                let approved: Bool
+                if let approveScript { approved = await approveScript(plan) }
+                else {
+                    approved = await ChatApproval.shared.ask("Chạy script · " + intent + "?",
+                        detail: "Script chạy với quyền của bạn, có thể đọc, ghi tệp hoặc dùng mạng. Chỉ duyệt mã bạn tin cậy. Đầu ra văn bản sẽ lưu trong chat.",
+                        preview: plan.preview, action: "Chạy một lần")
+                }
+                guard approved else {
+                    trace?.finish(.declined)
+                    return "Đã hủy. Chưa chạy script."
+                }
+                try Task.checkCancellation()
+                trace?.advance(.script)
+                record(SkillScript.tool)
+                let output = try await plan.run()
+                try Task.checkCancellation()
+                done()
+                return output
+            }
             let batch = try validate(calls, active: active, seen: &seen, anchorLatest: needsLatest)
             if let previewCalls {
                 previewCalls(batch.map { ($0.entry.alias, $0.encoded) })

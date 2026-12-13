@@ -288,3 +288,9 @@ Sau sqlite3_backup, chỉ chuyển bản sao sang journal_mode DELETE để đ�
 Mỗi lượt chỉ được đề xuất một thay đổi riêng. Duyệt trong chat áp dụng cho đúng tool, cấu hình server và đối số đã hiển thị. DeskBuddy kiểm tra kết quả theo từng tool, trả xác nhận ngắn trực tiếp và không gửi phản hồi ghi cho model. Nếu mất phản hồi hoặc không khớp, dừng để kiểm tra sổ, tránh tự ghi lại.
 
 Mặc định đổi danh mục chỉ áp dụng cho một giao dịch và không lưu quy tắc. Thiếu dry_run thì chỉ xem trước sao kê. Nhập thật có thể dùng Claude trong MyFin nên thẻ duyệt ghi rõ tác động và chế độ Chỉ local chặn nhập thật.
+
+## M9 · Chạy script của skill cài ngoài
+
+Chỉ skill có SKILL.md mới cung cấp script trong thư mục thực của skill hoặc scripts/ ngay dưới nó. Cho phép .py, .js, .mjs, .sh và .zsh. Không theo symlink của chính script. Khi có script, ưu tiên schema run_skill_script thay vì xếp hạng toàn bộ MCP. Model có thể yêu cầu mở rộng danh sách. Chỉ cho phép script là hành động duy nhất trong lượt, dùng đường dẫn và mảng đối số, không diễn giải chuỗi lệnh. Trong chat phải duyệt từng lần, kiểm tra lại SHA-256 của tệp chính ngay trước khi chạy.
+
+Script dùng quyền của người dùng, có thể truy cập mạng, tệp, các thư viện và chương trình con. Không có sandbox riêng. Chỉ chạy mã đáng tin cậy. Không tự cài thư viện, không chuyển biến môi trường chứa khóa từ app. Chạy từ thư mục skill với PATH giới hạn, stdin đóng và bỏ stderr. Giới hạn tiến trình chính 120 giây, stdout 64 KiB và hiển thị tối đa 8.000 ký tự. Hủy hoặc quá hạn không hoàn tác thay đổi và không đảm bảo dừng tiến trình con. Mã 0 chưa chứng minh tệp đầu ra đúng. Kết quả văn bản vào chat trực tiếp, không tự chạy bước tiếp theo.

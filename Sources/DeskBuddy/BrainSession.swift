@@ -406,6 +406,8 @@ final class BrainSession: @unchecked Sendable {
                 }
                 completed = true
                 self?.endRouted(id, error: nil)
+            } catch let issue as SkillScript.Failure {
+                self?.endRouted(id, error: issue.message)
             } catch let issue as MyFinWrite.Failure {
                 let message: String
                 switch issue {

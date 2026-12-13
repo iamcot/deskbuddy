@@ -14,6 +14,7 @@ final class LocalTurnTrace {
         case selection = "Model chọn tool", validation = "Kiểm tra tham số"
         case clarification = "Hỏi lại thời gian, chưa gọi MCP"
         case approval = "Chờ duyệt", execution = "Thực thi MCP", verification = "Xác minh ghi"
+        case script = "Chạy script skill"
         case filtering = "Lọc dữ liệu", synthesis = "Model tổng hợp"
     }
     enum Outcome: String {

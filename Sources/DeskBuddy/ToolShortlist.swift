@@ -5,6 +5,7 @@ extension LocalCatalog {
     @MainActor
     func candidates(for skill: String, client: OllamaClient) async -> [String]? {
         if skill == AutoClassifier.Intent.myfinWrite.rawValue { return nil }
+        if let card = skillIndex?.card(skill), !card.scripts.isEmpty { return [SkillScript.tool] }
         return try? await shortlist(intent: skill, client: client)
     }
 
