@@ -56,6 +56,13 @@ enum ModelRouter {
                        defaults: UserDefaults = .standard) -> Decision {
         let first = typed.prefix { !$0.isWhitespace }
         let tag = String(first).lowercased()
+        if tag == "@myfin" {
+            guard pasted.isEmpty, typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == tag else {
+                return .block("Gõ riêng @myfin để xem số dư theo sổ.")
+            }
+            return .turn(ModelRoute(model: "MCP", provider: "DeskBuddy", skill: "myfin-balances",
+                                    reason: "Số dư theo sổ MyFin"), tag)
+        }
         if tag == "@brief" {
             guard pasted.isEmpty, typed.dropFirst(first.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return .block("Dùng riêng @brief để xem lịch hôm nay và việc đang mở.")

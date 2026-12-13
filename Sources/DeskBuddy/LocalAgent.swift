@@ -12,7 +12,7 @@ enum LocalAgent {
         let extra = servers.isEmpty ? "Không thấy server trong cấu hình extension của DeskBuddy." :
             "Extension cấu hình cho phiên Claude CLI cố định (chưa kiểm tra kết nối) · " + servers.joined(separator: ", ")
         return "DeskBuddy MCP · Local được dùng " + tools + ".\n" + extra + permissions +
-            "\nLocal chưa gọi được các extension này hay tra số dư ngân hàng."
+            (servers.contains("myfin") ? "\nGõ riêng @myfin để duyệt xem số dư theo sổ MyFin." : "")
     }
 
     struct Selection: Decodable {

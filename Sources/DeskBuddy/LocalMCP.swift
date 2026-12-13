@@ -105,7 +105,6 @@ enum MCPManager {
         return tools
     }
 
-    // Only the existing approved bundled path can invoke tools.
     fileprivate static func bundledResult(_ call: LocalCall, action: String?) throws -> String {
         try session(bundled, action: action) { rpc in
             let result = try rpc("tools/call", ["name": call.name, "arguments": call.arguments])
@@ -227,5 +226,46 @@ enum LocalMCP {
                 return try MCPManager.bundledResult(call, action: skill == .reminder ? call.actionID : nil)
             } catch { throw LocalCall.Problem.unavailable }
         }.value
+    }
+}
+
+extension MCPManager {
+    static func balances(_ server: Server) async throws -> String {
+        guard server.name == "myfin" else { throw Failure.unsupported }
+        return try await Task.detached {
+            try session(server) { rpc in
+                let tools = try catalog(server.name) { cursor in
+                    try rpc("tools/list", cursor.map { ["cursor": $0] } ?? [:])
+                }
+                guard tools.contains(where: { $0.id.name == "finance_overview" }) else {
+                    throw Failure.unsupported
+                }
+                return try balanceText(rpc("tools/call", ["name": "finance_overview", "arguments": [String:String]()]))
+            }
+        }.value
+    }
+
+    static func balanceText(_ result: [String: Any]) throws -> String {
+        guard result["isError"] as? Bool != true else { throw Failure.rejected }
+        let data: Data
+        if let value = result["structuredContent"] {
+            data = try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
+        } else {
+            guard let blocks = result["content"] as? [[String: Any]], blocks.count == 1,
+                  let text = blocks.first?["text"] as? String else { throw Failure.invalid }
+            data = Data(text.utf8)
+        }
+        struct Account: Decodable { let name: String; let balance: Int64 }
+        struct Worth: Decodable { let accounts: [Account] }
+        struct Overview: Decodable { let ok: Bool; let net_worth: Worth }
+        let overview = try JSONDecoder().decode(Overview.self, from: data)
+        guard overview.ok else { throw Failure.rejected }
+        let accounts = overview.net_worth.accounts
+        if accounts.isEmpty { return "Sổ chưa có tài khoản." }
+        return try accounts.map { account in
+            guard !account.name.isEmpty, account.name.rangeOfCharacter(from: .controlCharacters) == nil
+            else { throw Failure.invalid }
+            return account.name + " · " + account.balance.formatted(.number.locale(Locale(identifier: "vi_VN"))) + " ₫"
+        }.joined(separator: "\n")
     }
 }

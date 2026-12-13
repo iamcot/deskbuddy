@@ -87,9 +87,13 @@
 
 ## M8.4 · Quyền theo skill
 - [x] Skill nhiều tool @brief, chỉ đọc việc đang mở và lịch đã lưu hôm nay. Kiểm tra quyền của từng nguồn lúc định tuyến và trước khi đọc.
-- [x] Chat local phân biệt lượt không gọi MCP, đang chạy và đã đọc. Lỗi ở bước sau không đổi tool đã đọc thành lỗi.
+- [x] Đã thấy đủ hai tool trên Mac. Lượt chat thường ẩn nhãn MCP trống. Lỗi ở bước sau không đổi tool đã đọc thành lỗi.
 - [ ] Chạy `swift test --filter 'SkillPermissionTests|LocalAgentLoopTests|ModelRouterTests|SkillCatalogTests'`. Build lại và thử @brief. Xác nhận 2 tool, tắt Lịch đã lưu rồi thử lại, phải bị chặn. Bật lại sau khi thử.
-- [ ] M8.5 · MyFin chỉ đọc.
+
+## M8.5 · MyFin chỉ đọc
+- [x] @myfin mở số dư theo sổ riêng sau khi duyệt finance_overview.
+- [ ] Mac · swift test --filter MyFinTests, thử Hủy và Xem số dư, kiểm tra lịch sử không chứa số tiền.
+- [ ] Đánh giá chọn tool từ câu hỏi tự nhiên.
 - [ ] M8.6–M8.8 · context hội thoại, vòng đời model và MyFin ghi có xác nhận.
 
 ## M9 · Phản hồi và dữ liệu

@@ -210,3 +210,7 @@ Mỗi lượt tối đa ba lần đọc và một lần trả lời cuối, 12 K
 ### M8.4 · Skill nhiều nguồn
 
 Lệnh gõ trực tiếp @brief thực thi kế hoạch chỉ đọc đã định nghĩa trong app. Không dùng từ khóa tự nhiên để ép chọn tool. Danh sách trong SKILL.md phải khớp danh sách được phép trong code. Quyền thực tế còn phụ thuộc trạng thái skill cha, từng skill con và chính sách MCP. Không chuyển quyền sang extension hoặc cloud. Nếu nguồn lỗi, dừng và giữ trạng thái từng lần đọc để người dùng phân biệt lỗi lấy dữ liệu với lỗi tổng hợp.
+
+### M8.5 · Số dư MyFin
+
+Chỉ lệnh riêng @myfin mới đề nghị chạy extension. Mỗi lần duyệt dùng bản cấu hình đã đọc trước khi hỏi. Kiểm tra tools/list và gọi finance_overview với tham số rỗng trong cùng phiên. Chỉ hiển thị tên và số dư trong cửa sổ riêng. Không chuyển kết quả vào model, trace hoặc lịch sử. Quyền này giới hạn lời gọi từ DeskBuddy. Extension là tiến trình do người dùng tin cậy và có thể khởi tạo dữ liệu mặc định khi mở sổ.
