@@ -143,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.restartBrain = { [weak self] in self?.restartBrain() }
         model.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
         model.runSelfCheck = { [weak self] in self?.runSelfCheck() }
-        model.sendRouted = { [weak self] route, text, display in self?.brain.sendRouted(route, text: text, display: display) ?? false }
+        model.sendRouted = { [weak self] route, text, display, account in self?.brain.sendRouted(route, text: text, display: display, account: account) ?? false }
         model.cancelLocal = { [weak self] in self?.brain.cancelLocal() }
         brain.start()
         // Loại phiên bộ não khỏi danh sách theo dõi: theo id hiện tại (đọc lại mỗi lần, id đổi khi

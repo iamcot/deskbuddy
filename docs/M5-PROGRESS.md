@@ -193,3 +193,5 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [ ] M5 · Kiểm tra Qwen chọn lịch tuần sau và đầu việc tuần vừa rồi trong cùng một lượt. Đo thời gian xử lý trong Trace local.
 - [x] Hiện tin tạm khi nhấn Enter, giữ bản nháp mới khi phân loại. Bỏ lần gửi lại toàn bộ schema chỉ vì model trả lời bằng chữ. Trace ghi nhóm yêu cầu và lý do mở rộng.
 - [ ] M5 · Đo lại câu hỏi về tốc độ trả lời. Kiểm tra nhập tiếp khi đang phân loại và hủy duyệt cloud. Mốc cũ 1.755 ms với 8 tool rồi 9.280 ms với 49 tool.
+- [x] Số dư · Phân biệt dư nợ thẻ cá nhân với mã chứng khoán, lọc tài khoản trong app sau khi duyệt đọc sổ.
+- [ ] M5 · Chạy MyFinTests.testLiveCardCorrections với Qwen và thử lại câu hỏi dư nợ trên UI.

@@ -249,7 +249,7 @@ final class BrainSession: @unchecked Sendable {
 
     /// Only the typed chat path enters here. Automation cannot fall through to Claude.
     @MainActor
-    func sendRouted(_ route: ModelRoute, text: String, display: String? = nil,
+    func sendRouted(_ route: ModelRoute, text: String, display: String? = nil, account: String? = nil,
                     approve: @MainActor (ModelRoute, String) -> Bool = { CloudTurn.approve($0, prompt: $1) },
                     runCloud: (@Sendable (String, String) async throws -> String)? = nil) -> Bool {
         guard !busy else { onError?("Hãy chờ lượt hiện tại hoàn tất."); return false }
@@ -335,9 +335,10 @@ final class BrainSession: @unchecked Sendable {
                     self?.endRouted(id, error: nil)
                     return
                 }
-                if directBalances {
+                if directBalances || lookup {
                     guard let self else { return }
-                    let response = try await self.showBalances(id: id, trace: trace)
+                    trace?.advance(.approval)
+                    let response = try await self.showBalances(id: id, trace: trace, account: lookup ? account : nil)
                     completed = true
                     self.appendRouted(response, id: id)
                     self.endRouted(id, error: nil)
@@ -356,7 +357,7 @@ final class BrainSession: @unchecked Sendable {
                     return
                 }
                 let client = try OllamaClient(model: route.model)
-                if route.fullLocalMCP == true, !lookup, !isBrief, route.provider == "Ollama" {
+                if route.fullLocalMCP == true, !isBrief, route.provider == "Ollama" {
                     guard let self else { return }
                     trace?.advance(.inventory)
                     let catalog = try await LocalCatalog.load()
@@ -380,7 +381,7 @@ final class BrainSession: @unchecked Sendable {
                             self.onMessagesChanged?(self.messages)
                         }, balances: { try await self.showBalances(id: id, trace: trace) })
                     self.appendRouted(response, id: id)
-                } else if skills.isEmpty && !lookup {
+                } else if skills.isEmpty {
                     trace?.advance(.chat)
                     try await client.stream(text, history: history) { [weak self] delta in
                         await trace?.firstDelta()
@@ -395,8 +396,8 @@ final class BrainSession: @unchecked Sendable {
                             return try await self.showBalances(id: id, trace: trace)
                         }
                     }
-                    let response = try await LocalAgent.run(text, history: lookup ? [] : history, client: client, skills: skills,
-                        trace: trace, brief: isBrief, balanceOnly: lookup, showBalances: balances, didRead: {
+                    let response = try await LocalAgent.run(text, history: history, client: client, skills: skills,
+                        trace: trace, brief: isBrief, showBalances: balances, didRead: {
                             guard let self, self.routedTurn == id, let index = self.routedIndex else { return }
                             self.messages[index].finishRunningTools(.done)
                             self.onMessagesChanged?(self.messages)
@@ -437,7 +438,7 @@ final class BrainSession: @unchecked Sendable {
     }
 
     @MainActor
-    private func showBalances(id: UUID, trace: LocalTurnTrace?) async throws -> String {
+    private func showBalances(id: UUID, trace: LocalTurnTrace?, account: String? = nil) async throws -> String {
         guard routedTurn == id, let i = routedIndex else { throw CancellationError() }
         let server = try MCPManager.configured("myfin")
         let alert = NSAlert()
@@ -453,7 +454,7 @@ final class BrainSession: @unchecked Sendable {
         messages[i].toolCalls.append(ToolCall(name: "mcp__myfin__finance_overview", argSummary: "", status: .running))
         onMessagesChanged?(messages)
         let balances: String
-        do { balances = try await MCPManager.balances(server) }
+        do { balances = try await MCPManager.balances(server, account: account) }
         catch { throw MCPManager.Failure.rejected }
         guard !Task.isCancelled, routedTurn == id else { throw CancellationError() }
         messages[i].finishRunningTools(.done)

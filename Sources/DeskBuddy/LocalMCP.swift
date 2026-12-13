@@ -230,7 +230,7 @@ enum LocalMCP {
 }
 
 extension MCPManager {
-    static func balances(_ server: Server) async throws -> String {
+    static func balances(_ server: Server, account: String? = nil) async throws -> String {
         guard server.name == "myfin" else { throw Failure.unsupported }
         return try await Task.detached {
             try session(server) { rpc in
@@ -240,12 +240,12 @@ extension MCPManager {
                 guard tools.contains(where: { $0.id.name == "finance_overview" }) else {
                     throw Failure.unsupported
                 }
-                return try balanceText(rpc("tools/call", ["name": "finance_overview", "arguments": [String:String]()]))
+                return try balanceText(rpc("tools/call", ["name": "finance_overview", "arguments": [String:String]()]), account: account)
             }
         }.value
     }
 
-    static func balanceText(_ result: [String: Any]) throws -> String {
+    static func balanceText(_ result: [String: Any], account: String? = nil) throws -> String {
         guard result["isError"] as? Bool != true else { throw Failure.rejected }
         let data: Data
         if let value = result["structuredContent"] {
@@ -262,7 +262,11 @@ extension MCPManager {
         guard overview.ok else { throw Failure.rejected }
         let accounts = overview.net_worth.accounts
         if accounts.isEmpty { return "Sổ chưa có tài khoản." }
-        return try accounts.map { account in
+        let selected = account.map { query in
+            accounts.filter { BalanceLookup.matches($0.name, account: query) }
+        } ?? accounts
+        guard !selected.isEmpty else { return "Không tìm thấy tài khoản khớp trong sổ MyFin. Gõ @myfin để xem danh sách." }
+        return try selected.map { account in
             guard !account.name.isEmpty, account.name.rangeOfCharacter(from: .controlCharacters) == nil
             else { throw Failure.invalid }
             return account.name + " · " + account.balance.formatted(.number.locale(Locale(identifier: "vi_VN"))) + " ₫"

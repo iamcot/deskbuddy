@@ -262,3 +262,7 @@ Lượt Teams và thị trường cần có dữ liệu mới. Khi chưa có l�
 ### Phiên thị trường gần nhất
 
 Qwen phân biệt tổng quan gần đây và truy vấn lịch sử trong lần phân loại hiện có. Với câu hỏi tuần trước không nêu ngày, ưu tiên tuần giao dịch mới kết thúc. Lần đọc snapshot đơn đầu tiên của nhóm market bỏ date để MyFin trả phiên mới nhất có sẵn. Giữ ngày của historicalMarket, các lần so sánh sau và nhóm nhiều snapshot. Hiện ngày yêu cầu và as_of thực tế trên dòng tool. Một phiên riêng lẻ chưa chứng minh diễn biến cả tuần.
+
+### Tra số dư theo tài khoản trong chat local
+
+Classifier local có thể dùng câu hỏi ngắn liền trước (tối đa 240 ký tự) ở nhóm số dư, thị trường hoặc otherTool để hiểu câu đính chính. Không đưa nội dung trả lời hay số dư từ MCP vào classifier. Khi model nhận diện yêu cầu số dư hoặc dư nợ thẻ, ứng dụng xin duyệt rồi gọi finance_overview một lần. Tên tài khoản trích từ câu hỏi chỉ dùng trong bộ nhớ để lọc bản ghi. Giữ dấu và đơn vị của số dư theo sổ. Không suy ra khoản đến hạn thanh toán từ số dư âm.

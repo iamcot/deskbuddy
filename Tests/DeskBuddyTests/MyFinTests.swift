@@ -114,3 +114,44 @@ extension MyFinTests {
         XCTAssertFalse(history.contains { $0["content"]?.contains("PRIVATE_BALANCE_123") == true })
     }
 }
+
+extension MyFinTests {
+    func testNamedCardProjection() throws {
+        let raw = #"{"ok":true,"net_worth":{"accounts":[{"name":"Other","balance":321},{"name":"HSBC Credit Card","balance":-42}]}}"#
+        let result = ["content":[["type":"text", "text":raw]]]
+        XCTAssertEqual(try MCPManager.balanceText(result, account: "hsbc"), "HSBC Credit Card · -42 ₫")
+        XCTAssertFalse(try MCPManager.balanceText(result, account: "Unknown").contains("₫"))
+        XCTAssertTrue(try MCPManager.balanceText(result).contains("Other"))
+        XCTAssertTrue(BalanceLookup.matches("Example Bank · Savings", account: "examplebank"))
+    }
+
+    func testCorrectionDoesNotExposeBalances() throws {
+        var q = ChatMessage(role: .user, text: "my card")
+        q.route = ModelRoute(model: "local", provider: "Ollama", skill: BalanceLookup.skill, reason: "")
+        var a = ChatMessage(role: .assistant, text: "private answer")
+        a.sessionBalances = "SECRET"
+        let context = try XCTUnwrap(BalanceLookup.context([q, a]))
+        XCTAssertEqual(context.question, "my card")
+        XCTAssertTrue(context.balance)
+        a.failed = true
+        XCTAssertNil(BalanceLookup.context([q, a]))
+        let correction = AutoClassifier.Result(intent: .market, asksForStockPicks: false, personalBalance: true)
+        XCTAssertEqual(correction.resolved, .balance)
+    }
+
+    func testLiveCardCorrections() async throws {
+        guard ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_MODEL"] == BrainSession.localAlias
+        else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL") }
+        let questions = ["thế thẻ hsbc đang nợ nhiêu thế", "ý là thẻ ngân hàng của tôi á", "nhưng tôi hỏi thẻ hsbc mà"]
+        for (i, text) in questions.enumerated() {
+            let result = try await AutoClassifier.classifyTurn(text, previous: i == 0 ? nil : questions[i - 1],
+                                                               afterBalance: i == 2)
+            XCTAssertEqual(result.resolved, .balance, text)
+            XCTAssertEqual(result.account?.lowercased(), "hsbc", text)
+        }
+        let stock = try await AutoClassifier.classifyTurn("Giá cổ phiếu HSBC hôm nay?", previous: questions[2],
+                                                          afterBalance: true)
+        XCTAssertNotEqual(stock.resolved, .balance)
+        XCTAssertNil(stock.account)
+    }
+}

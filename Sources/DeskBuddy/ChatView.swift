@@ -594,6 +594,7 @@ struct ChatView: View {
         let mode = model.brainModel
         if AutoClassifier.needed(t, mode: mode) {
             let original = input
+            let previous = BalanceLookup.context(model.chat)
             let files = model.pendingFiles
             let images = model.pendingImages
             let chips = model.pendingTexts
@@ -618,11 +619,14 @@ struct ChatView: View {
                         images == model.pendingImages && chips == model.pendingTexts))
                 }
                 let started = ProcessInfo.processInfo.systemUptime
-                let intent: AutoClassifier.Intent
-                do { intent = try await AutoClassifier.classify(t) }
+                let classification: AutoClassifier.Result
+                do {
+                    classification = try await AutoClassifier.classifyTurn(t, previous: previous?.question,
+                                                                            afterBalance: previous?.balance == true)
+                }
                 catch {
                     DiagLog.write("brain", "Auto classification failed · " + String(describing: type(of: error)))
-                    intent = .fallback
+                    classification = .init(intent: .fallback, asksForStockPicks: false)
                 }
                 let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
                 DiagLog.write("brain", "Classifier · " + String(ms) + " ms")
@@ -630,7 +634,7 @@ struct ChatView: View {
                     model.showBubble("Nội dung hoặc model đã đổi. Hãy kiểm tra và gửi lại.")
                     return
                 }
-                let decision = ModelRouter.decide(typed: t, pasted: chips, mode: mode, intent: intent, files: !files.isEmpty)
+                let decision = ModelRouter.decide(typed: t, pasted: chips, mode: mode, intent: classification.resolved, files: !files.isEmpty)
                 switch decision {
                 case .block(let reason):
                     model.showBubble(reason)
@@ -643,7 +647,7 @@ struct ChatView: View {
                         return
                     }
                     guard route.isInvestment else {
-                        accepted = model.sendRouted?(route, prompt, prompt) == true
+                        accepted = model.sendRouted?(route, prompt, prompt, classification.account) == true
                         return
                     }
                     preparingReport = !files.isEmpty
@@ -657,7 +661,7 @@ struct ChatView: View {
                             return
                         }
                         let names = files.map { URL(fileURLWithPath: $0).lastPathComponent }
-                        accepted = model.sendRouted?(route, text, ([prompt] + names).joined(separator: "\n")) == true
+                        accepted = model.sendRouted?(route, text, ([prompt] + names).joined(separator: "\n"), nil) == true
                     } catch {
                         model.showBubble(error.localizedDescription)
                     }
@@ -675,7 +679,7 @@ struct ChatView: View {
                 model.showBubble("Hãy gửi lệnh riêng, không kèm tệp hoặc ảnh.")
                 return
             }
-            guard model.sendRouted?(route, prompt, prompt) == true else { return }
+            guard model.sendRouted?(route, prompt, prompt, nil) == true else { return }
         }
         clearSentInput(t)
     }

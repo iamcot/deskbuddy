@@ -82,7 +82,9 @@ final class LocalTurnTrace {
 
     func route(_ skill: String) {
         guard !finished else { return }
-        if AutoClassifier.Intent(rawValue: skill) != nil || LocalSkill(rawValue: skill) != nil {
+        if skill == BalanceLookup.skill {
+            rows.append("Nhóm yêu cầu · balance")
+        } else if AutoClassifier.Intent(rawValue: skill) != nil || LocalSkill(rawValue: skill) != nil {
             rows.append("Nhóm yêu cầu · " + skill)
         }
     }
