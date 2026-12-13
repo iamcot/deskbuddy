@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let tokenReporter = TokenReporter.shared
 
     private var panel: MascotPanel!
+    private var traceWindow: LocalTraceWindow?
     private var ollamaWindow: NSWindow?
     private var statusItem: NSStatusItem!
     private var chatPanel: ChatPanel?
@@ -1177,7 +1178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         check.submenu = servers
         debugMenu.addItem(check)
-        add("Trace lượt local gần nhất", #selector(showLocalTrace))
+        add("Trace local", #selector(showLocalTrace))
         add("Sprite Gallery", #selector(debugOpenGallery))
         debugMenu.addItem(.separator())
         add("Test walk", #selector(debugTestWalk))
@@ -1263,10 +1264,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func showLocalTrace() {
-        let alert = NSAlert()
-        alert.messageText = "Lượt local gần nhất · Chat chính"
-        alert.informativeText = brain.lastLocalTrace?.report ?? "Chưa có lượt local trong phiên này."
-        alert.runModal()
+        if traceWindow == nil { traceWindow = LocalTraceWindow(history: brain.localTraces) }
+        traceWindow?.present()
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func debugTestWalk() { behaviorEngine.debugTriggerWalk() }

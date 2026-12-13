@@ -23,7 +23,10 @@ final class LocalTurnTrace {
     private let start: TimeInterval
     private var since: TimeInterval
     private var stage = Stage.routing
-    private var rows: [String]
+    fileprivate var onChange: (() -> Void)?
+    private var rows: [String] {
+        didSet { onChange?() }
+    }
     private var finished = false
 
     init(model: String, skills: [LocalSkill], historyCount: Int, balanceOnly: Bool = false) {
@@ -42,8 +45,9 @@ final class LocalTurnTrace {
 
     func advance(_ next: Stage) {
         guard !finished else { return }
-        rows.append(stage.rawValue + " · " + elapsed(since))
+        let previous = stage.rawValue + " · " + elapsed(since)
         stage = next
+        rows.append(previous)
         since = ProcessInfo.processInfo.systemUptime
     }
 
@@ -70,6 +74,7 @@ final class LocalTurnTrace {
     }
 
     func request(count: Int, total: Int, bytes: Int, start: TimeInterval) {
+        guard !finished else { return }
         let line = "Ollama · \(count)/\(total) tool · \(bytes) B · " + elapsed(start)
         rows.append(line)
         DiagLog.write("brain", line)
@@ -88,7 +93,7 @@ final class LocalTurnTrace {
     }
 
     func catalog(_ count: Int) {
-        if rows.indices.contains(2) { rows[2] = "Danh sách MCP · " + String(count) + " tool" }
+        if !finished && rows.indices.contains(2) { rows[2] = "Danh sách MCP · " + String(count) + " tool" }
     }
 
     func taskRows(_ data: String) {
@@ -101,12 +106,37 @@ final class LocalTurnTrace {
 
     func finish(_ outcome: Outcome) {
         guard !finished else { return }
-        rows.append(stage.rawValue + " · " + elapsed(since))
-        rows.append(outcome.rawValue + " · Tổng " + elapsed(start))
         finished = true
+        rows += [stage.rawValue + " · " + elapsed(since), outcome.rawValue + " · Tổng " + elapsed(start)]
     }
 
     var report: String {
         (rows + (finished ? [] : ["Đang chạy · " + stage.rawValue])).joined(separator: "\n")
+    }
+}
+
+/// Retain only sanitized diagnostics for this process, never chat messages.
+@MainActor
+final class LocalTraceHistory {
+    private let limit: Int
+    private var turns: [(header: String, trace: LocalTurnTrace)] = []
+    private var number = 0
+    var onChange: (() -> Void)?
+
+    init(limit: Int = 100) {
+        self.limit = max(1, limit)
+    }
+
+    func add(_ trace: LocalTurnTrace) {
+        if turns.count == limit { turns.removeFirst().trace.onChange = nil }
+        number += 1
+        let time = Date.now.formatted(date: .omitted, time: .standard)
+        turns.append(("── Lượt \(number) · \(time) ──", trace))
+        trace.onChange = { [weak self] in self?.onChange?() }
+        onChange?()
+    }
+
+    var text: String {
+        turns.map { $0.header + "\n" + $0.trace.report }.joined(separator: "\n\n")
     }
 }

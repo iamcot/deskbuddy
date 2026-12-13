@@ -37,3 +37,34 @@ final class LocalTurnTraceTests: XCTestCase {
         XCTAssertFalse(snapshot.contains("secret"))
     }
 }
+
+extension LocalTurnTraceTests {
+    @MainActor
+    func testHistoryUpdatesInPlaceAndRetainsRecentTurns() async {
+        let history = LocalTraceHistory(limit: 2)
+        var latest = ""
+        history.onChange = { [weak history] in latest = history?.text ?? "" }
+        let first = LocalTurnTrace(model: "secret", skills: [], historyCount: 1)
+        history.add(first)
+        XCTAssertTrue(latest.contains("Lượt 1 ·"))
+        first.advance(.selection)
+        XCTAssertTrue(latest.contains("Đang chạy · Model chọn tool"))
+        first.catalog(49)
+        XCTAssertTrue(latest.contains("Danh sách MCP · 49 tool"))
+        first.finish(.success)
+        XCTAssertFalse(latest.contains("Đang chạy"))
+        XCTAssertFalse(latest.contains("secret"))
+        let completed = latest
+        let second = LocalTurnTrace(model: "secret", skills: [], historyCount: 2)
+        history.add(second)
+        second.finish(.cancelled)
+        XCTAssertTrue(latest.hasPrefix(completed + "\n\n"))
+        XCTAssertTrue(latest.contains("Đã hủy"))
+        XCTAssertEqual(latest.components(separatedBy: "Lượt 2 ·").count, 2)
+        history.onChange = nil
+        history.add(LocalTurnTrace(model: "secret", skills: [], historyCount: 3))
+        XCTAssertFalse(history.text.contains("Lượt 1 ·"))
+        XCTAssertTrue(history.text.contains("Lượt 2 ·"))
+        XCTAssertTrue(history.text.contains("Lượt 3 ·"))
+    }
+}

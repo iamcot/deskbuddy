@@ -14,7 +14,7 @@ final class BrainSession: @unchecked Sendable {
     static let thinkingAlias = "qwen3:30b"
     static var isLocal: Bool { ModelRouter.localRuntime(model) }
     private var routedTask: Task<Void, Never>?
-    @MainActor private(set) var lastLocalTrace: LocalTurnTrace?
+    @MainActor private(set) lazy var localTraces = LocalTraceHistory()
     private var routedTurn: UUID?
     private var routedIndex: Int?
     private let conversationKey = "deskbuddy.chat.conversation"
@@ -304,7 +304,7 @@ final class BrainSession: @unchecked Sendable {
         let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
         let trace = route.isCloud ? nil : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1, balanceOnly: lookup)
         trace?.route(route.skill)
-        if let trace { lastLocalTrace = trace }
+        if let trace { localTraces.add(trace) }
         routedTask = Task { @MainActor [weak self, history, guide, route] in
             var completed = false
             defer { trace?.finish(Task.isCancelled ? .cancelled : (completed ? .success : .failed)) }

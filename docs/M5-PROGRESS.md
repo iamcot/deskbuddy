@@ -60,7 +60,7 @@
 - [ ] Kiểm thử M8 trên Mac với báo cáo cũ, thiếu nguồn, từ chối cloud và tệp nhiễu ([hướng dẫn](M8-SKILLS.md))
 
 ## M8.1 · Trace và kiểm thử trước khi đổi agent
-- [x] Trace trong RAM cho lượt local gần nhất ở chat chính. Chẩn đoán → Hiện menu Developer → Developer → Trace lượt local gần nhất.
+- [x] Cửa sổ Trace local cập nhật trực tiếp, giữ 100 lượt gần nhất trong RAM và cho phép chat khi đang mở. Chẩn đoán → Hiện menu Developer → Developer → Trace local.
 - [x] Giữ bộ 4 câu lọc trước và thêm 8 câu với cả ba tool, không chạy MCP hoặc ghi task.
 - [x] M8.1 trước sửa prompt, Instruct 32K. Router 4/4 trong 2,740 s. Full 7/8 trong 7,972 s. Đúng cả 6 ca cần tool và lời chào. Khi chưa chọn giờ, model đề xuất tool ngoài dự kiến. Test không chạy MCP.
 - [x] b6cea7c · Router 4/4, Full 6/8. Hai ca đọc task (done và active hỏi gián tiếp) trả ambiguous. Hai ca không cần tool đạt điều kiện có chữ và không có tool. Chưa xác định kiểu phản hồi của hai ca lỗi.
@@ -190,6 +190,6 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [x] Mac 13:37 · AutoClassifierTests 6/6. Qwen phân loại đúng 8/8 câu trong 2,487 s (trung bình 311 ms/câu), gồm câu hỏi tổng kết thị trường kèm chọn mã. Chưa tính thời gian MCP và sinh câu trả lời.
 - [x] Mac 14:06 · MarketDateTests 3/3. Người dùng xác nhận Auto đã chọn Opus và trả lời được câu hỏi chọn mã.
 - [x] Bổ sung phân loại meetingReview, lọc đầu việc theo ngày họp trong SQLite và trình bày bản ghi MCP trực tiếp khi có cả lịch và đầu việc. Đã kiểm tra biên ngày giờ Việt Nam bằng dữ liệu giả.
-- [ ] M5 · Kiểm tra Qwen chọn lịch tuần sau và đầu việc tuần vừa rồi trong cùng một lượt. Đo thời gian xử lý trong Trace lượt local gần nhất.
+- [ ] M5 · Kiểm tra Qwen chọn lịch tuần sau và đầu việc tuần vừa rồi trong cùng một lượt. Đo thời gian xử lý trong Trace local.
 - [x] Hiện tin tạm khi nhấn Enter, giữ bản nháp mới khi phân loại. Bỏ lần gửi lại toàn bộ schema chỉ vì model trả lời bằng chữ. Trace ghi nhóm yêu cầu và lý do mở rộng.
 - [ ] M5 · Đo lại câu hỏi về tốc độ trả lời. Kiểm tra nhập tiếp khi đang phân loại và hủy duyệt cloud. Mốc cũ 1.755 ms với 8 tool rồi 9.280 ms với 49 tool.
