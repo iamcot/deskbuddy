@@ -247,3 +247,6 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [ ] Đo lại hai đề xuất bằng --toolkit --tools --show-reply và kiểm chứng tệp tạo ra trên Mac.
 - [x] 695c2fa · 12/12 route và 0/2 đề xuất. Hai phản hồi là Mermaid và hỏi thêm yêu cầu UI. Tách các câu mở khỏi hai mẫu yêu cầu xuất PNG.
 - [ ] M5 · Đo 14 route và 2 đề xuất xuất PNG. Chưa kiểm tra thực thi Toolkit thật.
+- [x] M5 aebf487 · 14/14 route. Diagram đề xuất diagram-kit.sh với input.mmd sau 4.773 ms. Mockup lỗi Failure sau tổng 32.904 ms. Chưa chạy script và chưa có ảnh.
+- [x] Bổ sung kiểm tra trình chạy, hỗ trợ tham số JSON dạng chuỗi, tách lỗi model và xác thực, lọc theo ID mẫu.
+- [ ] M5 · Chạy ./scripts/eval-agent.sh --toolkit --tools --case mockup-render và đối chiếu stage, reason, tokens, raw_calls khi lỗi.

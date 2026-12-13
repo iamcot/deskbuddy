@@ -40,6 +40,19 @@ enum AgentEvaluation {
         }
     }
 
+    // Never print localized errors containing paths, prompt fragments or tool arguments.
+    nonisolated static func reason(_ error: Error) -> String {
+        switch error {
+        case let e as SkillScript.Failure: return "script." + String(describing: e)
+        case let e as OllamaClient.Failure: return "ollama." + String(describing: e)
+        case let e as LocalAgent.LoopFailure: return "agent." + String(describing: e)
+        case let e as LocalCall.Problem: return "tool." + String(describing: e)
+        case let e as URLError: return "network." + String(e.errorCode)
+        case is DecodingError: return "decode"
+        default: return String(reflecting: type(of: error))
+        }
+    }
+
     static func run(_ arguments: [String]) async throws -> Int32 {
         if arguments.contains("--smoke-script") || arguments.contains("--smoke-shared") {
             guard arguments.count == 2 else { return 2 }
@@ -63,8 +76,12 @@ enum AgentEvaluation {
             return 0
         }
         guard let path = arguments.first else { return 2 }
-        let samples = try JSONDecoder().decode([Sample].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
-        guard !samples.isEmpty else { return 2 }
+        var samples = try JSONDecoder().decode([Sample].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        if let flag = arguments.firstIndex(of: "--case") {
+            guard let id = arguments.dropFirst(flag + 1).first else { print("Missing case ID"); return 2 }
+            samples = samples.filter { $0.id == id }
+        }
+        guard !samples.isEmpty else { print("No matching cases"); return 2 }
         let inspect = arguments.contains("--tools")
         var catalog: LocalCatalog?
         if inspect {
@@ -81,23 +98,41 @@ enum AgentEvaluation {
             if check { checked += 1 }
             let start = ProcessInfo.processInfo.systemUptime
             func ms() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+            var stage = "route"
+            var routed = 0, ranking = 0, tokens = 0, calls = 0
             do {
                 let result = try await AutoClassifier.classifyTurn(sample.prompt)
                 guard case .turn(let route, let prompt) = ModelRouter.decide(typed: sample.prompt, pasted: [],
                     mode: ModelRouter.auto, intent: result.resolved, selectedSkill: result.selectedSkill)
                 else { print("FAIL", sample.id, "blocked"); continue }
-                let routed = ms()
+                routed = ms()
                 let routeIssues = sample.issues(route: route, proposals: [], inspect: false)
                 if routeIssues.isEmpty { routedOK += 1 }
-                var ranking = 0
                 var proposals = [(String, Data)]()
                 var reply = ""
                 if let catalog, check, !route.isCloud, route.fullLocalMCP == true {
+                    stage = "runtime"
+                    if sample.tool == SkillScript.tool, let name = sample.arguments?["script"],
+                       let card = catalog.skillIndex?.card(route.skill), card.scripts.contains(name) {
+                        _ = try SkillScript.resolveInterpreter(for: (name as NSString).pathExtension)
+                    }
+                    stage = "ranking"
                     let client = try OllamaClient(model: route.model)
                     let list = await catalog.candidates(for: route.skill, client: client)
                     ranking = ms() - routed
+                    stage = "proposal"
                     reply = try await catalog.run(prompt, history: [], client: client, guide: "", intent: route.skill,
-                        trace: nil, shortlist: list, execute: { _,_ in throw LocalCall.Problem.denied },
+                        trace: nil, shortlist: list, infer: { payload in
+                            stage = "ollama"
+                            let data = try await client.agentResponse(payload)
+                            stage = "validation"
+                            if let frame = try? JSONSerialization.jsonObject(with: data) as? [String:Any] {
+                                tokens += frame["eval_count"] as? Int ?? 0
+                                let message = frame["message"] as? [String:Any]
+                                calls += (message?["tool_calls"] as? [Any])?.count ?? 0
+                            }
+                            return data
+                        }, execute: { _,_ in throw LocalCall.Problem.denied },
                         previewCalls: { proposals = $0 }, approveWrite: { _ in false },
                         record: { _ in }, done: {}, balances: { throw LocalCall.Problem.denied })
                 }
@@ -114,7 +149,7 @@ enum AgentEvaluation {
                 if failures.isEmpty { passed += 1 }
                 print(failures.isEmpty ? "PASS" : "FAIL", sample.id, route.skill, route.model,
                       check ? "route+proposal" : "route-only", "route_ms", routed, "ranking_ms", ranking, "proposal_ms", elapsed - routed - ranking,
-                      "total_ms", elapsed, "tools", names,
+                      "total_ms", elapsed, "tokens", tokens, "tools", names,
                       failures.isEmpty ? "" : "issues " + failures.joined(separator: ","))
                 if check && proposals.isEmpty && !reply.isEmpty {
                     print("  text_bytes", reply.utf8.count)
@@ -123,7 +158,13 @@ enum AgentEvaluation {
                         print("  reply", String(decoding: try JSONEncoder().encode(excerpt), as: UTF8.self))
                     }
                 }
-            } catch { print("FAIL", sample.id, type(of: error), "total_ms", ms()) }
+            } catch {
+                let elapsed = ms()
+                print("FAIL", sample.id, "stage", stage, "reason", reason(error),
+                      "route_ms", routed, "ranking_ms", ranking,
+                      "proposal_ms", routed == 0 || stage == "runtime" ? 0 : elapsed - routed - ranking,
+                      "total_ms", elapsed, "tokens", tokens, "raw_calls", calls)
+            }
         }
         print("Routes", routedOK, "/", samples.count)
         if inspect { print("Proposals", proposalsOK, "/", checked, "· no execution") }

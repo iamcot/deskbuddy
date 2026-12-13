@@ -189,9 +189,11 @@ extension LocalCatalog {
             if let infer { data = try await infer(payload) }
             else { data = try await client.agentResponse(payload) }
             try Task.checkCancellation()
-            guard let reply = try JSONSerialization.jsonObject(with: data) as? [String:Any],
-                  reply["done"] as? Bool == true, reply["done_reason"] as? String != "length",
-                  let message = reply["message"] as? [String:Any] else { throw LocalAgent.LoopFailure.malformed }
+            guard let reply = try JSONSerialization.jsonObject(with: data) as? [String:Any] else {
+                throw LocalAgent.LoopFailure.malformed
+            }
+            if reply["done_reason"] as? String == "length" { throw OllamaClient.Failure.truncated }
+            guard reply["done"] as? Bool == true, let message = reply["message"] as? [String:Any] else { throw LocalAgent.LoopFailure.malformed }
             trace?.request(count: active.count, total: all.count, bytes: payload.count, start: start)
             guard var calls = (message["tool_calls"] ?? []) as? [[String:Any]] else {
                 throw Self.invalidBatch("tool_calls shape")
@@ -238,11 +240,13 @@ extension LocalCatalog {
                 .filter { $0["name"] as? String == SkillScript.tool }
             if let function = scriptsRequested.first {
                 guard firstAction, calls.count == 1 else { throw LocalAgent.LoopFailure.mixedWrite }
-                guard active.contains(SkillScript.tool), let inventory,
-                      let args = function["arguments"] as? [String:Any],
-                      let script = args["script"] as? String, scripts.contains(script) else {
-                    throw SkillScript.Failure.invalid
-                }
+                guard active.contains(SkillScript.tool), let inventory else { throw SkillScript.Failure.invalid }
+                let args: [String:Any]
+                if let object = function["arguments"] as? [String:Any] { args = object }
+                else if let json = function["arguments"] as? String,
+                        let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String:Any] {
+                    args = object
+                } else { throw SkillScript.Failure.invalidField("arguments") }
                 let plan = try SkillScript(inventory: inventory, arguments: args)
                 if let previewCalls {
                     previewCalls([(SkillScript.tool, try JSONSerialization.data(withJSONObject: args))])

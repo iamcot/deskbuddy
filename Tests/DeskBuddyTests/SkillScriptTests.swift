@@ -137,3 +137,34 @@ extension SkillScriptTests {
         XCTAssertThrowsError(try SkillScript(root: root, arguments: duplicate))
     }
 }
+
+extension SkillScriptTests {
+    @MainActor
+    func testStringifiedScriptPreviewAndSafeDiagnostics() async throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var catalog = LocalCatalog()
+        catalog.skillIndex = AgentSkills(cards: [
+            .init(id:"local/demo", intent:.otherTool, description:"demo", guide:"demo", scriptRoot:root)
+        ])
+        var previews = 0
+        let arguments = #"{"script":"scripts/echo.sh","args":["@input"],"inputText":"PRIVATE","inputFormat":"html"}"#
+        _ = try await catalog.run("demo", history:[], client:OllamaClient(), guide:"", intent:"local/demo",
+            trace:nil, infer:{ _ in
+                let call = ["function":["name":"run_skill_script","arguments":arguments]]
+                return try JSONSerialization.data(withJSONObject: ["done":true,"message":["tool_calls":[call]]] as [String:Any])
+            }, previewCalls:{ items in
+                previews += 1
+                XCTAssertEqual(items.first?.0, SkillScript.tool)
+            }, approveScript:{ _ in XCTFail(); return false }, record:{ _ in XCTFail() },
+            done:{ XCTFail() }, balances:{ XCTFail(); return "" })
+        XCTAssertEqual(previews, 1)
+        XCTAssertThrowsError(try SkillScript.Input.parse(["inputText":"PRIVATE","inputFormat":"html"], args:[])) { error in
+            let reason = AgentEvaluation.reason(error)
+            XCTAssertTrue(reason.contains("@input"))
+            XCTAssertFalse(reason.contains("PRIVATE"))
+        }
+        XCTAssertEqual(AgentEvaluation.reason(OllamaClient.Failure.truncated), "ollama.truncated")
+        XCTAssertTrue(AgentEvaluation.reason(SkillScript.Failure.missingInterpreter("node")).contains("node"))
+    }
+}

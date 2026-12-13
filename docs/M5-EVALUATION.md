@@ -125,3 +125,8 @@ Chạy `./scripts/eval-agent.sh --toolkit --tools --show-reply` để so sánh. 
 Trên 695c2fa cả 12 câu chọn đúng skill. Hai câu mở cho kết quả 0/2 đề xuất lệnh. Diagram trả mã Mermaid, mockup hỏi phong cách, chế độ tối và ảnh mẫu. Cả hai câu đều chưa yêu cầu xuất file.
 
 Giữ nguyên 12 câu đầu để đo định tuyến. Thêm diagram-render và mockup-render có yêu cầu xuất PNG, đường dẫn đích và thông tin cần thiết. Với --tools, chỉ mẫu khai báo tool mới chấm đề xuất, kể cả khi chọn sai route hoặc không có script. Đánh giá đúng tên tool và đường dẫn script theo dữ liệu mẫu. Không xác minh CLI, tệp PNG hay chất lượng thiết kế. Không so trực tiếp tỉ lệ đề xuất với hai câu mở ở phiên bản cũ.
+
+### Chạy một mẫu
+Dùng `./scripts/eval-agent.sh --toolkit --tools --case mockup-render` để đo lại riêng mockup. Nếu có lỗi, stage cho biết bước dừng. runtime kiểm tra trình chạy đã cài trước khi sinh đề xuất, ollama chờ model, validation kiểm tra phản hồi và đối số. tokens đếm token sinh ở bước đề xuất nếu Ollama trả eval_count. raw_calls trên dòng lỗi đếm số lệnh trước xác thực. Không ghi giá trị đối số. Chỉ dùng --show-reply khi cần xem phần chữ trên dữ liệu mẫu.
+
+Trên macOS, DeskBuddy ưu tiên Node ở Homebrew hoặc /usr/local/bin. Sau đó tìm NVM_BIN thuộc thư mục NVM, alias mặc định dạng phiên bản số, Volta và ~/.local/bin. Không chạy shell đăng nhập để dò môi trường. Kiểm tra lại đường dẫn trình chạy trong thẻ duyệt của app.

@@ -7,8 +7,11 @@ struct SkillScript: Sendable {
     static let tool = "run_skill_script"
     enum Failure: Error {
         case invalid, changed, unavailable, timeout, outputLimit, exit(Int32)
+        case missingInterpreter(String), invalidField(String)
         var message: String {
             switch self {
+            case .missingInterpreter(let name): return "Không tìm thấy trình chạy " + name + ". Chưa chạy script."
+            case .invalidField(let field): return "Tham số script không hợp lệ · " + field + ". Chưa chạy."
             case .invalid: return "Script hoặc tham số không hợp lệ. Chưa chạy."
             case .changed: return "Script đã thay đổi từ lúc đề xuất. Chưa chạy."
             case .unavailable: return "Không mở được script hoặc trình chạy. Kiểm tra cài đặt của skill."
@@ -33,11 +36,13 @@ struct SkillScript: Sendable {
         static func parse(_ fields: [String:Any], args: [String]) throws -> Self? {
             let count = args.filter { $0 == marker }.count
             if fields["inputText"] == nil && fields["inputFormat"] == nil && count == 0 { return nil }
-            guard count == 1, let text = fields["inputText"] as? String,
-                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  text.utf8.count <= 65536, !text.contains("\0"),
-                  let suffix = fields["inputFormat"] as? String, formats.contains(suffix)
-            else { throw Failure.invalid }
+            guard count == 1 else { throw Failure.invalidField("args · @input x" + String(count)) }
+            guard let text = fields["inputText"] as? String,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !text.contains("\0")
+            else { throw Failure.invalidField("inputText") }
+            guard text.utf8.count <= 65536 else { throw Failure.invalidField("inputText > 64 KiB") }
+            guard let suffix = fields["inputFormat"] as? String, formats.contains(suffix)
+            else { throw Failure.invalidField("inputFormat") }
             return Self(text: text, suffix: suffix)
         }
     }
@@ -129,21 +134,17 @@ struct SkillScript: Sendable {
     }
 
     init(inventory: Inventory, arguments: [String:Any]) throws {
-        guard Set(arguments.keys).isSubset(of: ["script","args","inputText","inputFormat"]), let name = arguments["script"] as? String,
-              let root = inventory.roots[name], let args = arguments["args"] as? [String],
-              args.count <= 64, args.reduce(0, { $0 + $1.utf8.count }) <= 8192,
-              args.allSatisfy({ !$0.contains("\0") }) else { throw Failure.invalid }
-        let file = root.appendingPathComponent(name)
-        let candidates: [String]
-        switch file.pathExtension {
-        case "py": candidates = ["/opt/homebrew/bin/python3","/usr/local/bin/python3","/usr/bin/python3"]
-        case "js", "mjs": candidates = ["/opt/homebrew/bin/node","/usr/local/bin/node"]
-        case "sh": candidates = ["/bin/bash"]
-        case "zsh": candidates = ["/bin/zsh"]
-        default: throw Failure.invalid
+        guard Set(arguments.keys).isSubset(of: ["script","args","inputText","inputFormat"]) else {
+            throw Failure.invalidField("extra-fields")
         }
-        guard let command = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) })
-        else { throw Failure.unavailable }
+        guard let name = arguments["script"] as? String, let root = inventory.roots[name] else {
+            throw Failure.invalidField("script")
+        }
+        guard let args = arguments["args"] as? [String],
+              args.count <= 64, args.reduce(0, { $0 + $1.utf8.count }) <= 8192,
+              args.allSatisfy({ !$0.contains("\0") }) else { throw Failure.invalidField("args") }
+        let file = root.appendingPathComponent(name)
+        let command = try Self.resolveInterpreter(for: file.pathExtension)
         self.root = root
         self.name = name
         self.file = file
@@ -151,6 +152,48 @@ struct SkillScript: Sendable {
         self.input = try Input.parse(arguments, args: args)
         self.args = args
         self.digest = try Self.hash(file)
+    }
+
+    static func resolveInterpreter(for suffix: String) throws -> String {
+        let name: String
+        var candidates: [String]
+        switch suffix {
+        case "py":
+            name = "python3"
+            candidates = ["/opt/homebrew/bin/python3","/usr/local/bin/python3","/usr/bin/python3"]
+        case "js", "mjs":
+            name = "node"
+            candidates = ["/opt/homebrew/bin/node","/usr/local/bin/node","/opt/homebrew/opt/node/bin/node"]
+            let env = ProcessInfo.processInfo.environment
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let nvm = env["NVM_DIR"] ?? home + "/.nvm"
+            if nvm.hasPrefix("/") {
+                if let bin = env["NVM_BIN"], bin.hasPrefix(nvm + "/versions/node/") {
+                    candidates.append(bin + "/node")
+                }
+                // Finder usually starts apps without the user's interactive shell environment.
+                if let raw = try? String(contentsOfFile: nvm + "/alias/default", encoding: .utf8) {
+                    let version = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let prefix = version.hasPrefix("v") ? version : "v" + version
+                    let versions = nvm + "/versions/node"
+                    let installed = (try? FileManager.default.contentsOfDirectory(atPath: versions)) ?? []
+                    if prefix.range(of: #"^v[0-9]+(\.[0-9]+){0,2}$"#, options: .regularExpression) != nil {
+                        let matching = installed.filter { $0 == prefix || $0.hasPrefix(prefix + ".") }
+                        for item in matching.sorted(by: { $0.compare($1, options: .numeric) == .orderedDescending }) {
+                            candidates.append(versions + "/" + item + "/bin/node")
+                        }
+                    }
+                }
+            }
+            candidates += [home + "/.volta/bin/node", home + "/.local/bin/node"]
+        case "sh": name = "bash"; candidates = ["/bin/bash"]
+        case "zsh": name = "zsh"; candidates = ["/bin/zsh"]
+        default: throw Failure.invalid
+        }
+        guard let path = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            throw Failure.missingInterpreter(name)
+        }
+        return path
     }
 
     private static func hash(_ file: URL) throws -> SHA256.Digest {
@@ -199,8 +242,9 @@ struct SkillScript: Sendable {
             } catch { throw Failure.unavailable }
         }
         process.arguments = [file.path] + args.map { $0 == Input.marker ? (temporary?.path ?? $0) : $0 }
+        let nodePath = interpreter.lastPathComponent == "node" ? interpreter.deletingLastPathComponent().path + ":" : ""
         process.environment = ["HOME":FileManager.default.homeDirectoryForCurrentUser.path,
-            "PATH":"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "PATH":nodePath + "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "LANG":"en_US.UTF-8","TMPDIR":NSTemporaryDirectory()]
         let pipe = Pipe()
         process.standardInput = FileHandle.nullDevice
