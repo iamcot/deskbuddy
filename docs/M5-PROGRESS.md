@@ -242,3 +242,6 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [ ] M5 · Kiểm tra --smoke-shared và --list-skills --verbose trên Toolkit thật sau thay đổi.
 - [x] M5 · c71e061 nhận 3 script dùng chung cho 4 skill (arch-diagram, coordinator-pro, save-context, ui-mockup). 14 skill Claude còn lại chưa có script được phát hiện.
 - [ ] M5 · --smoke-shared vào kiểm tra duyệt nhưng chưa chạy. Kiểm tra lại sau khi tách fixture, checks, approved và lý do từ chối.
+- [x] M5 7801ac4 · Toolkit chọn đúng 12/12 route. Cả diagram và mockup chưa đề xuất lệnh, không có script thực thi.
+- [x] Thêm đầu vào tài liệu tạm có duyệt, tách điểm đề xuất và định tuyến, cho phép xem phản hồi chữ trong đánh giá.
+- [ ] Đo lại hai đề xuất bằng --toolkit --tools --show-reply và kiểm chứng tệp tạo ra trên Mac.

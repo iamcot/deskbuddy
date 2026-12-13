@@ -99,3 +99,41 @@ extension SkillScriptTests {
                        ["argv-count=2","script-in-args","missing-literal-code"])
     }
 }
+
+extension SkillScriptTests {
+    func testGeneratedInputPreviewExecutionAndCleanup() async throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = root.appendingPathComponent("scripts/echo.sh")
+        let probe = #"""
+        printf '%s' "$1" > inspected-path
+        cat "$1"
+        """#
+        try probe.write(to: script, atomically: true, encoding: .utf8)
+        let text = "<p>Đơn hàng $HOME</p>"
+        let fields: [String:Any] = ["script":"scripts/echo.sh", "args":["@input"], "inputFormat":"html", "inputText":text]
+        let plan = try SkillScript(root: root, arguments: fields)
+        XCTAssertTrue(plan.preview.contains(text))
+        XCTAssertTrue(plan.preview.contains("input.html"))
+        let record = root.appendingPathComponent("inspected-path")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
+        let output = try await plan.run()
+        XCTAssertTrue(output.contains(text))
+        let path = try String(contentsOf: record, encoding: .utf8)
+        XCTAssertTrue(path.hasSuffix("/input.html"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+        for key in ["inputText","inputFormat","args"] {
+            var bad = fields
+            bad.removeValue(forKey: key)
+            XCTAssertThrowsError(try SkillScript(root: root, arguments: bad))
+        }
+        for ext in ["../html", "sh", "/tmp/demo.html"] {
+            var bad = fields
+            bad["inputFormat"] = ext
+            XCTAssertThrowsError(try SkillScript(root: root, arguments: bad))
+        }
+        var duplicate = fields
+        duplicate["args"] = ["@input", "@input"]
+        XCTAssertThrowsError(try SkillScript(root: root, arguments: duplicate))
+    }
+}

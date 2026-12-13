@@ -108,7 +108,7 @@ extension LocalCatalog {
         let scripts = inventory?.names ?? []
         var guidance = [guide, card?.guide ?? ""]
         if !scripts.isEmpty {
-            guidance.append("Use run_skill_script for local execution. For tools/ paths the working directory is the project root. Otherwise it is the skill folder. Copy the exact relative script name from the schema. For missing input ask a question. Never claim execution in a text reply. Request the full catalog if a different tool is required.")
+            guidance.append("Use run_skill_script for local execution. For tools/ paths the working directory is the project root. Otherwise it is the skill folder. Copy the exact relative script name from the schema. If the task is to create a document or visual from a description and the skill script consumes a source file, generate the document in inputText, set inputFormat and put @input as a separate argument instead of inventing a source path. Use only the documented CLI. Do not rely on output next to the temporary input. Ask for missing user files or required destinations. Never claim execution in a text reply. Request the full catalog if a different tool is required.")
         }
         if let server = card?.server, card?.id != "mcp/" + server,
            let prompt = index.card("mcp/" + server)?.guide { guidance.append(prompt) }

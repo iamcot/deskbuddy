@@ -24,6 +24,24 @@ struct SkillScript: Sendable {
     let file: URL
     let interpreter: URL
     let args: [String]
+    struct Input: Sendable {
+        let text: String
+        let suffix: String
+        static let formats = ["txt","md","html","svg","json","csv","xml","mmd","dot","puml","drawio"]
+        static let marker = "@input"
+
+        static func parse(_ fields: [String:Any], args: [String]) throws -> Self? {
+            let count = args.filter { $0 == marker }.count
+            if fields["inputText"] == nil && fields["inputFormat"] == nil && count == 0 { return nil }
+            guard count == 1, let text = fields["inputText"] as? String,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  text.utf8.count <= 65536, !text.contains("\0"),
+                  let suffix = fields["inputFormat"] as? String, formats.contains(suffix)
+            else { throw Failure.invalid }
+            return Self(text: text, suffix: suffix)
+        }
+    }
+    let input: Input?
     private let digest: SHA256.Digest
 
     struct Inventory {
@@ -94,6 +112,8 @@ struct SkillScript: Sendable {
     static func schema(_ names: [String]) -> [String:Any] {
         let properties: [String:Any] = [
             "script": ["type":"string", "enum":names] as [String:Any],
+            "inputText": ["type":"string", "description":"Optional complete UTF-8 document generated for the script. Do not use Markdown fences. Requires inputFormat and one @input token in args."],
+            "inputFormat": ["type":"string", "enum":Input.formats] as [String:Any],
             "args": ["type":"array", "items":["type":"string"], "maxItems":64,
                      "description":"Only the tokens AFTER the script path. Preserve literal user values. Exclude the interpreter, script path, quoting and undocumented flags."] as [String:Any]
         ]
@@ -109,7 +129,7 @@ struct SkillScript: Sendable {
     }
 
     init(inventory: Inventory, arguments: [String:Any]) throws {
-        guard arguments.count == 2, let name = arguments["script"] as? String,
+        guard Set(arguments.keys).isSubset(of: ["script","args","inputText","inputFormat"]), let name = arguments["script"] as? String,
               let root = inventory.roots[name], let args = arguments["args"] as? [String],
               args.count <= 64, args.reduce(0, { $0 + $1.utf8.count }) <= 8192,
               args.allSatisfy({ !$0.contains("\0") }) else { throw Failure.invalid }
@@ -128,6 +148,7 @@ struct SkillScript: Sendable {
         self.name = name
         self.file = file
         self.interpreter = URL(fileURLWithPath: command)
+        self.input = try Input.parse(arguments, args: args)
         self.args = args
         self.digest = try Self.hash(file)
     }
@@ -142,7 +163,11 @@ struct SkillScript: Sendable {
 
     var preview: String {
         let argv = [interpreter.path, file.path] + args
-        return "Thư mục · " + root.path + "\n" + String(decoding: (try? JSONEncoder().encode(argv)) ?? Data(), as: UTF8.self)
+        let json = JSONEncoder()
+        json.outputFormatting = [.withoutEscapingSlashes]
+        let command = String(decoding: (try? json.encode(argv)) ?? Data(), as: UTF8.self)
+        let document = input.map { "\n\n@input · input." + $0.suffix + " (tệp tạm)\n" + $0.text } ?? ""
+        return "Thư mục · " + root.path + "\n" + command + document
     }
 
     func run() async throws -> String {
@@ -154,7 +179,26 @@ struct SkillScript: Sendable {
         let process = Process()
         process.executableURL = interpreter
         process.currentDirectoryURL = root
-        process.arguments = [file.path] + args
+        try Task.checkCancellation()
+        var temporary: URL?
+        defer {
+            if let temporary {
+                // Remove only the staged input. Never recursively delete a script's output.
+                _ = unlink(temporary.path)
+                _ = rmdir(temporary.deletingLastPathComponent().path)
+            }
+        }
+        if let input {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let path = folder.appendingPathComponent("input." + input.suffix)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                temporary = path
+                try Data(input.text.utf8).write(to: path, options: .withoutOverwriting)
+            } catch { throw Failure.unavailable }
+        }
+        process.arguments = [file.path] + args.map { $0 == Input.marker ? (temporary?.path ?? $0) : $0 }
         process.environment = ["HOME":FileManager.default.homeDirectoryForCurrentUser.path,
             "PATH":"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "LANG":"en_US.UTF-8","TMPDIR":NSTemporaryDirectory()]

@@ -74,7 +74,7 @@ enum AgentEvaluation {
             catalog = try await LocalCatalog.load(evaluationServer: server)
             print("MCP · \(catalog?.entries.count ?? 0) tools · unavailable \(catalog?.unavailable.count ?? 0)")
         }
-        var passed = 0, inspected = 0
+        var passed = 0, routedOK = 0, checked = 0, proposalsOK = 0
         for sample in samples {
             let start = ProcessInfo.processInfo.systemUptime
             func ms() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
@@ -84,15 +84,19 @@ enum AgentEvaluation {
                     mode: ModelRouter.auto, intent: result.resolved, selectedSkill: result.selectedSkill)
                 else { print("FAIL", sample.id, "blocked"); continue }
                 let routed = ms()
+                let routeIssues = sample.issues(route: route, proposals: [], inspect: false)
+                if routeIssues.isEmpty { routedOK += 1 }
                 var ranking = 0
                 var proposals = [(String, Data)]()
                 let scripted = catalog?.skillIndex?.card(route.skill)?.scripts.isEmpty == false
-                if let catalog, sample.tool != nil || scripted, !route.isCloud, route.fullLocalMCP == true {
-                    inspected += 1
+                let check = inspect && (sample.tool != nil || scripted)
+                if check { checked += 1 }
+                var reply = ""
+                if let catalog, check, !route.isCloud, route.fullLocalMCP == true {
                     let client = try OllamaClient(model: route.model)
                     let list = await catalog.candidates(for: route.skill, client: client)
                     ranking = ms() - routed
-                    _ = try await catalog.run(prompt, history: [], client: client, guide: "", intent: route.skill,
+                    reply = try await catalog.run(prompt, history: [], client: client, guide: "", intent: route.skill,
                         trace: nil, shortlist: list, execute: { _,_ in throw LocalCall.Problem.denied },
                         previewCalls: { proposals = $0 }, approveWrite: { _ in false },
                         record: { _ in }, done: {}, balances: { throw LocalCall.Problem.denied })
@@ -102,20 +106,31 @@ enum AgentEvaluation {
                 if scripted && sample.tool == nil && !proposals.contains(where: { $0.0 == SkillScript.tool }) {
                     failures.append("no-script-proposal")
                 }
+                if check && failures == routeIssues { proposalsOK += 1 }
                 let names = proposals.map { name, data -> String in
                     guard name == SkillScript.tool,
                           let fields = try? JSONSerialization.jsonObject(with: data) as? [String:Any],
                           let script = fields["script"] as? String else { return name }
-                    return name + "/" + script
+                    let suffix = (fields["inputFormat"] as? String).map { " input." + $0 } ?? ""
+                    return name + "/" + script + suffix
                 }
                 if failures.isEmpty { passed += 1 }
                 print(failures.isEmpty ? "PASS" : "FAIL", sample.id, route.skill, route.model,
                       "route_ms", routed, "ranking_ms", ranking, "proposal_ms", elapsed - routed - ranking,
                       "total_ms", elapsed, "tools", names,
                       failures.isEmpty ? "" : "issues " + failures.joined(separator: ","))
+                if check && proposals.isEmpty && !reply.isEmpty {
+                    print("  text_bytes", reply.utf8.count)
+                    if arguments.contains("--show-reply") {
+                        let excerpt = String(reply.prefix(500))
+                        print("  reply", String(decoding: try JSONEncoder().encode(excerpt), as: UTF8.self))
+                    }
+                }
             } catch { print("FAIL", sample.id, type(of: error), "total_ms", ms()) }
         }
-        print("Result", passed, "/", samples.count, inspect ? "routes · proposal checks \(inspected)" : "route only")
+        print("Routes", routedOK, "/", samples.count)
+        if inspect { print("Proposals", proposalsOK, "/", checked, "· no execution") }
+        print("Result", passed, "/", samples.count)
         return passed == samples.count ? 0 : 1
     }
 }

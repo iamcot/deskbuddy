@@ -114,3 +114,9 @@ DeskBuddy tìm đường dẫn tools/… có đuôi hỗ trợ trong phần hư�
 
 ### Đọc kết quả thử script
 PASS fixture chỉ xác nhận đường dẫn, trình chạy, đối số chuẩn và nội dung mẫu trước khi gọi model. REJECT proposal cho biết điều kiện không đạt, không in giá trị đối số. checks đếm lần yêu cầu duyệt, approved đếm lần duyệt thành công. Chỉ dòng PASS cuối với checks, approved, started và finished đều bằng 1 mới xác nhận kết quả đầu cuối. Giữ nguyên yêu cầu một đối số chính xác, không tự sửa đề xuất của model.
+
+### Toolkit · Tách định tuyến và đề xuất
+
+Mốc M5 ở 7801ac4 có 12/12 route đúng và 0/2 đề xuất script. Diagram mất 4.585 ms và mockup 3.267 ms ở bước đề xuất. Log không lưu câu trả lời chữ nên chưa xác định lý do.
+
+Chạy `./scripts/eval-agent.sh --toolkit --tools --show-reply` để so sánh. Routes chấm skill, provider và model. Proposals chấm riêng đề xuất theo schema, gồm đường dẫn script kỳ vọng cho diagram và mockup. Các mẫu còn lại không chứng minh đã chạy tool. Tùy chọn --show-reply hiển thị tối đa 500 ký tự đầu nếu model trả chữ và không có đề xuất. Chỉ bật với mẫu giả, kiểm tra nội dung cá nhân trước khi chia sẻ log. Chế độ đánh giá dừng trước duyệt, không tạo tệp đầu vào, không chạy script.
