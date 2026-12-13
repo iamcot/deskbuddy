@@ -618,7 +618,8 @@ func callTool(name: String, args: JSONObject) throws -> JSONValue {
         let mid: Int64? = { if case .int(let i) = args["meeting_id"] { return Int64(i) };
                              if let s = args["meeting_id"]?.stringValue { return Int64(s) }; return nil }()
         let mineOnly: Bool = { if case .bool(let b) = args["mine_only"] { return b }; return false }()
-        return try getMeetingActions(meetingId: mid, mineOnly: mineOnly)
+        return try getMeetingActions(meetingId: mid, mineOnly: mineOnly,
+                                     from: args["from"]?.stringValue, to: args["to"]?.stringValue)
 
     case "save_meeting_summary":
         guard let mid = { if case .int(let i) = args["meeting_id"] { return Int64(i) };
@@ -995,17 +996,37 @@ func searchMeetings(query: String, since: String?) throws -> JSONValue {
     return .array(rows)
 }
 
-func getMeetingActions(meetingId: Int64?, mineOnly: Bool) throws -> JSONValue {
+func getMeetingActions(meetingId: Int64?, mineOnly: Bool, from: String?, to: String?) throws -> JSONValue {
     let db = try openMeetingDB()
     defer { sqlite3_close(db) }
     var conds: [String] = []
     if let mid = meetingId { conds.append("meeting_id = \(mid)") }
     if mineOnly { conds.append("is_mine = 1") }
-    conds.append("status = 'open'")
-    let sql = "SELECT id, meeting_id, owner, task, due_text, is_mine FROM meeting_actions WHERE \(conds.joined(separator: " AND ")) ORDER BY id"
+    conds.append("a.status = 'open'")
+    let bounds = [from, to].compactMap { $0 }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd"
+    guard bounds.allSatisfy({ day in formatter.date(from: day).map { formatter.string(from: $0) == day } == true }),
+          from == nil || to == nil || (from ?? "") <= (to ?? "") else {
+        throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "Invalid meeting date range"])
+    }
+    let day = "date(m.started_at, 'localtime')"
+    if from != nil { conds.append(day + " >= ?") }
+    if to != nil { conds.append(day + " <= ?") }
+    let sql = """
+    SELECT a.id, a.meeting_id, a.owner, a.task, a.due_text, a.is_mine, \(day), m.title
+    FROM meeting_actions a JOIN meetings m ON m.id = a.meeting_id
+    WHERE \(conds.joined(separator: " AND ")) ORDER BY a.id
+    """
     var stmt: OpaquePointer?
-    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return .array([]) }
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        throw NSError(domain: "", code: -32603, userInfo: [NSLocalizedDescriptionKey: "Meeting actions query failed"])
+    }
     defer { sqlite3_finalize(stmt) }
+    for (i, value) in bounds.enumerated() {
+        sqlite3_bind_text(stmt, Int32(i + 1), (value as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    }
     var rows: [JSONValue] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
         // Cột NULL (vd. ended_at lúc đang ghi) → sqlite3_column_text trả nil; String(cString:) với nil làm MCP crash.
@@ -1013,6 +1034,8 @@ func getMeetingActions(meetingId: Int64?, mineOnly: Bool) throws -> JSONValue {
         rows.append(.object([
             "id": .int(Int(sqlite3_column_int64(stmt, 0))),
             "meeting_id": .int(Int(sqlite3_column_int64(stmt, 1))),
+            "meeting_date": .string(col(6)),
+            "meeting_title": .string(col(7)),
             "owner": .string(col(2)),
             "task": .string(col(3)),
             "due_text": .string(col(4)),
@@ -1321,7 +1344,9 @@ func toolDefinitions() -> [JSONValue] {
             "query": ("string", "Search query", true),
             "since": ("string", "ISO8601 date filter", false),
         ]),
-        toolDef("get_meeting_actions", "Get action items from meetings", [
+        toolDef("get_meeting_actions", "Get open action items by meeting date, independent of due date", [
+            "from": ("string", "First local meeting day yyyy-MM-dd inclusive", false),
+            "to": ("string", "Last local meeting day yyyy-MM-dd inclusive", false),
             "meeting_id": ("integer", "Filter by specific meeting (omit for all)", false),
             "mine_only": ("boolean", "Only return actions assigned to me", false),
         ]),

@@ -365,7 +365,10 @@ final class BrainSession: @unchecked Sendable {
                     let shortlist = try? await catalog.shortlist(intent: category, client: client)
                     try Task.checkCancellation()
                     let response = try await catalog.run(text, history: history, client: client, guide: guide,
-                        intent: route.skill, trace: trace, shortlist: shortlist, snapshot: { summary in
+                        intent: route.skill, trace: trace, shortlist: shortlist, receive: { [weak self] delta in
+                            await trace?.firstDelta()
+                            await self?.appendRouted(delta, id: id)
+                        }, snapshot: { summary in
                             guard self.routedTurn == id, let i = self.routedIndex,
                                   let j = self.messages[i].toolCalls.indices.last else { return }
                             self.messages[i].toolCalls[j].argSummary = summary

@@ -99,6 +99,7 @@ final class AutoClassifierTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["DESKBUDDY_EVAL_MODEL"] == BrainSession.localAlias
         else { throw XCTSkip("Set DESKBUDDY_EVAL_MODEL to the local classifier") }
         for (text, intent) in [("ê xem chat hôm thứ 6 có gì cần quan tâm không", AutoClassifier.Intent.teams),
+                               ("còn lịch họp tuần sau sao ta ? với có hành động nào từ meeting tuần vừa rồi ko", .meetingReview),
                                ("thế thị trường tuần rồi cần để ý gì", .market),
                                ("Thế thị trường tuần trước thì sao? Có mã nào đáng quan tâm không?", .investment),
                                ("Chọn giúp vài cổ phiếu đáng theo dõi và tổng kết phiên hôm qua.", .investment),

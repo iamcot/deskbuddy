@@ -263,3 +263,31 @@ extension ToolShortlistTests {
         XCTAssertEqual(executed, ["get_market_snapshot"])
     }
 }
+
+extension ToolShortlistTests {
+    @MainActor
+    func testMeetingReviewFinishesAfterBothReads() async throws {
+        let names = ["get_saved_calendar", "get_meeting_actions"]
+        let tools = try MCPManager.catalog("deskbuddy") { _ in
+            ["tools":names.map { ["name":$0, "inputSchema":["type":"object"]] as [String:Any] }]
+        }
+        var catalog = LocalCatalog()
+        try catalog.add(MCPManager.bundled, tools: tools)
+        var executed = [String]()
+        let result = try await catalog.run("test", history: [], client: OllamaClient(), guide: "",
+            intent: "meetingReview", trace: nil, infer: { payload in
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String:Any])
+                if executed.isEmpty {
+                    let calls = names.map { ["function":["name":$0, "arguments":"{}"]] }
+                    return try JSONSerialization.data(withJSONObject: ["done":true,"message":["tool_calls":calls]] as [String:Any])
+                }
+                XCTAssertNil(body["tools"])
+                let messages = try XCTUnwrap(body["messages"] as? [[String:Any]])
+                XCTAssertEqual(messages.suffix(2).compactMap { $0["content"] as? String }, names)
+                return Data(#"{"done":true,"message":{"content":"OK"}}"#.utf8)
+            }, execute: { entry, _ in executed.append(entry.id.name); return entry.id.name },
+            record: { _ in }, done: {}, balances: { XCTFail(); return "" })
+        XCTAssertEqual(result, "OK")
+        XCTAssertEqual(executed, names)
+    }
+}

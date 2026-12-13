@@ -188,3 +188,6 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 
 - [x] Mac 13:33 · MarketBridgeTests 4/4, gồm discovery thật 1,278 s. Chưa gọi Claude.
 - [x] Mac 13:37 · AutoClassifierTests 6/6. Qwen phân loại đúng 8/8 câu trong 2,487 s (trung bình 311 ms/câu), gồm câu hỏi tổng kết thị trường kèm chọn mã. Chưa tính thời gian MCP và sinh câu trả lời.
+- [x] Mac 14:06 · MarketDateTests 3/3. Người dùng xác nhận Auto đã chọn Opus và trả lời được câu hỏi chọn mã.
+- [x] Bổ sung phân loại meetingReview, lọc đầu việc theo ngày họp trong SQLite và hiển thị dần câu trả lời sau khi đọc cả hai nguồn. Đã kiểm tra biên ngày giờ Việt Nam bằng dữ liệu giả.
+- [ ] M5 · Kiểm tra Qwen chọn lịch tuần sau và đầu việc tuần vừa rồi trong cùng một lượt. Đo thời gian đến chữ đầu tiên trong Trace lượt local gần nhất.

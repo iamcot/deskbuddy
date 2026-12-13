@@ -21,6 +21,7 @@ extension LocalCatalog {
         let policy = """
         Select up to 8 exact tool names for the whole category "\(intent)", not one specific query.
         Cover the different operations in this category. Prefer direct data sources over diagnostics.
+        For meetingReview select only saved calendar lookup and open meeting action items, no chat digests.
         For teams prioritize message content, multi-chat digests by date, saved history and transcripts.
         Scheduling and calendars belong to the separate calendar category.
         For market prioritize broad snapshots and historical indicators, then signal performance.
