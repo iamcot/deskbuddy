@@ -238,3 +238,5 @@ Với 9–200 tool, Ollama xếp hạng tối đa 8 tool theo nhóm tác vụ t�
 ### Hiển thị số dư trong phiên
 
 Sau khi duyệt đọc sổ, @myfin và luồng số dư dùng khối thu gọn trong chat thay cho cửa sổ kết quả. Giá trị hiển thị nằm trong sessionBalances, tách khỏi text và bị loại khỏi CodingKeys. Khôi phục lịch sử chỉ hiện thông báo nguồn. Dữ liệu thị trường qua MCP vẫn được model tổng hợp và lưu như câu trả lời thông thường.
+
+Bản v2 dùng tên tool do model chọn từ enum thay cho vị trí dòng. Cache cũ không dùng lại. Benchmark kiểm tra nguồn đầu tiên và in danh sách rút gọn. Với thị trường, báo cáo hiệu quả tín hiệu có thể là nguồn đầu tiên. Kiểm tra nhiều bước riêng bằng hai nguồn giả, không truy vấn tài khoản.

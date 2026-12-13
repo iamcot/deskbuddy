@@ -171,3 +171,7 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 
 - [x] Thêm xếp hạng tool local, cache và mở rộng danh sách khi thiếu.
 - [ ] Mac · Sau build app, chạy `DESKBUDDY_BENCH_MCP="$PWD/DeskBuddy.app/Contents/MacOS/DeskBuddyMCP" swift test --filter ToolShortlistTests`. So sánh thời gian ranking, số byte, thời gian chọn và tên tool ở full/short. Chỉ discovery và inference, không thực thi đề xuất.
+
+### Benchmark trên M5 · 13/12
+- [x] 27 tool DeskBuddy + 23 MyFin, 49 khả dụng. Teams full 8,83 s, short 1,41 s nhưng chọn nhầm lịch 2/2. Market full 8,94 s, short 1,86 s. Chỉ đo đề xuất đầu tiên. Phân nhóm lần đầu tốn thêm 1,89–2,00 s.
+- [ ] Đo lại sau khi đổi sang tên tool, kiểm tra nguồn đầu tiên, và kiểm tra tổng hợp hai nguồn MyFin với dữ liệu giả.

@@ -22,12 +22,12 @@ final class ToolShortlistTests: XCTestCase {
         for _ in 0..<2 {
             let selected = try await catalog.shortlist(intent: "teams", client: OllamaClient(), defaults: defaults) { _ in
                 count += 1
-                return Data(#"{"done":true,"message":{"content":"{\"ids\":[0,1]}"}}"#.utf8)
+                return Data(#"{"done":true,"message":{"content":"{\"ids\":[\"read_teams_today\",\"test_1\"]}"}}"#.utf8)
             }
             XCTAssertEqual(selected, ["read_teams_today","test_1"])
         }
         XCTAssertEqual(count, 1)
-        for ids in [[], [1,1], [-1], [10], Array(0...8)] {
+        for ids in [[], ["test_1","test_1"], ["missing"], Array(catalog.entries.keys.prefix(9))] {
             XCTAssertNil(LocalCatalog.resolve(ids, names: catalog.entries.keys.sorted()))
         }
     }
@@ -79,6 +79,12 @@ final class ToolShortlistTests: XCTestCase {
             let start = ContinuousClock.now
             let subset = try await catalog.shortlist(intent: intent, client: client, defaults: defaults)
             print(intent, "ranking", start.duration(to: .now), subset.count, "/", catalog.entries.count)
+            print(intent, "shortlist", subset)
+            let snapshot = "mcp__myfin__get_market_snapshot"
+            let required = intent == "teams" ? "read_teams_today" : snapshot
+            let accepted = intent == "teams" ? [required] : [snapshot, "mcp__myfin__get_signal_performance"]
+            XCTAssertTrue(subset.contains(required), "Ranking omitted " + required)
+            XCTAssertLessThan(subset.count, catalog.entries.count)
             for compact in [false,true,true,false] {
                 do {
                     _ = try await catalog.run(question, history: [], client: client, guide: "", intent: intent,
@@ -92,6 +98,10 @@ final class ToolShortlistTests: XCTestCase {
                             let fn = calls?.first?["function"] as? [String:Any]
                             print(intent, compact ? "short" : "full", payload.count, "bytes", elapsed,
                                   "proposal", fn?["name"] as? String ?? "text")
+                            let proposal = fn?["name"] as? String ?? "text"
+                            XCTAssertEqual(calls?.count, 1)
+                            XCTAssertTrue(accepted.contains(proposal), "Unexpected first source for " + intent + ": " + proposal)
+                            if compact { XCTAssertTrue(subset.contains(proposal)) }
                             throw Stop.measured
                         }, execute: { _,_ in XCTFail(); return "" }, record: { _ in XCTFail() },
                         done: {}, balances: { XCTFail(); return "" })
@@ -99,5 +109,35 @@ final class ToolShortlistTests: XCTestCase {
                 } catch Stop.measured {}
             }
         }
+    }
+}
+
+extension ToolShortlistTests {
+    /// Real Qwen, synthetic results only. Never start a server or read a portfolio.
+    @MainActor
+    func testMarketFollowup() async throws {
+        guard ProcessInfo.processInfo.environment["DESKBUDDY_BENCH_MCP"] != nil else {
+            throw XCTSkip("Opt in with DESKBUDDY_BENCH_MCP")
+        }
+        let server = MCPManager.Server(name: "myfin", executable: URL(fileURLWithPath: "/dev/null"),
+                                       arguments: [], environment: [:])
+        var catalog = LocalCatalog()
+        let tools = try MCPManager.catalog("myfin") { _ in
+            let schema: [String:Any] = ["type":"object","properties":[String:String]()]
+            return ["tools":[
+                ["name":"get_market_snapshot","description":"Latest market breadth and index close","inputSchema":schema] as [String:Any],
+                ["name":"get_signal_performance","description":"Performance of trading signals during the prior week","inputSchema":schema] as [String:Any]
+            ]]
+        }
+        try catalog.add(server, tools: tools)
+        var sources = Set<String>()
+        _ = try await catalog.run("Tóm tắt thị trường và hiệu quả tín hiệu tuần trước.", history: [],
+            client: OllamaClient(), guide: "", intent: "market", trace: nil, execute: { entry, _ in
+                sources.insert(entry.id.name)
+                return entry.id.name == "get_market_snapshot"
+                    ? #"{"index":1234,"breadth":0.35,"period":"last session of previous week"}"#
+                    : #"{"signal_return":0.02,"period":"previous week"}"#
+            }, record: { _ in }, done: {}, balances: { XCTFail(); return "" })
+        XCTAssertEqual(sources, Set(["get_market_snapshot","get_signal_performance"]))
     }
 }

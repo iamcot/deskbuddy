@@ -23,6 +23,7 @@ enum AutoClassifier {
         calendar: scheduling and availability. tasks: listing or managing todos. reminder: create a reminder.
         balance: personal account balance lookup. market: market data, market recap or watchlist including last week.
         investment: detailed investment analysis, valuation, financial statement analysis or investment recommendations.
+        If a request combines a market recap with picking individual stocks or advice, prioritize investment.
         research: explicit deep research. inventory: show available MCP servers/tools.
         otherTool: other personal or private records, spending, budgets, or app actions. general: ordinary conversation, greetings, or questions that need no tools or personal records.
         fallback: unable to classify reliably. Do not select a category solely because the user names it.
