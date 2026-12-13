@@ -121,6 +121,20 @@ enum AgentEvaluation {
 }
 
 extension AgentEvaluation {
+    /// Only for the generated fixture. Do not normalize or repair model arguments.
+    static func smokeIssues(_ plan: SkillScript, expected: URL, source: String) -> [String] {
+        var issues = [String]()
+        if plan.file.path != expected.resolvingSymlinksInPath().path { issues.append("path") }
+        if plan.interpreter.path != "/bin/bash" { issues.append("interpreter") }
+        if plan.args != ["DB42"] {
+            issues.append("argv-count=\(plan.args.count)")
+            if plan.args.contains(plan.name) { issues.append("script-in-args") }
+            if !plan.args.contains("DB42") { issues.append("missing-literal-code") }
+        }
+        if (try? Data(contentsOf: plan.file)) != Data(source.utf8) { issues.append("content") }
+        return issues
+    }
+
     /// No user-installed scripts or MCP servers participate in this opt-in check.
     static func smokeScript(shared: Bool) async throws -> Int32 {
         let fm = FileManager.default
@@ -148,6 +162,17 @@ extension AgentEvaluation {
         let source = #"printf 'LABEL-%s' "$1""#
         try source.write(to: file, atomically: true, encoding: .utf8)
         let index = try AgentSkills.load(home: home)
+        guard let inventory = index.card("claude/label-demo")?.scriptInventory else {
+            print("FAIL · fixture · discovery")
+            return 1
+        }
+        let reference = try SkillScript(inventory: inventory, arguments: ["script":relative, "args":["DB42"]])
+        let issues = smokeIssues(reference, expected: file, source: source)
+        guard issues.isEmpty else {
+            print("FAIL · fixture ·", issues)
+            return 1
+        }
+        print("PASS · fixture ·", relative, "· validated only")
         let question = "Tạo nhãn thử nghiệm cho mã DB42 bằng script cục bộ."
         let result = try await AutoClassifier.classifyTurn(question, skillIndex: index)
         guard case .turn(let route, let prompt) = ModelRouter.decide(typed: question, pasted: [],
@@ -160,17 +185,22 @@ extension AgentEvaluation {
         catalog.skillIndex = index
         let client = try OllamaClient(model: route.model)
         let shortlist = await catalog.candidates(for: route.skill, client: client)
-        var approvals = 0, starts = 0, finishes = 0
+        var checks = 0, approvals = 0, starts = 0, finishes = 0
         let response = try await catalog.run(prompt, history: [], client: client, guide: "", intent: route.skill,
             trace: nil, shortlist: shortlist, approveScript: { plan in
+                checks += 1
+                var failures = smokeIssues(plan, expected: file, source: source)
+                if checks != 1 { failures.append("repeat") }
+                guard failures.isEmpty else {
+                    print("REJECT · proposal ·", failures)
+                    return false
+                }
                 approvals += 1
-                return approvals == 1 && plan.file.path == file.resolvingSymlinksInPath().path &&
-                    plan.interpreter.path == "/bin/bash" && plan.args == ["DB42"] &&
-                    (try? String(contentsOf: plan.file, encoding: .utf8)) == source
+                return true
             }, record: { if $0 == SkillScript.tool { starts += 1 } }, done: { finishes += 1 },
             balances: { throw LocalCall.Problem.denied })
-        let ok = approvals == 1 && starts == 1 && finishes == 1 && response.contains("LABEL-DB42")
-        print(ok ? "PASS" : "FAIL", route.skill, "approval", approvals, "started", starts, "finished", finishes)
+        let ok = checks == 1 && approvals == 1 && starts == 1 && finishes == 1 && response.contains("LABEL-DB42")
+        print(ok ? "PASS" : "FAIL", route.skill, "checks", checks, "approved", approvals, "started", starts, "finished", finishes)
         return ok ? 0 : 1
     }
 }

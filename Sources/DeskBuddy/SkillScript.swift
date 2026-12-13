@@ -94,7 +94,8 @@ struct SkillScript: Sendable {
     static func schema(_ names: [String]) -> [String:Any] {
         let properties: [String:Any] = [
             "script": ["type":"string", "enum":names] as [String:Any],
-            "args": ["type":"array", "items":["type":"string"], "maxItems":64] as [String:Any]
+            "args": ["type":"array", "items":["type":"string"], "maxItems":64,
+                     "description":"Only the tokens AFTER the script path. Preserve literal user values. Exclude the interpreter, script path, quoting and undocumented flags."] as [String:Any]
         ]
         let parameters: [String:Any] = ["type":"object", "properties":properties,
                                        "required":["script","args"], "additionalProperties":false]

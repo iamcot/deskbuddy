@@ -111,3 +111,6 @@ Chạy `./scripts/eval-agent.sh --toolkit` trên M5. Tệp eval/toolkit.json g�
 Chạy `./scripts/eval-agent.sh --smoke-shared` để thử skill tạm được liên kết từ thư mục Claude tới một dự án mẫu có skills/ và tools/. Chỉ script mẫu in nhãn được tự duyệt. Lệnh `./scripts/eval-agent.sh --list-skills --verbose` liệt kê script thực tế hoặc báo không tìm thấy. Khi dùng --tools, proposal checks là số mẫu vào bước kiểm tra đề xuất, các mẫu khác chỉ đo định tuyến.
 
 DeskBuddy tìm đường dẫn tools/… có đuôi hỗ trợ trong phần hướng dẫn đã nạp. Gốc dự án lấy từ cây thư mục thật của skill dựa vào .git hoặc cặp skills/ và tools/. Thư mục làm việc cho script dùng chung là gốc dự án. Không quét toàn bộ tools/, không theo liên kết của script, không suy diễn đường dẫn từ biến shell hoặc lệnh cd. Thẻ duyệt vẫn bắt buộc trong chat.
+
+### Đọc kết quả thử script
+PASS fixture chỉ xác nhận đường dẫn, trình chạy, đối số chuẩn và nội dung mẫu trước khi gọi model. REJECT proposal cho biết điều kiện không đạt, không in giá trị đối số. checks đếm lần yêu cầu duyệt, approved đếm lần duyệt thành công. Chỉ dòng PASS cuối với checks, approved, started và finished đều bằng 1 mới xác nhận kết quả đầu cuối. Giữ nguyên yêu cầu một đối số chính xác, không tự sửa đề xuất của model.

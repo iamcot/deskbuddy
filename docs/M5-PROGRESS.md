@@ -240,3 +240,5 @@ Cài đặt → Model của bộ não → Auto. Kiểm tra Ollama và ba mục �
 - [x] M5 00:37 · label-demo PASS, duyệt 1, chạy 1, hoàn tất 1. Danh sách 18 skill Claude chưa có script được phát hiện.
 - [x] Hỗ trợ đường dẫn tools/ được ghi trong tài liệu skill và đếm số mẫu thực sự kiểm tra đề xuất.
 - [ ] M5 · Kiểm tra --smoke-shared và --list-skills --verbose trên Toolkit thật sau thay đổi.
+- [x] M5 · c71e061 nhận 3 script dùng chung cho 4 skill (arch-diagram, coordinator-pro, save-context, ui-mockup). 14 skill Claude còn lại chưa có script được phát hiện.
+- [ ] M5 · --smoke-shared vào kiểm tra duyệt nhưng chưa chạy. Kiểm tra lại sau khi tách fixture, checks, approved và lý do từ chối.

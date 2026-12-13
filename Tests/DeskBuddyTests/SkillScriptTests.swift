@@ -82,3 +82,20 @@ extension SkillScriptTests {
         XCTAssertThrowsError(try SkillScript(inventory: inventory, arguments: ["script":"tools/demo/unused.py", "args":[String]()]))
     }
 }
+
+extension SkillScriptTests {
+    @MainActor
+    func testSmokeApprovalRejectsSubstitutionWithoutLeakingArguments() throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = "scripts/echo.sh"
+        let file = root.appendingPathComponent(script)
+        let source = try String(contentsOf: file, encoding: .utf8)
+        let exact = try SkillScript(root: root, arguments: ["script":script, "args":["DB42"]])
+        XCTAssertTrue(AgentEvaluation.smokeIssues(exact, expected: file, source: source).isEmpty)
+        XCTAssertEqual(AgentEvaluation.smokeIssues(exact, expected: root, source: "other"), ["path","content"])
+        let bad = try SkillScript(root: root, arguments: ["script":script, "args":[script, "PRIVATE"]])
+        XCTAssertEqual(AgentEvaluation.smokeIssues(bad, expected: file, source: source),
+                       ["argv-count=2","script-in-args","missing-literal-code"])
+    }
+}
