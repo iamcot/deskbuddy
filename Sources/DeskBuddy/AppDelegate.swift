@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let monitor = StatusMonitor()
     private let permissions = PermissionWatcher()
     private let brain = BrainSession()
+    private let preloader = OllamaPreloader()
     private let tokenReporter = TokenReporter.shared
 
     private var panel: MascotPanel!
@@ -146,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.sendRouted = { [weak self] route, text, display, account in await self?.brain.sendRouted(route, text: text, display: display, account: account) ?? false }
         model.cancelLocal = { [weak self] in self?.brain.cancelLocal() }
         brain.start()
+        preloader.prepare(openingChat: false, busy: brain.busy)
         // Loại phiên bộ não khỏi danh sách theo dõi: theo id hiện tại (đọc lại mỗi lần, id đổi khi
         // xoá chat / sang ngày) và theo thư mục workspace của bộ não.
         let brainRef = brain   // BrainSession là Sendable; closure chạy trên queue của monitor
@@ -303,6 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel?.savePosition()
         monitor.stop()
         permissions.stop()
+        preloader.cancel()
         brain.stop()
         reminderScheduler.stop()
         extensionNotifier?.stop()
@@ -389,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
         chatPanel = cp
         cp.show(near: panel.frame)
+        preloader.prepare(openingChat: true, busy: brain.busy)
         model.dismissBubble()
         // User mở chat → đã thấy kết quả task, bỏ papers
         behaviorEngine.clearPapers()
@@ -570,6 +574,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         modelMenu.addItem(check)
         modelItem.submenu = modelMenu
         settingsMenu.addItem(modelItem)
+        let memory = NSMenuItem(title: "Ollama · Giữ model trong RAM", action: nil, keyEquivalent: "")
+        let profiles = NSMenu()
+        for profile in OllamaLifetime.allCases {
+            let item = NSMenuItem(title: profile.label, action: #selector(selectLifetime(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = profile.rawValue
+            item.state = profile == OllamaLifetime.current() ? .on : .off
+            profiles.addItem(item)
+        }
+        memory.submenu = profiles
+        settingsMenu.addItem(memory)
         settingsMenu.addItem(skillsMenuItem())
         let trial = NSMenuItem(title: "Thử Ollama…", action: #selector(showOllamaTrial), keyEquivalent: "")
         trial.target = self
@@ -747,6 +762,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    @objc private func selectLifetime(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let selected = OllamaLifetime(rawValue: raw),
+              selected != OllamaLifetime.current() else { return }
+        preloader.cancel()
+        UserDefaults.standard.set(raw, forKey: OllamaLifetime.key)
+        preloader.prepare(openingChat: chatPanel?.isVisible == true, busy: brain.busy)
+        rebuildMenu()
+    }
+
     @objc private func selectModel(_ sender: NSMenuItem) {
         guard let alias = sender.representedObject as? String else { return }
         applyModel(alias)
@@ -804,7 +828,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ChatApproval.shared.cancel()
         BrainSession.setModel(alias)
         model.brainModel = alias
+        preloader.cancel()
         brain.restartWithCurrentModel()
+        preloader.prepare(openingChat: chatPanel?.isVisible == true, busy: brain.busy)
         reminderScheduler.jobs.tick()
         model.showBubble("Brain model: \(alias)")
         rebuildMenu()

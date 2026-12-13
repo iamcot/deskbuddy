@@ -103,9 +103,15 @@
 - [x] Chọn tối đa ba lượt cùng chủ đề để trả lời. Ghi phạm vi trên route, hiện trong Trace local và loại lượt lỗi, tệp, số dư riêng cùng lịch sử cloud.
 - [x] Chat thường dùng tên đã đặt cho trợ lý và trả lời ngắn gọn theo giọng người dùng.
 - [ ] M5 · Chạy `DESKBUDDY_EVAL_MODEL=qwen3:30b-instruct swift test --filter 'FollowUpTests|ConversationTests|MyFinTests.testLiveCardCorrections|AutoClassifierTests'`. Xem trace khi hỏi lịch thứ hai, nối tiếp thứ ba rồi đổi chủ đề. Kiểm tra lại sau khi mở lại app.
-- [ ] M8.7–M8.8 · vòng đời model và MyFin ghi có xác nhận.
+## M8.7 · Vòng đời Ollama
+- [x] Ba chế độ giữ model 5, 15 và 30 phút trong Cài đặt. Chỉ nạp trước ở loopback, tránh nạp trùng và bỏ qua nếu đã có model trong RAM.
+- [x] Ghi thời gian nạp trước và load_duration của classifier trong brain.log.
+- [ ] Mac · swift test --filter 'OllamaLifetimeTests|OllamaClientTests'. Kiểm tra ollama ps trước và sau khi mở chat ở mỗi chế độ, so sánh lượt lạnh và nóng.
+- [ ] M8.8 · MyFin ghi có xác nhận.
 
 ## M9 · Phản hồi và dữ liệu
+- [x] Ghi hai lỗi phân loại trên M5 lúc 23:45 vào M5-EVALUATION.md, giữ nguyên testLiveIntent.
+- [ ] Đánh giá lại hai tình huống trên nhiều cách diễn đạt trước khi thay đổi bộ phân loại.
 - [ ] Đánh giá, sửa, chọn lưu, duyệt và xóa mẫu
 - [ ] Lọc dữ liệu nhạy cảm, kiểm tra quyền sử dụng, xuất JSONL và tách tập đánh giá
 

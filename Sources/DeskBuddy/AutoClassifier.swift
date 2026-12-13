@@ -110,8 +110,11 @@ enum AutoClassifier {
         body["options"] = ["temperature":0, "num_predict":96, "num_ctx":32768]
         let payload = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
         let data = try await client.agentResponse(payload, limit: 20)
-        let content = try OllamaClient.parse(data, status: 200).message.content
-        var result = try JSONDecoder().decode(Result.self, from: Data(content.utf8))
+        let reply = try OllamaClient.parse(data, status: 200)
+        if let duration = reply.load_duration, duration >= 0 {
+            DiagLog.write("brain", "Classifier load · " + String(format: "%.0f ms", duration / 1e6))
+        }
+        var result = try JSONDecoder().decode(Result.self, from: Data(reply.message.content.utf8))
         if result.operation == .rewrite, result.resolved == .general, previous != nil { result.followUp = true }
         let intent = result.resolved
         let account = result.account?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

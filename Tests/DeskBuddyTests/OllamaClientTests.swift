@@ -3,7 +3,7 @@ import XCTest
 
 final class OllamaClientTests: XCTestCase {
     func testLocalRequest() throws {
-        let request = try OllamaClient().request("Chào")
+        let request = try OllamaClient(lifetime: .ready).request("Chào")
         XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:11434/api/chat")
         XCTAssertEqual(request.httpMethod, "POST")
         let data = try XCTUnwrap(request.httpBody)

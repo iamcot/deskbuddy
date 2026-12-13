@@ -88,11 +88,6 @@ final class BrainSession: @unchecked Sendable {
     private func spawn() {
         guard !Self.isLocal else {
             brainSessionId = nil
-            let target = Self.model == Self.thinkingAlias ? Self.thinkingAlias : Self.localAlias
-            Task {
-                do { try await OllamaClient(model: target).warmUp() }
-                catch { DiagLog.write("brain", "Ollama warm-up unavailable") }
-            }
             return
         }
         startTime = Date()

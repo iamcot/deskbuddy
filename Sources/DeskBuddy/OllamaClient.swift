@@ -32,9 +32,11 @@ struct OllamaClient: Sendable {
     private let model: String
     private let context: Int
     private let timeout: TimeInterval
+    private let lifetime: OllamaLifetime
 
     init(endpoint: String = "http://127.0.0.1:11434", allowRemote: Bool = false,
-         model: String = OllamaClient.defaultModel, context: Int = 32768, timeout: TimeInterval = 120) throws {
+         model: String = OllamaClient.defaultModel, context: Int = 32768, timeout: TimeInterval = 120,
+         lifetime: OllamaLifetime = .current()) throws {
         guard let parts = URLComponents(string: endpoint),
               let host = parts.host?.lowercased(), !host.isEmpty,
               let scheme = parts.scheme, ["http", "https"].contains(scheme),
@@ -51,6 +53,7 @@ struct OllamaClient: Sendable {
         self.model = model
         self.context = context
         self.timeout = timeout
+        self.lifetime = lifetime
     }
 
     private var isQwenInstruct: Bool {
@@ -75,7 +78,7 @@ struct OllamaClient: Sendable {
             "messages": history + [["role": "user", "content": userPrompt(prompt)]],
             "options": ["num_ctx": context, "temperature": 0.2] as [String: Any]
         ]
-        if isLocalEndpoint { body["keep_alive"] = "30m" }
+        if isLocalEndpoint { body["keep_alive"] = lifetime.keepAlive }
         if !isQwenInstruct { body["think"] = false }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         return req
@@ -118,13 +121,34 @@ struct OllamaClient: Sendable {
         return try JSONDecoder().decode(Catalog.self, from: data).models.contains { $0.name == model }
     }
 
-    func warmUp() async throws {
+    static func hasNoLoadedModels(_ data: Data) throws -> Bool {
+        struct Status: Decodable {
+            struct Model: Decodable {}
+            let models: [Model]
+        }
+        return try JSONDecoder().decode(Status.self, from: data).models.isEmpty
+    }
+
+    func serverIsIdle() async throws -> Bool {
         guard isLocalEndpoint else { throw Failure.remoteDisabled }
-        let payload = try JSONSerialization.data(withJSONObject: [
+        let status = url.deletingLastPathComponent().appendingPathComponent("ps")
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: URLRequest(url: status, timeoutInterval: 2))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.malformed }
+        return try Self.hasNoLoadedModels(data)
+    }
+
+    func warmUpPayload() throws -> Data {
+        guard isLocalEndpoint else { throw Failure.remoteDisabled }
+        return try JSONSerialization.data(withJSONObject: [
             "model": model, "messages": [[String: String]](), "stream": false,
-            "keep_alive": "30m", "options": ["num_ctx": context]
+            "keep_alive": lifetime.keepAlive, "options": ["num_ctx": context]
         ] as [String: Any])
-        _ = try await agentResponse(payload)
+    }
+
+    func warmUp() async throws {
+        _ = try await agentResponse(warmUpPayload())
     }
 
     func agentResponse(_ body: Data, limit: TimeInterval? = nil) async throws -> Data {

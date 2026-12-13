@@ -68,3 +68,14 @@ Ghi riêng lỗi của model và lỗi của app. Chưa đổi mặc định khi
 ### Đo ban đầu trên M5 Pro 48 GB
 
 Qwen3 30B, context 8192, một lượt probe do người dùng cung cấp trước bản sửa. Tổng 21,733 s, tốc độ sinh 84,54 token/s. Trả đúng Lan, hạn gửi thứ Sáu và ngày phát hành chưa chốt. Có phần thừa trước thẻ đóng think. Chưa rõ model đã nạp sẵn hay chưa. Không dùng số này làm thời gian trung bình. Chạy lại probe ba lượt liên tiếp, so thời gian nạp, đọc prompt, sinh và số token.
+
+## M9 · Hai ca phân loại cần theo dõi trên M5
+
+Lượt 23:45 ngày 13/12/2026, Qwen3 30B Instruct, commit 1cc7750. Hai assertion lỗi trong cùng testLiveIntent. Giữ nguyên kỳ vọng. Dùng làm ca đánh giá riêng, tránh đưa vào tập huấn luyện.
+
+| Câu thử | Nhãn Qwen | Thực tế | Kỳ vọng |
+|---|---|---|---|
+| ê xem chat hôm thứ 6 có gì cần quan tâm không | operation=chat intent=general picks=false | general | teams |
+| Chọn giúp vài cổ phiếu đáng theo dõi và tổng kết phiên hôm qua. | operation=task intent=tasks picks=true | tasks | investment |
+
+Ca thứ hai có nhãn mâu thuẫn với dữ liệu công việc riêng tư. Cần kiểm tra cả câu hỏi trộn dữ liệu cá nhân với đầu tư trước khi thay đổi ưu tiên định tuyến cloud.
