@@ -23,6 +23,22 @@ struct ChatMessage: Identifiable, Equatable, Codable {
         case id, role, text, toolCalls, time, streaming, imagePaths, route, localModel, failed
     }
 
+    var investmentSourceLabel: String? {
+        guard role == .assistant, let route, route.isInvestment else { return nil }
+        guard route.marketAccess == true else {
+            return "Phân tích theo dữ liệu cung cấp · Không có giá trực tiếp"
+        }
+        // CloudTurn returns the audit only after the CLI exits.
+        guard !streaming, failed != true else { return nil }
+        if toolCalls.contains(where: { $0.status == .done }) {
+            return "MyFin · Kiểm tra ngày dữ liệu"
+        }
+        if toolCalls.contains(where: { $0.status == .error }) {
+            return "Không lấy được dữ liệu từ MyFin"
+        }
+        return "Chưa xác minh dữ liệu qua MyFin"
+    }
+
     var localSourceLabel: String? {
         guard role == .assistant, !streaming, toolCalls.isEmpty, let route else { return nil }
         if route.skill == "mcp-inventory" { return "Đọc cấu hình trên máy" }

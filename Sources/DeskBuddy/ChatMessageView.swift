@@ -102,8 +102,8 @@ struct ChatMessageView: View {
                         Text(route.reason + " · " + route.skill).padding()
                     }
             }
-            if message.route?.isInvestment == true {
-                Text(message.route?.marketAccess == true ? (message.toolCalls.isEmpty ? "Chưa có kết quả MyFin" : "MyFin · Kiểm tra ngày dữ liệu") : "Phân tích theo dữ liệu cung cấp · Không có giá trực tiếp")
+            if let source = message.investmentSourceLabel {
+                Text(source)
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !message.toolCalls.isEmpty {
@@ -132,7 +132,11 @@ struct ChatMessageView: View {
                     }
                 }
             } else if message.streaming && message.toolCalls.isEmpty {
-                Text("…").foregroundColor(.secondary)
+                if let route = message.route, route.marketAccess == true {
+                    Text("Đang chờ \(route.model.capitalized)…").foregroundColor(.secondary)
+                } else {
+                    Text("…").foregroundColor(.secondary)
+                }
             }
             // Copy cả tin (markdown gốc) — hiện khi rê chuột, không chiếm chỗ khi đang stream.
             if let balances = message.sessionBalances {

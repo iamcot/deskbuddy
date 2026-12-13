@@ -2,6 +2,21 @@ import XCTest
 @testable import DeskBuddy
 
 final class MarketBridgeTests: XCTestCase {
+    func testInvestmentLabelWaitsForAudit() {
+        var message = ChatMessage(role: .assistant, streaming: true)
+        message.route = ModelRoute(model: "opus", provider: "Claude CLI", skill: SkillDefinition.investment,
+                                   reason: "", marketAccess: true)
+        XCTAssertNil(message.investmentSourceLabel)
+        message.streaming = false
+        XCTAssertEqual(message.investmentSourceLabel, "Chưa xác minh dữ liệu qua MyFin")
+        message.toolCalls = [ToolCall(name: "mcp__myfin__get_screener", argSummary: "", status: .error)]
+        XCTAssertEqual(message.investmentSourceLabel, "Không lấy được dữ liệu từ MyFin")
+        message.toolCalls.append(ToolCall(name: "mcp__myfin__get_market_snapshot", argSummary: "", status: .done))
+        XCTAssertEqual(message.investmentSourceLabel, "MyFin · Kiểm tra ngày dữ liệu")
+        message.failed = true
+        XCTAssertNil(message.investmentSourceLabel)
+    }
+
     func testRouteScope() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
