@@ -54,6 +54,17 @@ final class BrainSession: @unchecked Sendable {
 
     private var started = false
     private var startTime = Date()
+
+    // Chế độ claudeAuto: một phiên claude, đổi model theo từng lượt mà không khởi động lại.
+    /// Model process claude đang dùng. Mặc định Sonnet.
+    private var sessionModel = CloudAutoRouter.sonnet
+    /// Lúc gửi lượt Opus gần nhất, để câu hỏi tiếp vẫn ở Opus.
+    private var lastOpusTurn: Date?
+    /// Bản claude không nhận set_model thì đổi model bằng cách khởi động lại với --resume.
+    private var setModelUnsupported = false
+    private var pendingModelRequest: (id: String, previous: String)?
+    /// Model truyền cho --model khi spawn.
+    private var launchModel: String { Self.model == ModelRouter.claudeAuto ? sessionModel : Self.model }
     private var didRetryFresh = false
 
     /// session-id của bộ não (để StatusMonitor tự loại khỏi danh sách phiên).
@@ -101,7 +112,7 @@ final class BrainSession: @unchecked Sendable {
         var args = [
             "-p",
             "--name", "cotlet-brain",
-            "--model", Self.model,
+            "--model", launchModel,
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--verbose",
@@ -140,7 +151,7 @@ final class BrainSession: @unchecked Sendable {
             self?.onError?("Couldn't send — brain has stopped. Reopen chat to retry.")
         }
         host = engine
-        DiagLog.write("brain", "spawn claude=\(claudePath) model=\(Self.model) resume=\(isResume) sid=\(sid.prefix(8))")
+        DiagLog.write("brain", "spawn claude=\(claudePath) model=\(launchModel) resume=\(isResume) sid=\(sid.prefix(8))")
 
         engine.onExit = { [weak self] status in
             guard let self else { return }
@@ -538,7 +549,17 @@ final class BrainSession: @unchecked Sendable {
             onError?("Lệnh này chưa hỗ trợ trong chế độ local. Không gửi sang Claude.")
             return
         }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var routeModel = Self.model
+        var routeReason = "Phiên Claude cố định"
+        if Self.model == ModelRouter.claudeAuto {
+            let pick = CloudAutoRouter.pick(trimmed, lastOpus: lastOpusTurn)
+            trimmed = pick.text
+            routeModel = useModel(pick.model)
+            routeReason = pick.reason
+            if routeModel != pick.model { routeReason += " · lượt trước chưa xong nên giữ " + routeModel }
+            if routeModel == CloudAutoRouter.opus { lastOpusTurn = Date() }
+        }
         // Cho phép gửi khi chỉ có ảnh (text rỗng).
         guard !trimmed.isEmpty || !imagePaths.isEmpty else { return }
 
@@ -548,7 +569,7 @@ final class BrainSession: @unchecked Sendable {
             guard let self, self.conversationID == generation, !Self.isLocal else { return }
             self.messages.append(display ?? ChatMessage(role: .user, text: trimmed, imagePaths: imagePaths))
             self.messages.append(ChatMessage(role: .assistant, streaming: true))
-            self.messages[self.messages.count - 1].route = ModelRoute(model: Self.model, provider: "Claude CLI", skill: "Chat", reason: "Phiên Claude cố định")
+            self.messages[self.messages.count - 1].route = ModelRoute(model: routeModel, provider: "Claude CLI", skill: "Chat", reason: routeReason)
             self.currentAssistantIndex = self.messages.count - 1
             self.onMessagesChanged?(self.messages)
         }
@@ -587,6 +608,48 @@ final class BrainSession: @unchecked Sendable {
         host?.send(json)
     }
 
+    /// Đổi model của process claude đang chạy mà vẫn giữ phiên (chế độ claudeAuto).
+    /// Trả về model dùng cho lượt này. Đang có lượt chạy dở thì giữ model cũ.
+    private func useModel(_ target: String) -> String {
+        guard target != sessionModel else { return target }
+        guard currentAssistantIndex == nil, routedTurn == nil, host != nil else { return sessionModel }
+        let previous = sessionModel
+        sessionModel = target
+        if setModelUnsupported {
+            DiagLog.write("brain", "auto model → \(target) · restart")
+            restartWithCurrentModel()
+            return target
+        }
+        let id = "set-model-" + UUID().uuidString.lowercased()
+        let request: [String: Any] = ["type": "control_request", "request_id": id,
+                                      "request": ["subtype": "set_model", "model": target]]
+        guard let data = try? JSONSerialization.data(withJSONObject: request),
+              let line = String(data: data, encoding: .utf8) else {
+            sessionModel = previous
+            return previous
+        }
+        pendingModelRequest = (id, previous)
+        DiagLog.write("brain", "auto model → \(target)")
+        host?.send(line)
+        return target
+    }
+
+    private func modelReply(_ reply: ControlReply) {
+        guard let pending = pendingModelRequest, reply.requestId == pending.id else { return }
+        pendingModelRequest = nil
+        guard reply.subtype == "error" else { return }
+        // Lượt vừa gửi chạy bằng model cũ. Từ lượt sau đổi model bằng cách khởi động lại.
+        DiagLog.write("brain", "set_model unsupported · " + (reply.error ?? "?"))
+        setModelUnsupported = true
+        sessionModel = pending.previous
+        if let i = currentAssistantIndex, messages.indices.contains(i), var route = messages[i].route {
+            route = ModelRoute(model: pending.previous, provider: route.provider, skill: route.skill,
+                               reason: route.reason + " · chưa đổi được model ở lượt này")
+            messages[i].route = route
+            onMessagesChanged?(messages)
+        }
+    }
+
     /// media_type từ đuôi file ảnh.
     static func mediaType(forPath p: String) -> String {
         switch (p as NSString).pathExtension.lowercased() {
@@ -617,6 +680,8 @@ final class BrainSession: @unchecked Sendable {
                 DiagLog.write("brain", "result subtype=\(ev.subtype ?? "")")
             }
             finishTurn(resultText: ev.result)
+        case "control_response":
+            if let reply = ev.response { modelReply(reply) }
         case "system":
             if ev.subtype == "init" {
                 let mcpTools = (ev.tools ?? []).filter { $0.hasPrefix("mcp__deskbuddy__") }.count

@@ -34,6 +34,8 @@ struct BrainEvent: Decodable {
     let permissionDenials: [PermissionDenial]?
     /// system/init: trạng thái từng MCP server.
     let mcpServers: [MCPServerStatus]?
+    /// control_response: trả lời cho control_request (ví dụ set_model).
+    let response: ControlReply?
 
     enum CodingKeys: String, CodingKey {
         case type, subtype, message, event, result
@@ -44,6 +46,17 @@ struct BrainEvent: Decodable {
         case numTurns = "num_turns"
         case permissionDenials = "permission_denials"
         case mcpServers = "mcp_servers"
+        case response
+    }
+}
+
+struct ControlReply: Decodable {
+    let subtype: String?
+    let requestId: String?
+    let error: String?
+    enum CodingKeys: String, CodingKey {
+        case subtype, error
+        case requestId = "request_id"
     }
 }
 

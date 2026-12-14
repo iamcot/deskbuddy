@@ -46,6 +46,7 @@ enum AutoClassifier {
     }
 
     static func needed(_ text: String, mode: String) -> Bool {
+        if mode == ModelRouter.claudeAuto { return false }
         let first = String(text.prefix { !$0.isWhitespace }).lowercased()
         if ["@local","@opus","@sonnet"].contains(first) { return true }
         return ModelRouter.localRuntime(mode) && !["@codex","@myfin","@brief"].contains(first)

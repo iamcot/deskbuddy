@@ -18,6 +18,8 @@ struct ModelRoute: Codable, Equatable, Sendable {
 enum ModelRouter {
     static let auto = "auto"
     static let only = "local-only"
+    /// Phiên Claude cố định, tự chọn Sonnet hay Opus theo từng lượt (CloudAutoRouter). Không cần Ollama.
+    static let claudeAuto = "claude-auto"
     static let choices = [BrainSession.localAlias, BrainSession.thinkingAlias, "opus", "sonnet"]
     enum Category: String, CaseIterable {
         case investment = "Đầu tư"
@@ -66,6 +68,16 @@ enum ModelRouter {
             }
             return .turn(ModelRoute(model: "MCP", provider: "DeskBuddy", skill: "myfin-balances",
                                     reason: "Số dư theo sổ MyFin"), tag)
+        }
+        if mode == claudeAuto {
+            // Không có model local. @opus và @sonnet do BrainSession tách khi gửi.
+            if ["@local", "@codex", "@brief"].contains(tag) {
+                return .block("Chế độ Tự động Sonnet/Opus không dùng model local. Hỏi thẳng bằng lời là được.")
+            }
+            if ["@opus", "@sonnet"].contains(tag), typed.dropFirst(first.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return .block("Nhập câu hỏi sau tên model.")
+            }
+            return .fixed
         }
         if tag == "@brief" {
             guard pasted.isEmpty, typed.dropFirst(first.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

@@ -135,14 +135,29 @@ struct ChatView: View {
         .background(ChatTheme.headerBackground)
     }
 
+    /// Chế độ Tự động hiện model của lượt gần nhất, ví dụ "auto · opus".
+    private var badgeTitle: String {
+        guard model.brainModel == ModelRouter.claudeAuto else { return model.brainModel }
+        let last = model.chat.last(where: { $0.role == .assistant && $0.route?.isCloud == true })?.route?.model
+        return "auto · " + (last ?? CloudAutoRouter.sonnet)
+    }
+
     /// Badge model cạnh tên — bấm mở menu đổi model (Sonnet/Opus/Fable) ngay trên chat.
     private var modelBadge: some View {
         Menu {
+            Button {
+                onSelectModel(ModelRouter.claudeAuto)
+            } label: {
+                HStack {
+                    Text("Tự động · Sonnet/Opus")
+                    if model.brainModel == ModelRouter.claudeAuto { Image(systemName: "checkmark") }
+                }
+            }
             Button("Auto · theo tác vụ") { onSelectModel(ModelRouter.auto) }
             Button("Chỉ local · chặn cloud") { onSelectModel(ModelRouter.only) }
             Button("Ollama · Qwen3 30B Thinking") { onSelectModel(BrainSession.thinkingAlias) }
             Button("Ollama · Qwen3 30B Instruct") { onSelectModel(BrainSession.localAlias) }
-            if model.chat.last?.streaming == true, model.chat.last?.route?.reason != "Phiên Claude cố định" {
+            if model.chat.last?.streaming == true, model.chat.last?.route?.skill != "Chat" {
                 Button("Hủy lượt này") { model.cancelLocal?() }
             }
             ForEach([("Sonnet", "sonnet"), ("Opus", "opus"), ("Fable", "fable")], id: \.1) { label, alias in
@@ -156,7 +171,7 @@ struct ChatView: View {
                 }
             }
         } label: {
-            Text(model.brainModel)
+            Text(badgeTitle)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundColor(ChatTheme.secondary)
                 .padding(.horizontal, 6).padding(.vertical, 2)

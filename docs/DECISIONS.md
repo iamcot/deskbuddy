@@ -315,3 +315,12 @@ Thay một phần M8.2. Trước đây mỗi lần gọi tool là một process 
 - Process đọc tự đóng sau 5 phút không dùng, khi app thoát, khi cấu hình server đổi, và khi gặp lỗi kết nối hay quá thời gian. Giới hạn 4 MiB đầu vào tính cho từng lượt gọi.
 - Process chết giữa hai lượt thì chạy lại một lần cho lượt đọc đó. Quá thời gian thì không chạy lại.
 - Khám phá tool (`tools/list` cho catalog, cache 5 phút) và MarketBridge vẫn dùng phiên ngắn như cũ.
+
+## Tự động Sonnet/Opus trong một phiên Claude (14/12, người dùng chọn)
+
+Máy công ty đã gỡ model local nên bỏ hướng Ollama. Chế độ mới `claude-auto` (menu "Tự động · Sonnet/Opus") vẫn dùng phiên Claude cố định, chỉ đổi model theo từng lượt.
+
+- `CloudAutoRouter` chọn bằng luật chữ, không gọi model nào nên không thêm thời gian chờ. Chat thường dùng Sonnet. Câu có cụm phân tích, đánh giá, so sánh, đầu tư, cổ phiếu, báo cáo tài chính, chỉ số như P/E, ROE, hoặc mã ba chữ đi với mua, bán, giá thì dùng Opus. Câu hỏi tiếp ngắn trong 10 phút sau lượt Opus vẫn ở Opus. `@opus` hoặc `@sonnet` ở đầu câu chọn tay cho lượt đó.
+- Đổi model bằng `control_request` `set_model` qua stdin nên giữ nguyên lịch sử, MCP và session. Nếu bản `claude` trả lỗi, lượt đó chạy model cũ và từ lượt sau đổi bằng cách khởi động lại với `--resume`.
+- Không có thẻ duyệt cloud như Auto cũ, vì đây vẫn là phiên Claude cố định người dùng đã chọn.
+- Đang có lượt chạy dở thì giữ model cũ, lý do hiện trên nhãn lượt.

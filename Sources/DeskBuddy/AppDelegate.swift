@@ -542,7 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let modelItem = NSMenuItem(title: "Model của bộ não", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for (label, alias) in [("Auto · theo tác vụ", ModelRouter.auto), ("Chỉ local · chặn cloud", ModelRouter.only), ("Ollama · Qwen3 30B Instruct", BrainSession.localAlias), ("Ollama · Qwen3 30B Thinking", BrainSession.thinkingAlias), ("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
+        for (label, alias) in [("Tự động · Sonnet/Opus", ModelRouter.claudeAuto), ("Auto · theo tác vụ", ModelRouter.auto), ("Chỉ local · chặn cloud", ModelRouter.only), ("Ollama · Qwen3 30B Instruct", BrainSession.localAlias), ("Ollama · Qwen3 30B Thinking", BrainSession.thinkingAlias), ("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
