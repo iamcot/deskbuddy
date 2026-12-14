@@ -287,7 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         catchupHotkey.register()
 
-        // ⌘⇧J: Hỏi mình? (tìm câu hỏi dành cho mình trong 5 phút phụ đề gần nhất)
+        // ⌘⇧J: Hỏi mình? (tìm câu hỏi hoặc mối lo chưa ai trả lời trong 5 phút phụ đề gần nhất)
         questionHotkey = GlobalHotkey(keyCode: 38, modifiers: [.command, .shift], id: 4) { [weak self] in
             self?.askMeetingQuestion()
         }

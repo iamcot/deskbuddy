@@ -117,7 +117,7 @@ struct MeetingBarView: View {
                     model.askMeetingQuestion?()
                 }
                 .buttonStyle(MeetingBarButtonStyle(color: .orange))
-                .help("Tìm câu hỏi dành cho bạn trong 5 phút gần nhất (⌘⇧J)")
+                .help("Tìm câu hỏi hoặc mối lo chưa ai trả lời trong 5 phút gần nhất (⌘⇧J)")
                 Button("Stop") {
                     onStop?()
                 }
