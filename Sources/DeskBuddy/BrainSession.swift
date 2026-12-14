@@ -35,11 +35,15 @@ final class BrainSession: @unchecked Sendable {
         let defaults = UserDefaults.standard
         let saved = defaults.string(forKey: modelKey) ?? "sonnet"
         // Before Instruct, this tag was the only fixed local option.
+        // Đã tắt model local thì chế độ local cũ chuyển sang Tự động Sonnet/Opus.
+        if !localEnabled && ModelRouter.localRuntime(saved) { return ModelRouter.claudeAuto }
         if saved == thinkingAlias && !defaults.bool(forKey: "deskbuddy.brain.explicitThinking") {
             return localAlias
         }
         return saved
     }
+    /// Model local (Ollama) mặc định tắt. Bật lại: `defaults write <bundle id> deskbuddy.local.enabled -bool true`.
+    static var localEnabled: Bool { UserDefaults.standard.bool(forKey: "deskbuddy.local.enabled") }
     static func setModel(_ m: String) {
         UserDefaults.standard.set(m == thinkingAlias, forKey: "deskbuddy.brain.explicitThinking")
         UserDefaults.standard.set(m, forKey: modelKey)

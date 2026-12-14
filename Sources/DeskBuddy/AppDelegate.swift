@@ -542,13 +542,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let modelItem = NSMenuItem(title: "Model của bộ não", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for (label, alias) in [("Tự động · Sonnet/Opus", ModelRouter.claudeAuto), ("Auto · theo tác vụ", ModelRouter.auto), ("Chỉ local · chặn cloud", ModelRouter.only), ("Ollama · Qwen3 30B Instruct", BrainSession.localAlias), ("Ollama · Qwen3 30B Thinking", BrainSession.thinkingAlias), ("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")] {
+        let localModes = [("Auto · theo tác vụ", ModelRouter.auto), ("Chỉ local · chặn cloud", ModelRouter.only), ("Ollama · Qwen3 30B Instruct", BrainSession.localAlias), ("Ollama · Qwen3 30B Thinking", BrainSession.thinkingAlias)]
+        let cloudModes = [("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")]
+        for (label, alias) in [("Tự động · Sonnet/Opus", ModelRouter.claudeAuto)] + (BrainSession.localEnabled ? localModes : []) + cloudModes {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
             mi.state = (BrainSession.model == alias) ? .on : .off
             modelMenu.addItem(mi)
         }
+        if BrainSession.localEnabled {
         modelMenu.addItem(.separator())
         for category in ModelRouter.Category.allCases {
             let item = NSMenuItem(title: "Auto · " + category.rawValue, action: nil, keyEquivalent: "")
@@ -566,15 +569,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let resetRoutes = NSMenuItem(title: "Khôi phục ánh xạ Auto", action: #selector(resetRouting), keyEquivalent: "")
         resetRoutes.target = self
         modelMenu.addItem(resetRoutes)
+        }
         modelMenu.addItem(.separator())
         let cliAvailable = FileManager.default.isExecutableFile(atPath: BrainSession.findClaude())
         modelMenu.addItem(withTitle: cliAvailable ? "Claude CLI · đã cài" : "Claude CLI · chưa tìm thấy", action: nil, keyEquivalent: "")
         modelMenu.addItem(withTitle: "Codex · chưa có adapter", action: nil, keyEquivalent: "")
-        let check = NSMenuItem(title: "Kiểm tra Ollama · Qwen3 30B Instruct", action: #selector(checkLocalModel), keyEquivalent: "")
-        check.target = self
-        modelMenu.addItem(check)
+        if BrainSession.localEnabled {
+            let check = NSMenuItem(title: "Kiểm tra Ollama · Qwen3 30B Instruct", action: #selector(checkLocalModel), keyEquivalent: "")
+            check.target = self
+            modelMenu.addItem(check)
+        }
         modelItem.submenu = modelMenu
         settingsMenu.addItem(modelItem)
+        if BrainSession.localEnabled {
         let memory = NSMenuItem(title: "Ollama · Giữ model trong RAM", action: nil, keyEquivalent: "")
         let profiles = NSMenu()
         for profile in OllamaLifetime.allCases {
@@ -586,10 +593,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         memory.submenu = profiles
         settingsMenu.addItem(memory)
+        }
         settingsMenu.addItem(skillsMenuItem())
-        let trial = NSMenuItem(title: "Thử Ollama…", action: #selector(showOllamaTrial), keyEquivalent: "")
-        trial.target = self
-        settingsMenu.addItem(trial)
+        if BrainSession.localEnabled {
+            let trial = NSMenuItem(title: "Thử Ollama…", action: #selector(showOllamaTrial), keyEquivalent: "")
+            trial.target = self
+            settingsMenu.addItem(trial)
+        }
         if BrainSession.isLocal {
             let retry = NSMenuItem(title: "Thử lại tóm tắt local bị lỗi", action: #selector(retrySummaries), keyEquivalent: "")
             retry.target = self

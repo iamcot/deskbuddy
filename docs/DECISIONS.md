@@ -324,3 +324,7 @@ Máy công ty đã gỡ model local nên bỏ hướng Ollama. Chế độ mới
 - Đổi model bằng `control_request` `set_model` qua stdin nên giữ nguyên lịch sử, MCP và session. Nếu bản `claude` trả lỗi, lượt đó chạy model cũ và từ lượt sau đổi bằng cách khởi động lại với `--resume`.
 - Không có thẻ duyệt cloud như Auto cũ, vì đây vẫn là phiên Claude cố định người dùng đã chọn.
 - Đang có lượt chạy dở thì giữ model cũ, lý do hiện trên nhãn lượt.
+
+## Ẩn model local (14/12, người dùng yêu cầu)
+
+Máy công ty đã gỡ model local, nên menu model và badge chỉ còn Tự động Sonnet/Opus, Haiku, Sonnet, Opus, Fable. Các mục Ollama, Auto cũ và Chỉ local bị ẩn sau cờ `deskbuddy.local.enabled` (mặc định tắt). Ai còn lưu chế độ local thì app tự dùng Tự động Sonnet/Opus. Code local vẫn giữ để bật lại khi cần.

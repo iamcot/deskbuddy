@@ -153,10 +153,12 @@ struct ChatView: View {
                     if model.brainModel == ModelRouter.claudeAuto { Image(systemName: "checkmark") }
                 }
             }
-            Button("Auto · theo tác vụ") { onSelectModel(ModelRouter.auto) }
-            Button("Chỉ local · chặn cloud") { onSelectModel(ModelRouter.only) }
-            Button("Ollama · Qwen3 30B Thinking") { onSelectModel(BrainSession.thinkingAlias) }
-            Button("Ollama · Qwen3 30B Instruct") { onSelectModel(BrainSession.localAlias) }
+            if BrainSession.localEnabled {
+                Button("Auto · theo tác vụ") { onSelectModel(ModelRouter.auto) }
+                Button("Chỉ local · chặn cloud") { onSelectModel(ModelRouter.only) }
+                Button("Ollama · Qwen3 30B Thinking") { onSelectModel(BrainSession.thinkingAlias) }
+                Button("Ollama · Qwen3 30B Instruct") { onSelectModel(BrainSession.localAlias) }
+            }
             if model.chat.last?.streaming == true, model.chat.last?.route?.skill != "Chat" {
                 Button("Hủy lượt này") { model.cancelLocal?() }
             }
