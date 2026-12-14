@@ -89,6 +89,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         AppSocketServer.shared.registerWaiting("memory.propose", timeout: 125) { params in
             MemoryReview.handle(params)
         }
+        AppSocketServer.shared.registerWaiting("meeting.saved", timeout: 5) { [weak self] params in
+            guard let id = params["id"] as? Int64 else { return ["queued": false] }
+            Task { @MainActor [weak self] in self?.model.loadProposals(id) }
+            return ["queued": true]
+        }
         PermissionBroker.shared.onAsk = { [weak self] ask in
             guard let self else { return }
             self.model.pendingPermissions.append(ask)
@@ -255,11 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.reminderScheduler.jobs.meeting(meetingId)
                 return
             }
-            // Phase D — summary + add to inbox
-            self.brain.send(
-                "[meeting-summary] Cuộc họp #\(meetingId) vừa kết thúc. Dùng get_transcript(meeting_id:\(meetingId)) để đọc transcript rồi: 1) Tóm tắt và lưu bằng save_meeting_summary() 2) Dùng add_inbox để lưu tóm tắt vào inbox với category='work', topic=tên cuộc họp 3) Với action item nào của tôi (is_mine=true), dùng add_task để thêm vào task list luôn. Chỉ ghi những gì có trong transcript, đánh dấu (unclear) chỗ không rõ.",
-                imagePaths: []
-            )
+            self.reminderScheduler.afterMeeting(meetingId)
             self.behaviorEngine.triggerFetch()
         }
         meetingMonitor.start()

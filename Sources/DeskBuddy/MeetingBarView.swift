@@ -153,7 +153,7 @@ struct MeetingBarView: View {
                 .foregroundColor(.secondary)
             Spacer()
             Button("Summary") {
-                onSendPrompt?("[meeting-summary] Tóm tắt cuộc họp #\(meetingId). Dùng get_transcript rồi save_meeting_summary.")
+                onSendPrompt?(BuddyRoutine.summary(meetingId))
             }
             .buttonStyle(MeetingBarButtonStyle(color: .accentColor))
             Button("Transcript") {

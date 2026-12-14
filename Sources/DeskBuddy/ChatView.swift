@@ -400,6 +400,19 @@ struct ChatView: View {
                     Button("Đóng") { memoryReview.notice = "" }
                 }
             }
+            if let row = model.meetingProposals.first, model.pendingPermissions.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(row.note).font(.caption).foregroundStyle(.secondary)
+                    ScrollView { Text(verbatim: row.title).frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(maxHeight: 65)
+                    HStack {
+                        Button("Bỏ qua") { model.resolve(row, accept: false) }
+                        Spacer()
+                        Text("\(model.meetingProposals.count) việc").font(.caption)
+                        Button("Thêm task") { model.resolve(row, accept: true) }.buttonStyle(.borderedProminent)
+                    }
+                }.padding(10).background(ChatTheme.toolBlock).id(row.id)
+            }
             ChatApprovalCard(approval: .shared)
             ForEach(model.pendingPermissions) { ask in
                 PermissionCardView(ask: ask)
@@ -782,7 +795,7 @@ struct ChatView: View {
                 case .ended(_, let m, _): mid = m
                 default: onSend("[summary] Không có cuộc họp nào đang ghi hoặc vừa xong.", []); return
                 }
-                onSend("[meeting-summary] Tóm tắt cuộc họp #\(mid). Dùng get_transcript(meeting_id: \(mid)) rồi save_meeting_summary(meeting_id: \(mid)).", [])
+                onSend(BuddyRoutine.summary(mid), [])
             } else {
                 onSend("[summary] Dùng list_meetings để tìm cuộc họp gần nhất và tóm tắt.", [])
             }

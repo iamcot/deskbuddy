@@ -6,6 +6,7 @@ import Combine
 final class AppModel: ObservableObject {
     @Published var mood: MascotMood = .noSession
     @Published var sessions: [SessionInfo] = []
+    @Published var meetingProposals: [MeetingProposal] = []
     @Published var isDND: Bool = false
 
     /// Bong bóng thoại hiện tại (nil = ẩn).
@@ -73,5 +74,32 @@ final class AppModel: ObservableObject {
         bubble = nil
         bubbleActions = []
         bubbleSticky = false
+    }
+}
+
+extension AppModel {
+    func loadProposals(_ id: Int64) {
+        let existing = TaskStore.shared.all()
+        for row in MeetingStore.shared.proposals(for: id) {
+            if existing.contains(where: row.matches) {
+                MeetingStore.shared.resolveProposal(row.id, accepted: true)
+            } else if !meetingProposals.contains(where: { $0.id == row.id }) {
+                meetingProposals.append(row)
+            }
+        }
+    }
+
+    func resolve(_ proposal: MeetingProposal, accept: Bool) {
+        guard meetingProposals.first == proposal else { return }
+        if accept && !TaskStore.shared.all().contains(where: proposal.matches) {
+            let task = TaskItem.new(title: proposal.title, note: proposal.note)
+            TaskStore.shared.add(task)
+            guard TaskStore.shared.all().contains(where: { $0.id == task.id }) else {
+                showBubble("Không lưu được việc. Hãy thử lại.")
+                return
+            }
+        }
+        MeetingStore.shared.resolveProposal(proposal.id, accepted: accept)
+        meetingProposals.removeFirst()
     }
 }

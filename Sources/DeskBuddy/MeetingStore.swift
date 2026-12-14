@@ -770,3 +770,34 @@ extension MeetingStore {
         }
     }
 }
+
+extension MeetingStore {
+    func proposals(for meeting: Int64) -> [MeetingProposal] {
+        queue.sync {
+            var st: OpaquePointer?
+            let sql = "SELECT id,task,coalesce(due_text,'') FROM meeting_actions WHERE meeting_id=? AND is_mine=1 AND status='open' ORDER BY id"
+            guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return [] }
+            defer { sqlite3_finalize(st) }
+            sqlite3_bind_int64(st, 1, meeting)
+            var rows: [MeetingProposal] = []
+            while sqlite3_step(st) == SQLITE_ROW {
+                let title = String(cString: sqlite3_column_text(st, 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { continue }
+                rows.append(MeetingProposal(id: sqlite3_column_int64(st, 0), meeting: meeting,
+                    title: title, due: String(cString: sqlite3_column_text(st, 2))))
+            }
+            return rows
+        }
+    }
+
+    func resolveProposal(_ id: Int64, accepted: Bool) {
+        queue.sync {
+            var st: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "UPDATE meeting_actions SET status=? WHERE id=? AND status='open'", -1, &st, nil) == SQLITE_OK else { return }
+            defer { sqlite3_finalize(st) }
+            bind(st, 1, accepted ? "linked" : "dismissed")
+            sqlite3_bind_int64(st, 2, id)
+            sqlite3_step(st)
+        }
+    }
+}

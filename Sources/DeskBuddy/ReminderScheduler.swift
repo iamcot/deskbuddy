@@ -249,10 +249,29 @@ final class ReminderScheduler {
         return true
     }
 
+    private var pendingReviews: [Int64] = []
+
+    func afterMeeting(_ id: Int64) {
+        guard BuddyRoutine.review.enabled, !pendingReviews.contains(id) else { return }
+        pendingReviews.append(id)
+        if let model = appModel { runRoutine(now: Date(), model: model) }
+    }
+
     private func runRoutine(now: Date, model: AppModel) {
         guard !preparingBrief, !BrainSession.isLocal, !model.isRecording, !model.isDND,
               let brain = brainSession, !brain.busy, nudgesThisHour.count < globalRateLimit,
               ChatApproval.shared.pending == nil, model.pendingPermissions.isEmpty else { return }
+        if !BuddyRoutine.review.enabled { pendingReviews.removeAll() }
+        if let id = pendingReviews.first {
+            pendingReviews.removeFirst()
+            guard MeetingStore.shared.countLines(meetingId: id) > 0 else {
+                model.showBubble("Không có phụ đề cho cuộc họp #\(id).")
+                return
+            }
+            brain.send(BuddyRoutine.summary(id, inbox: true), display: ChatMessage(role: .user, text: "Tóm tắt và rà việc họp #\(id)"))
+            nudgesThisHour.append(now)
+            return
+        }
         if BuddyRoutine.prep.enabled {
             let key = "deskbuddy.preparedMeetings"
             let defaults = UserDefaults.standard

@@ -1071,7 +1071,7 @@ func saveMeetingSummary(meetingId: Int64, markdown: String, actions: [[String: J
         let isMine: Int32 = { if case .bool(let b) = action["is_mine"] { return b ? 1 : 0 }; return 0 }()
         var s2: OpaquePointer?
         guard sqlite3_prepare_v2(db,
-            "INSERT INTO meeting_actions (meeting_id, owner, task, due_text, is_mine) VALUES (?,?,?,?,?)",
+            "INSERT INTO meeting_actions (meeting_id, owner, task, due_text, is_mine) SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS (SELECT 1 FROM meeting_actions WHERE meeting_id=?1 AND trim(task)=trim(?3) COLLATE NOCASE AND is_mine=?5)",
             -1, &s2, nil) == SQLITE_OK else { continue }
         sqlite3_bind_int64(s2, 1, meetingId)
         func bindStr(_ i: Int32, _ v: String) {
@@ -1079,9 +1079,8 @@ func saveMeetingSummary(meetingId: Int64, markdown: String, actions: [[String: J
         }
         bindStr(2, owner); bindStr(3, task); bindStr(4, dueText)
         sqlite3_bind_int(s2, 5, isMine)
-        sqlite3_step(s2)
+        if sqlite3_step(s2) == SQLITE_DONE { inserted += Int(sqlite3_changes(db)) }
         sqlite3_finalize(s2)
-        inserted += 1
     }
     // Write summary to ~/.deskbuddy/meetings/<id>_summary.md for now
     // (Phase D full flow: write to notes table when it exists)
@@ -1089,7 +1088,8 @@ func saveMeetingSummary(meetingId: Int64, markdown: String, actions: [[String: J
         .appendingPathComponent(".deskbuddy/meetings")
     try? FileManager.default.createDirectory(at: summaryDir, withIntermediateDirectories: true)
     let summaryFile = summaryDir.appendingPathComponent("\(meetingId)_summary.md")
-    try? markdown.write(to: summaryFile, atomically: true, encoding: .utf8)
+    try markdown.write(to: summaryFile, atomically: true, encoding: .utf8)
+    _ = try? appSocketCall("meeting.saved", params: ["id": meetingId], timeout: 5)
     return .string("Saved summary for meeting \(meetingId), \(inserted) action(s) inserted. Summary at \(summaryFile.path)")
 }
 
