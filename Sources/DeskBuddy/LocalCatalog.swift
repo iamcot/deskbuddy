@@ -310,6 +310,7 @@ extension LocalCatalog {
                     try Task.checkCancellation()
                     trace?.advance(.execution)
                     record(name)
+                    defer { MCPReadPool.shared.invalidate(entry.server.name) }
                     let receipt: String
                     do {
                         let response: String
@@ -349,7 +350,10 @@ extension LocalCatalog {
                 let text: String
                 do {
                     if let execute { text = try await execute(entry, encoded) }
-                    else { text = try await MCPManager.invoke(entry.server, tool: entry.tool, arguments: encoded) }
+                    else {
+                        text = try await MCPManager.invoke(entry.server, tool: entry.tool, arguments: encoded,
+                                                           reuse: entry.automatic || entry.marketRead)
+                    }
                 }
                 catch { throw LocalCall.Problem.unavailable }
                 try Task.checkCancellation()

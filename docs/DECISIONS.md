@@ -304,3 +304,14 @@ Một lần chạy có thể đề xuất inputText và inputFormat với đúng
 - Classifier dùng đúng model của chế độ đang chạy. Chế độ Thinking không còn nạp thêm bản Instruct chỉ để phân loại.
 - Mặc định giữ model là Cân bằng (nạp khi mở chat, giữ 15 phút) thay vì Sẵn sàng 30 phút. Ai đã chọn trong cài đặt vẫn giữ lựa chọn cũ.
 - Mọi lượt local dùng chung OllamaClient.contextSize để Ollama không phải nạp lại model khi đổi num_ctx. Chọn model nhỏ hơn hay num_ctx thấp hơn theo kết quả `scripts/bench-models.py` ([BENCHMARK.md](BENCHMARK.md)).
+
+## Giữ server MCP chạy sẵn cho lượt đọc (14/12, người dùng chọn)
+
+Thay một phần M8.2. Trước đây mỗi lần gọi tool là một process mới: chạy chương trình, initialize, gọi, đóng.
+
+- Tool chỉ đọc dùng chung một process cho mỗi server (`MCPReadPool`). Gồm: tool đọc của DeskBuddyMCP (`LocalCatalog.Entry.automatic`, `list_tasks`, `get_saved_calendar`), tool thị trường của MyFin (`marketRead`) và số dư `finance_overview`.
+- Ghi vẫn như M8.2: mỗi lượt ghi có process riêng, mang mã thao tác riêng, không tự retry. Tool cần người dùng cho phép một lần cũng dùng process riêng.
+- Sau mỗi lượt ghi MyFin, process đọc của server đó bị đóng, lượt đọc sau chạy process mới. Như vậy server có cache trong RAM cũng không trả số cũ.
+- Process đọc tự đóng sau 5 phút không dùng, khi app thoát, khi cấu hình server đổi, và khi gặp lỗi kết nối hay quá thời gian. Giới hạn 4 MiB đầu vào tính cho từng lượt gọi.
+- Process chết giữa hai lượt thì chạy lại một lần cho lượt đọc đó. Quá thời gian thì không chạy lại.
+- Khám phá tool (`tools/list` cho catalog, cache 5 phút) và MarketBridge vẫn dùng phiên ngắn như cũ.

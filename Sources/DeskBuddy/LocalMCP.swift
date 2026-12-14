@@ -105,20 +105,50 @@ enum MCPManager {
         return tools
     }
 
-    fileprivate static func bundledResult(_ call: LocalCall, action: String?) throws -> String {
-        try session(bundled, action: action) { rpc in
-            let result = try rpc("tools/call", ["name": call.name, "arguments": call.arguments])
-            guard result["isError"] as? Bool != true,
-                  let content = result["content"] as? [[String: Any]],
-                  let text = content.first?["text"] as? String else { throw Failure.rejected }
-            return text
+    fileprivate static func bundledText(_ result: [String: Any]) throws -> String {
+        guard result["isError"] as? Bool != true,
+              let content = result["content"] as? [[String: Any]],
+              let text = content.first?["text"] as? String else { throw Failure.rejected }
+        return text
+    }
+
+    /// `pooled` is only for read tools. A write keeps its own process and action code (M8.2).
+    fileprivate static func bundledResult(_ call: LocalCall, action: String?, pooled: Bool) throws -> String {
+        let params: [String: Any] = ["name": call.name, "arguments": call.arguments]
+        if pooled && action == nil {
+            return try MCPReadPool.shared.call(bundled, timeout: 15) { rpc in
+                try bundledText(rpc("tools/call", params))
+            }
+        }
+        return try session(bundled, action: action) { rpc in
+            try bundledText(rpc("tools/call", params))
         }
     }
 
     static func session<T>(_ server: Server, action: String? = nil, timeout: TimeInterval = 15,
         work: ((_ method: String, _ params: [String: Any]) throws -> [String: Any]) throws -> T) throws -> T {
-        let process = Process()
-        let input = Pipe(), output = Pipe()
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        let connection = try MCPConnection(server, action: action, deadline: deadline)
+        defer { connection.close() }
+        return try work { method, params in
+            try connection.rpc(method, params, deadline: deadline)
+        }
+    }
+}
+
+/// One stdio process speaking MCP. The owner serializes calls.
+final class MCPConnection: @unchecked Sendable {
+    let server: MCPManager.Server
+    private let process = Process()
+    private let input = Pipe()
+    private let output = Pipe()
+    private var frames = MCPFrames()
+    private var sequence = 0
+    private let state = NSLock()
+    private var closed = false
+
+    init(_ server: MCPManager.Server, action: String?, deadline: TimeInterval) throws {
+        self.server = server
         process.executableURL = server.executable
         process.arguments = server.arguments
         process.standardInput = input
@@ -133,56 +163,214 @@ enum MCPManager {
         env["DESKBUDDY_LOCAL_ACTION"] = action
         process.environment = env
         try process.run()
-        defer {
-            try? input.fileHandleForWriting.close()
-            try? output.fileHandleForReading.close()
-            if process.isRunning {
-                process.terminate()
-                DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
-                    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-                }
+        do {
+            let hello = try rpc("initialize", ["protocolVersion":"2025-06-18", "capabilities":[String:String](),
+                                               "clientInfo":["name":"DeskBuddy","version":"1"]], deadline: deadline)
+            guard let version = hello["protocolVersion"] as? String,
+                  ["2024-11-05","2025-03-26","2025-06-18"].contains(version),
+                  let caps = hello["capabilities"] as? [String: Any], caps["tools"] is [String: Any]
+            else { throw MCPManager.Failure.incompatible }
+            try send("notifications/initialized", [:], id: nil)
+        } catch {
+            close()
+            throw error
+        }
+    }
+
+    deinit { close() }
+
+    var isAlive: Bool {
+        state.lock()
+        let done = closed
+        state.unlock()
+        return !done && process.isRunning
+    }
+
+    /// The 4 MiB input limit applies to each call on a kept session.
+    func resetBudget() { frames.resetBudget() }
+
+    func close() {
+        state.lock()
+        let already = closed
+        closed = true
+        state.unlock()
+        guard !already else { return }
+        try? input.fileHandleForWriting.close()
+        try? output.fileHandleForReading.close()
+        let process = self.process
+        if process.isRunning {
+            process.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
             }
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        var frames = MCPFrames()
-        var sequence = 0
-        func send(_ method: String, _ params: [String: Any], id: Int?) throws {
-            var request: [String: Any] = ["jsonrpc":"2.0", "method":method, "params":params]
-            if let id { request["id"] = id }
-            var data = try JSONSerialization.data(withJSONObject: request)
-            data.append(10)
-            try input.fileHandleForWriting.write(contentsOf: data)
+    }
+
+    private func send(_ method: String, _ params: [String: Any], id: Int?) throws {
+        var request: [String: Any] = ["jsonrpc":"2.0", "method":method, "params":params]
+        if let id { request["id"] = id }
+        var data = try JSONSerialization.data(withJSONObject: request)
+        data.append(10)
+        try input.fileHandleForWriting.write(contentsOf: data)
+    }
+
+    func rpc(_ method: String, _ params: [String: Any], deadline: TimeInterval) throws -> [String: Any] {
+        sequence += 1
+        try send(method, params, id: sequence)
+        while true {
+            if let result = try frames.take(id: sequence) { return result }
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw MCPManager.Failure.timeout }
+            let handle = output.fileHandleForReading
+            var fd = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&fd, 1, Int32(remaining * 1000))
+            if ready < 0 && errno == EINTR { continue }
+            if ready == 0 { throw MCPManager.Failure.timeout }
+            guard ready > 0 else { throw MCPManager.Failure.closed }
+            var bytes = [UInt8](repeating: 0, count: 65536)
+            let count = bytes.withUnsafeMutableBytes {
+                Darwin.read(handle.fileDescriptor, $0.baseAddress, $0.count)
+            }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { throw MCPManager.Failure.closed }
+            try frames.append(Data(bytes.prefix(count)))
         }
-        func rpc(_ method: String, _ params: [String: Any]) throws -> [String: Any] {
-            sequence += 1
-            try send(method, params, id: sequence)
-            while true {
-                if let result = try frames.take(id: sequence) { return result }
-                let remaining = deadline - ProcessInfo.processInfo.systemUptime
-                guard remaining > 0 else { throw Failure.timeout }
-                let handle = output.fileHandleForReading
-                var fd = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
-                let ready = poll(&fd, 1, Int32(remaining * 1000))
-                if ready < 0 && errno == EINTR { continue }
-                if ready == 0 { throw Failure.timeout }
-                guard ready > 0 else { throw Failure.closed }
-                var bytes = [UInt8](repeating: 0, count: 65536)
-                let count = bytes.withUnsafeMutableBytes {
-                    Darwin.read(handle.fileDescriptor, $0.baseAddress, $0.count)
+    }
+}
+
+/// Read tools reuse one running process per server so a turn does not pay a launch per call.
+/// Writes never come here: each keeps its own process and action code (M8.2), and a write
+/// closes the kept session of its server so the next read starts fresh.
+final class MCPReadPool: @unchecked Sendable {
+    static let shared = MCPReadPool()
+    static let idle: TimeInterval = 300
+
+    private final class Entry: @unchecked Sendable {
+        let connection: MCPConnection
+        let gate = NSLock()
+        var lastUse: TimeInterval
+        init(_ connection: MCPConnection) {
+            self.connection = connection
+            lastUse = ProcessInfo.processInfo.systemUptime
+        }
+    }
+
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+
+    func call<T>(_ server: MCPManager.Server, timeout: TimeInterval,
+                 work: ((_ method: String, _ params: [String: Any]) throws -> [String: Any]) throws -> T) throws -> T {
+        for attempt in 0..<2 {
+            let (entry, reused) = try checkout(server, timeout: timeout)
+            entry.gate.lock()
+            defer { entry.gate.unlock() }
+            guard entry.connection.isAlive else {
+                drop(server.name, entry)
+                if attempt == 0 { continue }
+                throw MCPManager.Failure.closed
+            }
+            entry.connection.resetBudget()
+            let deadline = ProcessInfo.processInfo.systemUptime + timeout
+            var broken = false
+            do {
+                let value = try work { method, params in
+                    do { return try entry.connection.rpc(method, params, deadline: deadline) }
+                    catch MCPManager.Failure.rejected { throw MCPManager.Failure.rejected }
+                    catch { broken = true; throw error }
                 }
-                if count < 0 && errno == EINTR { continue }
-                guard count > 0 else { throw Failure.closed }
-                try frames.append(Data(bytes.prefix(count)))
+                touch(entry)
+                return value
+            } catch {
+                guard broken else { touch(entry); throw error }
+                drop(server.name, entry)
+                // A kept process that died between turns gets one fresh launch. Never after a timeout.
+                let gone = (error as? MCPManager.Failure).map { $0 == .closed } ?? true
+                if reused && attempt == 0 && gone { continue }
+                throw error
             }
         }
-        let hello = try rpc("initialize", ["protocolVersion":"2025-06-18", "capabilities":[String:String](),
-                                          "clientInfo":["name":"DeskBuddy","version":"1"]])
-        guard let version = hello["protocolVersion"] as? String,
-              ["2024-11-05","2025-03-26","2025-06-18"].contains(version),
-              let caps = hello["capabilities"] as? [String: Any], caps["tools"] is [String: Any]
-        else { throw Failure.incompatible }
-        try send("notifications/initialized", [:], id: nil)
-        return try work(rpc)
+        throw MCPManager.Failure.closed
+    }
+
+    /// Call after a write to this server, so later reads see a fresh process.
+    func invalidate(_ name: String) {
+        lock.lock()
+        let entry = entries.removeValue(forKey: name)
+        lock.unlock()
+        guard let entry else { return }
+        DispatchQueue.global(qos: .utility).async {
+            entry.gate.lock()
+            entry.connection.close()
+            entry.gate.unlock()
+        }
+    }
+
+    func closeAll() {
+        lock.lock()
+        let all = Array(entries.values)
+        entries.removeAll()
+        lock.unlock()
+        all.forEach { $0.connection.close() }
+    }
+
+    private func checkout(_ server: MCPManager.Server, timeout: TimeInterval) throws -> (Entry, Bool) {
+        if let entry = live(server) { return (entry, true) }
+        let connection = try MCPConnection(server, action: nil,
+                                           deadline: ProcessInfo.processInfo.systemUptime + timeout)
+        lock.lock()
+        if let existing = entries[server.name], existing.connection.server == server, existing.connection.isAlive {
+            existing.lastUse = ProcessInfo.processInfo.systemUptime
+            lock.unlock()
+            connection.close()
+            return (existing, true)
+        }
+        let stale = entries[server.name]
+        let entry = Entry(connection)
+        entries[server.name] = entry
+        lock.unlock()
+        stale?.connection.close()
+        scheduleReap()
+        return (entry, false)
+    }
+
+    private func live(_ server: MCPManager.Server) -> Entry? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = entries[server.name], entry.connection.server == server, entry.connection.isAlive
+        else { return nil }
+        entry.lastUse = ProcessInfo.processInfo.systemUptime
+        return entry
+    }
+
+    private func touch(_ entry: Entry) {
+        lock.lock()
+        entry.lastUse = ProcessInfo.processInfo.systemUptime
+        lock.unlock()
+        scheduleReap()
+    }
+
+    private func drop(_ name: String, _ entry: Entry) {
+        lock.lock()
+        if entries[name] === entry { entries[name] = nil }
+        lock.unlock()
+        entry.connection.close()
+    }
+
+    private func scheduleReap() {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.idle + 1) { [self] in reap() }
+    }
+
+    private func reap() {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        let expired = entries.filter { now - $0.value.lastUse >= Self.idle }
+        for name in expired.keys { entries[name] = nil }
+        lock.unlock()
+        for entry in expired.values {
+            entry.gate.lock()
+            entry.connection.close()
+            entry.gate.unlock()
+        }
     }
 }
 
@@ -194,6 +382,8 @@ struct MCPFrames {
         guard total <= 4_194_304 else { throw MCPManager.Failure.limit }
         buffer.append(data)
     }
+
+    mutating func resetBudget() { total = buffer.count }
 
     mutating func take(id: Int) throws -> [String: Any]? {
         while let newline = buffer.firstIndex(of: 10) {
@@ -213,7 +403,8 @@ struct MCPFrames {
 }
 
 
-/// One short-lived stdio session with the bundled server. No shell, extension or model-supplied binary.
+/// Stdio calls to the bundled server. Reads reuse a kept process; a reminder write gets its own.
+/// No shell, extension or model-supplied binary.
 enum LocalMCP {
     static func execute(_ call: LocalCall, allowed: [LocalSkill], approvedID: String?) async throws -> String {
         let skill = try call.validated(for: allowed)
@@ -223,7 +414,8 @@ enum LocalMCP {
         try Task.checkCancellation()
         return try await Task.detached(priority: .userInitiated) {
             do {
-                return try MCPManager.bundledResult(call, action: skill == .reminder ? call.actionID : nil)
+                return try MCPManager.bundledResult(call, action: skill == .reminder ? call.actionID : nil,
+                                                    pooled: skill != .reminder)
             } catch { throw LocalCall.Problem.unavailable }
         }.value
     }
@@ -233,7 +425,7 @@ extension MCPManager {
     static func balances(_ server: Server, account: String? = nil) async throws -> String {
         guard server.name == "myfin" else { throw Failure.unsupported }
         return try await Task.detached {
-            try session(server) { rpc in
+            try MCPReadPool.shared.call(server, timeout: 15) { rpc in
                 let tools = try catalog(server.name) { cursor in
                     try rpc("tools/list", cursor.map { ["cursor": $0] } ?? [:])
                 }
@@ -275,10 +467,12 @@ extension MCPManager {
 }
 
 extension MCPManager {
-    static func invoke(_ server: Server, tool: MCPToolRegistry.Tool, arguments: Data) async throws -> String {
+    /// `reuse` only for read tools listed in LocalCatalog.Entry (automatic or marketRead).
+    static func invoke(_ server: Server, tool: MCPToolRegistry.Tool, arguments: Data,
+                       reuse: Bool = false) async throws -> String {
         guard server.name == tool.id.server else { throw Failure.invalid }
         return try await Task.detached(priority: .userInitiated) {
-            try session(server, timeout: 80) { rpc in
+            let work: ((_ method: String, _ params: [String: Any]) throws -> [String: Any]) throws -> String = { rpc in
                 guard let args = try JSONSerialization.jsonObject(with: arguments) as? [String:Any] else {
                     throw Failure.invalid
                 }
@@ -293,6 +487,8 @@ extension MCPManager {
                 guard !text.isEmpty else { throw Failure.invalid }
                 return text
             }
+            if reuse { return try MCPReadPool.shared.call(server, timeout: 80, work: work) }
+            return try session(server, timeout: 80, work: work)
         }.value
     }
 }

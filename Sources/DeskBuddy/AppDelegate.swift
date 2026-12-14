@@ -313,6 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.accessories.stop()
         meetingMonitor.stop()
         AppSocketServer.shared.stop()
+        MCPReadPool.shared.closeAll()
         toggleHotkey.unregister()
         recordHotkey.unregister()
         catchupHotkey.unregister()
