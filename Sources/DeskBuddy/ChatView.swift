@@ -138,7 +138,7 @@ struct ChatView: View {
     /// Chế độ Tự động hiện model của lượt gần nhất, ví dụ "auto · opus".
     private var badgeTitle: String {
         guard model.brainModel == ModelRouter.claudeAuto else { return model.brainModel }
-        let last = model.chat.last(where: { $0.role == .assistant && $0.route?.isCloud == true })?.route?.model
+        let last = model.chat.last(where: { $0.role == .assistant && $0.route?.isCloud == true && $0.route?.skill != MeetingQuestion.skill })?.route?.model
         return "auto · " + (last ?? CloudAutoRouter.chat)
     }
 
@@ -159,7 +159,7 @@ struct ChatView: View {
                 Button("Ollama · Qwen3 30B Thinking") { onSelectModel(BrainSession.thinkingAlias) }
                 Button("Ollama · Qwen3 30B Instruct") { onSelectModel(BrainSession.localAlias) }
             }
-            if model.chat.last?.streaming == true, model.chat.last?.route?.skill != "Chat" {
+            if model.chat.last?.streaming == true, !["Chat", MeetingQuestion.skill].contains(model.chat.last?.route?.skill ?? "") {
                 Button("Hủy lượt này") { model.cancelLocal?() }
             }
             ForEach([("Haiku", "haiku"), ("Sonnet", "sonnet"), ("Opus", "opus"), ("Fable", "fable")], id: \.1) { label, alias in

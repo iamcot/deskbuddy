@@ -614,7 +614,13 @@ final class BrainSession: @unchecked Sendable {
         // Content: chuỗi thuần nếu không ảnh; nếu có ảnh → mảng block (image base64 + text).
         // Bộ não resume phiên nhiều ngày và không biết giờ/múi giờ máy → hay đặt deadline sai.
         // Mỗi tin kèm một dòng giờ địa phương; TranscriptLoader bỏ dòng này khi hiện lại.
-        let stamped = Self.nowStamp() + "\n" + trimmed
+        var context = ""
+        if let side = sideContext, Date().timeIntervalSince(side.at) < 900 {
+            context = Self.sideContextOpen + "\nCâu trả lời \"Hỏi mình?\" vừa hiện cho người dùng (phiên Haiku riêng đọc phụ đề họp):\n"
+                + side.text + "\n" + Self.sideContextClose + "\n"
+        }
+        sideContext = nil
+        let stamped = Self.nowStamp() + "\n" + context + trimmed
         let content: Any
         if imagePaths.isEmpty {
             content = stamped
@@ -687,6 +693,39 @@ final class BrainSession: @unchecked Sendable {
                                        reason: route.reason + " · chưa đổi được sang " + route.model + ", lượt sau sẽ khởi động lại để đổi")
         onMessagesChanged?(messages)
     }
+
+    // MARK: - Lượt phụ "Hỏi mình?": chạy ở process riêng, hiện chung khung chat (gọi trên main)
+
+    /// Câu trả lời lượt phụ gần nhất, gửi kèm câu kế tiếp để phiên chính biết người dùng vừa thấy gì.
+    private var sideContext: (text: String, at: Date)?
+
+    func sideTurn(question: String, model: String, skill: String, reason: String) -> UUID {
+        let route = ModelRoute(model: model, provider: "Claude CLI", skill: skill, reason: reason)
+        var q = ChatMessage(role: .user, text: question)
+        q.route = route
+        var a = ChatMessage(role: .assistant, streaming: true)
+        a.route = route
+        messages += [q, a]
+        onMessagesChanged?(messages)
+        return a.id
+    }
+
+    func sideUpdate(_ id: UUID, text: String) {
+        guard let i = messages.lastIndex(where: { $0.id == id }) else { return }
+        messages[i].text = text
+        onMessagesChanged?(messages)
+    }
+
+    func sideFinish(_ id: UUID, text: String, failed: Bool) {
+        guard let i = messages.lastIndex(where: { $0.id == id }) else { return }
+        messages[i].text = text
+        messages[i].streaming = false
+        if failed { messages[i].failed = true } else { sideContext = (text, Date()) }
+        persist()
+        onMessagesChanged?(messages)
+    }
+
+    func sideNotice(_ text: String) { onError?(text) }
 
     /// Thêm một dòng vào trace của lượt phiên Claude đang chạy (gọi trên main).
     private func traceNote(_ line: String) {
@@ -916,8 +955,15 @@ final class BrainSession: @unchecked Sendable {
     /// Bỏ dòng `[now …]` ở đầu tin (khi nạp lại lịch sử chat).
     static func stripNowStamp(_ s: String) -> String {
         guard s.hasPrefix("[now "), let end = s.firstIndex(of: "]") else { return s }
-        return String(s[s.index(after: end)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var rest = String(s[s.index(after: end)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Ngữ cảnh "Hỏi mình?" gửi kèm cho phiên chính, không hiện lại trong bong bóng.
+        if rest.hasPrefix(sideContextOpen), let close = rest.range(of: sideContextClose) {
+            rest = String(rest[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return rest
     }
+    static let sideContextOpen = "[meeting-question-context]"
+    static let sideContextClose = "[/meeting-question-context]"
 
     /// Vai trò của bộ não — inject qua --append-system-prompt (KHÔNG ghi ra CLAUDE.md).
     static let systemPrompt = """

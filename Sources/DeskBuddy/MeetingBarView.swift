@@ -113,6 +113,11 @@ struct MeetingBarView: View {
                     onSendPrompt?(BrainSession.catchupPrompt(meetingId: meetingId))
                 }
                 .buttonStyle(MeetingBarButtonStyle(color: .accentColor))
+                Button("Hỏi mình?") {
+                    model.askMeetingQuestion?()
+                }
+                .buttonStyle(MeetingBarButtonStyle(color: .orange))
+                .help("Tìm câu hỏi dành cho bạn trong 5 phút gần nhất (⌘⇧J)")
                 Button("Stop") {
                     onStop?()
                 }

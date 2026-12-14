@@ -342,3 +342,9 @@ Developer → "Trace chat (model từng lượt)" giờ ghi cả lượt cloud, 
 ## Chặn cron của Claude trong bộ não (14/12, người dùng yêu cầu)
 
 `CronCreate`, `CronDelete`, `CronList` vào `disallowedTools`. Job cron của claude chỉ sống trong process đang chạy, mất mỗi lần app khởi động lại bộ não, và khi bắn thì thành lượt không do người dùng gửi. Prompt hệ thống dặn nhắc việc và việc định kỳ đi qua `add_task` (deadline và `reminder_rule` cho việc một lần, `recurrence` cho việc lặp), không dùng crontab, launchd hay vòng sleep trong Bash.
+
+## Nút "Hỏi mình?" lúc họp (14/12, người dùng yêu cầu)
+
+Thanh họp có thêm nút "Hỏi mình?" cạnh Catch up, phím tắt ⌘⇧J. Bấm thì app tự đọc 5 phút phụ đề gần nhất (có tên người nói) trong SQLite rồi gửi một lượt cho phiên Haiku riêng (`MeetingQuestion`): mở sẵn khi bắt đầu ghi, tắt khi họp xong, không MCP, không tool, không lưu phiên, tự mở lại sau 12 lượt. Haiku chỉ ra câu hỏi dành cho người dùng (nhận theo `NSFullUserName()`), nguyên văn, bối cảnh 2 đến 3 dòng, và gợi ý trả lời.
+
+Kết quả hiện chung khung chat như một lượt bình thường. Phiên chính không thấy lượt này trong lịch sử của nó, nên câu kế tiếp của người dùng (trong 15 phút) gửi kèm câu trả lời đó, bọc trong `[meeting-question-context]`, và bong bóng không hiện phần này. Trace developer ghi cả lượt này.

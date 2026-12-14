@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let monitor = StatusMonitor()
     private let permissions = PermissionWatcher()
     private let brain = BrainSession()
+    private lazy var meetingQuestion = MeetingQuestion(brain: brain)
     private let preloader = OllamaPreloader()
     private let tokenReporter = TokenReporter.shared
 
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var toggleHotkey: GlobalHotkey!
     private var recordHotkey: GlobalHotkey!
     private var catchupHotkey: GlobalHotkey!
+    private var questionHotkey: GlobalHotkey!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         DiagLog.pruneOld(days: 7)
@@ -147,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.runSelfCheck = { [weak self] in self?.runSelfCheck() }
         model.sendRouted = { [weak self] route, text, display, account in await self?.brain.sendRouted(route, text: text, display: display, account: account) ?? false }
         model.cancelLocal = { [weak self] in self?.brain.cancelLocal() }
+        model.askMeetingQuestion = { [weak self] in self?.askMeetingQuestion() }
         brain.start()
         preloader.prepare(openingChat: false, busy: brain.busy)
         // Loại phiên bộ não khỏi danh sách theo dõi: theo id hiện tại (đọc lại mỗi lần, id đổi khi
@@ -227,11 +230,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.model.captionsVisible = false
             self?.model.meetingBar = .recording(title: title, meetingId: meetingId, startedAt: Date())
             self?.model.accessories.functionalOverrides["head"] = "headphones"
+            self?.meetingQuestion.warm(meetingId: meetingId)
         }
         meetingMonitor.onRecordingEnded = { [weak self] meetingId in
             guard let self else { return }
             self.model.isRecording = false
             self.model.accessories.functionalOverrides.removeValue(forKey: "head")
+            self.meetingQuestion.stop()
             // Update bar to ended state
             if case .recording(let title, _, let startedAt) = self.model.meetingBar {
                 let duration = Int(Date().timeIntervalSince(startedAt) / 60)
@@ -282,6 +287,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         catchupHotkey.register()
 
+        // ⌘⇧J: Hỏi mình? (tìm câu hỏi dành cho mình trong 5 phút phụ đề gần nhất)
+        questionHotkey = GlobalHotkey(keyCode: 38, modifiers: [.command, .shift], id: 4) { [weak self] in
+            self?.askMeetingQuestion()
+        }
+        questionHotkey.register()
+
         // Prime token cache
         tokenReporter.onUpdate = { [weak self] in self?.rebuildMenu() }
         tokenReporter.fetchIfNeeded(days: 1)
@@ -318,6 +329,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         toggleHotkey.unregister()
         recordHotkey.unregister()
         catchupHotkey.unregister()
+        questionHotkey.unregister()
+        meetingQuestion.stop()
     }
 
     // MARK: - Cập nhật trạng thái
@@ -1360,6 +1373,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.model.showBubble("Bộ não đã khởi động lại ✓")
             }
         }
+    }
+
+    private func askMeetingQuestion() {
+        let mid: Int64?
+        if case .recording(_, let m, _) = model.meetingBar { mid = m } else { mid = nil }
+        meetingQuestion.ask(meetingId: mid)
+        if chatPanel?.isVisible != true { toggleDetail() }
     }
 
     @objc private func showLocalTrace() {

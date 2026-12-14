@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     /// Model bộ não đang chạy (alias: sonnet/opus/fable). Hiện trên chat header.
     var sendRouted: (@MainActor (ModelRoute, String, String, String?) async -> Bool)?
     var cancelLocal: (() -> Void)?
+    /// Nút "Hỏi mình?" trên thanh họp.
+    var askMeetingQuestion: (() -> Void)?
     @Published var brainModel: String = BrainSession.model
     /// Ảnh đang đính chờ gửi (đường dẫn file) — nút + hoặc kéo-thả vào chat.
     @Published var pendingImages: [String] = []

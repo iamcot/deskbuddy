@@ -739,3 +739,34 @@ extension MeetingStore {
         }
     }
 }
+
+// MARK: - Phụ đề gần nhất (nút "Hỏi mình?")
+extension MeetingStore {
+    /// Phụ đề của cuộc họp từ `since` tới giờ, cũ trước mới sau, tối đa `limit` dòng mới nhất.
+    func recentLines(meetingId: Int64, since: Date, limit: Int = 200) -> [(time: Date, speaker: String, text: String)] {
+        queue.sync {
+            let sql = """
+            SELECT start_ts, speaker, text FROM (
+                SELECT start_ts, coalesce(speaker,'') AS speaker, text, id FROM meeting_lines
+                WHERE meeting_id=? AND end_ts>=? ORDER BY start_ts DESC, id DESC LIMIT ?
+            ) ORDER BY start_ts, id
+            """
+            var st: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return [] }
+            defer { sqlite3_finalize(st) }
+            sqlite3_bind_int64(st, 1, meetingId)
+            bind(st, 2, iso(since))
+            sqlite3_bind_int(st, 3, Int32(limit))
+            let parser = ISO8601DateFormatter()
+            parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var out: [(time: Date, speaker: String, text: String)] = []
+            while sqlite3_step(st) == SQLITE_ROW {
+                func col(_ i: Int32) -> String { sqlite3_column_text(st, i).map { String(cString: $0) } ?? "" }
+                let text = col(2).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                out.append((parser.date(from: col(0)) ?? since, col(1), text))
+            }
+            return out
+        }
+    }
+}
