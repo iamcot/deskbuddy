@@ -549,17 +549,21 @@ final class BrainSession: @unchecked Sendable {
             onError?("Lệnh này chưa hỗ trợ trong chế độ local. Không gửi sang Claude.")
             return
         }
-        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        var routeModel = Self.model
-        var routeReason = "Phiên Claude cố định"
+        var input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var chosenModel = Self.model
+        var chosenReason = "Phiên Claude cố định"
         if Self.model == ModelRouter.claudeAuto {
-            let pick = CloudAutoRouter.pick(trimmed, lastOpus: lastOpusTurn)
-            trimmed = pick.text
-            routeModel = useModel(pick.model)
-            routeReason = pick.reason
-            if routeModel != pick.model { routeReason += " · lượt trước chưa xong nên giữ " + routeModel }
-            if routeModel == CloudAutoRouter.opus { lastOpusTurn = Date() }
+            let pick = CloudAutoRouter.pick(input, lastOpus: lastOpusTurn)
+            input = pick.text
+            chosenModel = useModel(pick.model)
+            chosenReason = pick.reason
+            if chosenModel != pick.model { chosenReason += " · lượt trước chưa xong nên giữ " + chosenModel }
+            if chosenModel == CloudAutoRouter.opus { lastOpusTurn = Date() }
         }
+        // Bản sao hằng để closure trên main không giữ biến var (Swift 6 báo data race).
+        let trimmed = input
+        let routeModel = chosenModel
+        let routeReason = chosenReason
         // Cho phép gửi khi chỉ có ảnh (text rỗng).
         guard !trimmed.isEmpty || !imagePaths.isEmpty else { return }
 
