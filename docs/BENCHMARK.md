@@ -66,6 +66,6 @@ Bộ ca chưa có câu hỏi tiếp nối ("còn ngày mai thì sao?") vì `--ev
 ./scripts/bench-models.py --cases eval/bench-1000.json --pull
 ```
 
-Bộ ca trên 200 ca chỉ đo định tuyến (hiểu câu và chọn nhánh), không đo đề xuất tool. Thêm `--with-tools` để đo cả phần đó, nhưng sẽ rất lâu. Với 4 model và 2 mức num_ctx, chỉ đo định tuyến mất khoảng 2 đến 3 tiếng. Muốn nhanh hơn thì đo một mức num_ctx (`--ctx 8192`), vì định tuyến gần như không phụ thuộc num_ctx.
+Bộ ca trên 200 ca chỉ đo định tuyến (hiểu câu và chọn nhánh), không đo đề xuất tool. Thêm `--with-tools` để đo cả phần đó, nhưng sẽ rất lâu. Với 4 model và 2 mức num_ctx, chỉ đo định tuyến mất khoảng 2 đến 3 tiếng. Nếu bộ 98 ca cho thấy hai mức num_ctx định tuyến như nhau, có thể chỉ đo một mức (`--ctx 8192`) để nhanh gấp đôi.
 
 Benchmark không gọi tool thật. Ở mức đề xuất tool, lệnh gọi bị chặn trước khi chạy, lượt ghi luôn bị từ chối.
