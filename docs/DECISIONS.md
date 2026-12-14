@@ -338,3 +338,7 @@ Người dùng muốn giữ tính cách và trí nhớ cá nhân của pet, lưu
 Chế độ Tự động đổi thành Haiku/Opus vì Haiku nhanh và rẻ hơn nhiều. Chat thường dùng Haiku, câu phân tích vẫn qua Opus như cũ. `@sonnet` vẫn chọn tay được, thêm `@haiku`.
 
 Developer → "Trace chat (model từng lượt)" giờ ghi cả lượt cloud, không chỉ lượt local: model chọn, lý do, cách đổi model (`set_model` hay khởi động lại), claude có nhận không, model thật trong câu trả lời, thời gian chờ chữ đầu và tổng. Chỉ giữ trong bộ nhớ, không lưu nội dung chat.
+
+## Chặn cron của Claude trong bộ não (14/12, người dùng yêu cầu)
+
+`CronCreate`, `CronDelete`, `CronList` vào `disallowedTools`. Job cron của claude chỉ sống trong process đang chạy, mất mỗi lần app khởi động lại bộ não, và khi bắn thì thành lượt không do người dùng gửi. Prompt hệ thống dặn nhắc việc và việc định kỳ đi qua `add_task` (deadline hoặc `reminder_rule`), không dùng crontab, launchd hay vòng sleep trong Bash.

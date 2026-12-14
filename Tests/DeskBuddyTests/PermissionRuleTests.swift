@@ -12,6 +12,7 @@ final class PermissionRuleTests: XCTestCase {
     func testNetworkToolsDisallowed() {
         XCTAssertTrue(BrainPermissions.disallowedTools.contains("WebFetch"))
         XCTAssertTrue(BrainPermissions.disallowedTools.contains("WebSearch"))
+        XCTAssertTrue(BrainPermissions.disallowedTools.contains("CronCreate"))
         XCTAssertFalse(BrainPermissions.allowedTools.contains("WebFetch"))
     }
 

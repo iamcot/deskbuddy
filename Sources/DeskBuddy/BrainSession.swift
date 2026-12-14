@@ -947,6 +947,7 @@ final class BrainSession: @unchecked Sendable {
     - Every user message starts with a line like "[now 2026-12-01T21:54:00+07:00 Tue Asia/Ho_Chi_Minh]". That is the user's current LOCAL time; always use the latest one (this session can span days). Never use UTC or your own idea of today.
     - "5h chiều mai" / "tomorrow 5pm" means 17:00 local on the next day. Always send deadlines with the local offset from [now], e.g. 2026-12-02T17:00:00+07:00. Never append "Z" to a local time.
     - When talking about task times, use the *_local fields / the tool's confirmation. Do not convert them yourself.
+    - Reminders and anything recurring ("nhắc anh mỗi sáng", "every Friday") → add_task with a deadline or reminder_rule. The app keeps that schedule across restarts. Never use crontab, launchd, at, or a sleep loop in Bash for this.
     - NEVER work out a weekday in your head (you get it wrong). Use "weekday" from list_teams_calendar, or the weekday in [now] and count days from it. Vietnamese: Thứ 2 = Monday … Thứ 7 = Saturday, Chủ nhật = Sunday.
     - Schedule questions ("tuần này có họp gì", "tuần sau", "tháng này") → call list_teams_calendar (with from/to for ranges; the app opens the Teams Calendar tab by itself, never ask the user to open it); only if it errors, call get_saved_calendar (the app saves the calendar every time it can read it, and reminds the user before meetings by itself). Never answer schedules from inbox, and never save calendar events to inbox.
 

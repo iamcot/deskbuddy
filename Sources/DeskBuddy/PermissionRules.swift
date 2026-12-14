@@ -20,7 +20,9 @@ enum BrainPermissions {
         "mcp__deskbuddy",
     ]
     /// Bộ não không dùng tool web có sẵn của claude; dữ liệu ngoài đi qua tool MCP (của app hoặc extension).
-    static let disallowedTools = ["WebFetch", "WebSearch"]
+    /// Cron của claude chỉ sống trong process hiện tại, mất khi app khởi động lại bộ não, nên cũng chặn.
+    /// Nhắc việc và lịch định kỳ đi qua add_task của app.
+    static let disallowedTools = ["WebFetch", "WebSearch", "CronCreate", "CronDelete", "CronList"]
     /// Tool cho phép sẵn của bộ não, gồm tool đọc an toàn do extension khai báo (`allowedTools`
     /// trong `extensions/*/mcp.json`). Tool khác của extension vẫn phải hỏi.
     static func allowedToolsWithExtensions(root: URL = Extensions.rootURL) -> [String] {
