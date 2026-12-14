@@ -420,6 +420,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Menu bar
 
+    @objc private func toggleRoutine(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let routine = BuddyRoutine(rawValue: name) else { return }
+        routine.enabled = !routine.enabled
+        rebuildMenu()
+    }
+
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         rebuildMenu()
@@ -556,6 +562,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let renameItem = NSMenuItem(title: "Đổi tên (\(Branding.displayName))…", action: #selector(renamePet), keyEquivalent: "")
         renameItem.target = self
         settingsMenu.addItem(renameItem)
+
+        let routines = NSMenuItem(title: "Trợ lý chủ động · Claude", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        for routine in BuddyRoutine.allCases {
+            let item = NSMenuItem(title: routine.title, action: #selector(toggleRoutine(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = routine.rawValue
+            item.state = routine.enabled ? .on : .off
+            submenu.addItem(item)
+        }
+        routines.submenu = submenu
+        settingsMenu.addItem(routines)
 
         let modelItem = NSMenuItem(title: "Model của bộ não", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
