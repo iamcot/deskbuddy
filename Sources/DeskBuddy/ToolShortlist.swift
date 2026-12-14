@@ -23,7 +23,7 @@ extension LocalCatalog {
         }
         let metadata = try JSONEncoder().encode(rows)
         let topic = [intent, card?.description ?? "", String((card?.guide ?? "").prefix(600))].joined(separator: " ")
-        let hash = SHA256.hash(data: metadata + Data(topic.utf8)).map { String(format: "%02x", $0) }.joined()
+        let hash = SHA256.hash(data: metadata + Data((topic + "\n" + client.modelName).utf8)).map { String(format: "%02x", $0) }.joined()
         let key = "deskbuddy.shortlist.v3." + intent
         if let cached = defaults.dictionary(forKey: key), cached["hash"] as? String == hash,
            let ids = cached["ids"] as? [String], let selected = Self.resolve(ids, names: names) {
@@ -42,7 +42,7 @@ extension LocalCatalog {
         let item: [String:Any] = ["type":"string","enum":names]
         let list: [String:Any] = ["type":"array","items":item,"maxItems":8]
         body["format"] = ["type":"object","properties":["ids":list],"required":["ids"],"additionalProperties":false] as [String:Any]
-        body["options"] = ["temperature":0,"num_predict":256,"num_ctx":32768]
+        body["options"] = ["temperature":0,"num_predict":256,"num_ctx":OllamaClient.contextSize]
         let data = try JSONSerialization.data(withJSONObject: body)
         let reply: Data
         if let infer { reply = try await infer(data) }

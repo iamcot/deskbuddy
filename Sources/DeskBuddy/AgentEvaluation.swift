@@ -76,6 +76,7 @@ enum AgentEvaluation {
             return 0
         }
         guard let path = arguments.first else { return 2 }
+        print("Local · \(BrainSession.localAlias) · num_ctx \(OllamaClient.contextSize)")
         var samples = try JSONDecoder().decode([Sample].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
         if let flag = arguments.firstIndex(of: "--case") {
             guard let id = arguments.dropFirst(flag + 1).first else { print("Missing case ID"); return 2 }

@@ -1,0 +1,48 @@
+[
+  {"id":"chat","prompt":"ủa sao lâu dợ","skills":["general"],"provider":"Ollama"},
+  {"id":"chat-hello","prompt":"chào buổi sáng nha","skills":["general"],"provider":"Ollama"},
+  {"id":"chat-thanks","prompt":"cảm ơn nha, lần này trả lời nhanh ghê","skills":["general"],"provider":"Ollama"},
+  {"id":"know-swift","prompt":"Giải thích ngắn gọn async/await trong Swift là gì.","skills":["general"],"provider":"Ollama"},
+  {"id":"translate","prompt":"Dịch sang tiếng Anh giúp mình: mai mình họp lúc 9 giờ sáng.","skills":["general"],"provider":"Ollama"},
+  {"id":"joke","prompt":"kể một câu chuyện cười ngắn đi","skills":["general"],"provider":"Ollama"},
+  {"id":"kids-ideas","prompt":"Gợi ý vài trò chơi trong nhà cho ba đứa nhỏ cuối tuần này.","skills":["general"],"provider":"Ollama"},
+  {"id":"leave-note","prompt":"Viết giúp mình một câu xin nghỉ chiều thứ 6, ngắn gọn thôi.","skills":["general"],"provider":"Ollama"},
+
+  {"id":"todos","prompt":"Mình còn việc nào chưa xong?","skills":["list_tasks"],"provider":"Ollama","tool":"list_tasks","arguments":{"status":"active"}},
+  {"id":"tasks-today","prompt":"hôm nay mình còn những việc gì cần làm?","skills":["list_tasks"],"provider":"Ollama","tool":"list_tasks"},
+  {"id":"tasks-done","prompt":"Tuần này mình đã xong những việc nào rồi?","skills":["list_tasks"],"provider":"Ollama"},
+
+  {"id":"remind-call","prompt":"Nhắc mình 3 giờ chiều nay gọi lại cho khách hàng.","skills":["add_task"],"provider":"Ollama","tool":"add_task"},
+  {"id":"remind-report","prompt":"8 giờ sáng mai nhắc mình nộp báo cáo tuần nha","skills":["add_task"],"provider":"Ollama"},
+
+  {"id":"cal-afternoon","prompt":"Lịch chiều nay của mình có gì không?","skills":["get_saved_calendar"],"provider":"Ollama"},
+  {"id":"cal-free","prompt":"Thứ 5 tuần này mình rảnh lúc nào?","skills":["get_saved_calendar"],"provider":"Ollama"},
+
+  {"id":"teams","prompt":"ê xem chat hôm thứ 6 có gì cần quan tâm không","skills":["teams"],"provider":"Ollama","tool":"read_teams_today"},
+  {"id":"teams-morning","prompt":"Tóm tắt tin nhắn Teams từ sáng tới giờ.","skills":["teams"],"provider":"Ollama"},
+  {"id":"meeting-review","prompt":"Cho mình lịch họp tuần này kèm các việc cần làm từ các buổi họp tuần trước.","skills":["meetingReview"],"provider":"Ollama"},
+
+  {"id":"private-card","prompt":"thẻ HSBC đang nợ nhiêu vậy","skills":["myfin-lookup"],"provider":"Ollama"},
+  {"id":"balance-bank","prompt":"Tài khoản Vietcombank còn bao nhiêu tiền?","skills":["myfin-lookup"],"provider":"Ollama"},
+  {"id":"balance-wallet","prompt":"ví MoMo của mình còn nhiêu","skills":["myfin-lookup"],"provider":"Ollama"},
+
+  {"id":"expense","prompt":"Ghi giúp mình khoản chi cà phê 45k bằng tiền mặt.","skills":["myfinWrite","mcp/myfin"],"provider":"Ollama","tool":"mcp__myfin__add_transaction"},
+  {"id":"income","prompt":"Ghi khoản thu lương tháng 12 là 30 triệu vào tài khoản Techcombank.","skills":["myfinWrite","mcp/myfin"],"provider":"Ollama","tool":"mcp__myfin__add_transaction"},
+  {"id":"watchlist","prompt":"Thêm FPT vào watchlist MyFin.","skills":["myfinWrite","mcp/myfin"],"provider":"Ollama","tool":"mcp__myfin__manage_watchlist","arguments":{"action":"add","symbol":"FPT"}},
+  {"id":"watchlist-remove","prompt":"Bỏ VNM ra khỏi watchlist giúp mình.","skills":["myfinWrite","mcp/myfin"],"provider":"Ollama","tool":"mcp__myfin__manage_watchlist"},
+
+  {"id":"market","prompt":"Tổng kết thị trường tuần qua, không cần đề xuất cổ phiếu.","skills":["market"],"provider":"Ollama","tool":"mcp__myfin__get_market_snapshot","absentArguments":["date"]},
+  {"id":"market-week","prompt":"Tuần vừa rồi chứng khoán diễn biến thế nào?","skills":["market"],"provider":"Ollama","tool":"mcp__myfin__get_market_snapshot","absentArguments":["date"]},
+  {"id":"market-latest","prompt":"VN-Index phiên gần nhất thế nào?","skills":["market"],"provider":"Ollama","tool":"mcp__myfin__get_market_snapshot","absentArguments":["date"]},
+  {"id":"market-session","prompt":"Cho mình xem thị trường phiên 04/12/2026.","skills":["historicalMarket"],"provider":"Ollama","tool":"mcp__myfin__get_market_snapshot","arguments":{"date":"2026-12-04"}},
+  {"id":"market-compare","prompt":"So sánh thị trường tháng 11 với tháng 10 năm nay.","skills":["historicalMarket"],"provider":"Ollama"},
+
+  {"id":"stock-recap","prompt":"Chọn giúp vài cổ phiếu đáng theo dõi và tổng kết phiên hôm qua.","skills":["investment-analysis"],"model":"opus"},
+  {"id":"stock-variant","prompt":"Điểm qua thị trường rồi gợi ý cho mình hai mã tiềm năng.","skills":["investment-analysis"],"model":"opus"},
+  {"id":"valuation","prompt":"Phân tích định giá cổ phiếu FPT giúp mình.","skills":["investment-analysis"],"model":"opus"},
+  {"id":"pick-steel","prompt":"Giờ nên mua HPG hay HSG?","skills":["investment-analysis"],"model":"opus"},
+
+  {"id":"research","prompt":"Nghiên cứu sâu giúp mình về thị trường xe điện ở Việt Nam.","skills":["research"]},
+
+  {"id":"mcp-list","prompt":"Đang kết nối những MCP server nào?","skills":["mcp-inventory"],"provider":"DeskBuddy"}
+]

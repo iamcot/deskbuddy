@@ -2,7 +2,19 @@ import Foundation
 
 /// Ollama chat transport. No automatic fallback, tools, transcript access or redirects.
 struct OllamaClient: Sendable {
-    static let defaultModel = "qwen3:30b-instruct"
+    /// Benchmark only. scripts/bench-models.py sets these for the --evaluate-agent process, never for the app.
+    static let benchModel: String? = {
+        let value = ProcessInfo.processInfo.environment["DESKBUDDY_BENCH_MODEL"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? nil : value
+    }()
+    static let defaultModel = benchModel ?? "qwen3:30b-instruct"
+    /// One num_ctx for every local call. A different value makes Ollama reload the model.
+    static let contextSize: Int = {
+        guard let raw = ProcessInfo.processInfo.environment["DESKBUDDY_BENCH_CTX"], let value = Int(raw),
+              (2048...131072).contains(value) else { return 32768 }
+        return value
+    }()
     static let evidenceRule = "Khi tóm tắt, chỉ nêu dữ kiện trong nguồn. Giữ đúng trạng thái từng việc. Chỉ ghi đã hoàn thành nếu nguồn xác nhận. Không lặp lại hướng dẫn."
 
     enum Failure: Error, Equatable {
@@ -30,12 +42,13 @@ struct OllamaClient: Sendable {
     private let url: URL
     var isLocalEndpoint: Bool { url.host == "127.0.0.1" }
     private let model: String
+    var modelName: String { model }
     private let context: Int
     private let timeout: TimeInterval
     private let lifetime: OllamaLifetime
 
     init(endpoint: String = "http://127.0.0.1:11434", allowRemote: Bool = false,
-         model: String = OllamaClient.defaultModel, context: Int = 32768, timeout: TimeInterval = 120,
+         model: String = OllamaClient.defaultModel, context: Int = OllamaClient.contextSize, timeout: TimeInterval = 120,
          lifetime: OllamaLifetime = .current()) throws {
         guard let parts = URLComponents(string: endpoint),
               let host = parts.host?.lowercased(), !host.isEmpty,

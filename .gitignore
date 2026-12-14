@@ -5,3 +5,4 @@
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 .swiftpm/
+/bench-results/

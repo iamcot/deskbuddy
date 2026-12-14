@@ -74,7 +74,7 @@ enum AutoClassifier {
     static func classifyTurn(_ text: String, previous: String? = nil,
                              afterBalance: Bool = false, priorTopic: String? = nil,
                              skillIndex: AgentSkills? = nil) async throws -> Result {
-        let client = try OllamaClient(model: BrainSession.localAlias, context: 32768)
+        let client = try OllamaClient(model: BrainSession.localAlias)
         guard client.isLocalEndpoint else { throw OllamaClient.Failure.remoteDisabled }
         let index: AgentSkills
         if let skillIndex { index = skillIndex }
@@ -104,7 +104,7 @@ enum AutoClassifier {
                                        "rewrite":["type":"boolean"], "account":["type":"string"]]
         body["format"] = ["type":"object", "properties":properties,
                           "required":["skill","followUp","rewrite","account"], "additionalProperties":false] as [String:Any]
-        body["options"] = ["temperature":0, "num_predict":96, "num_ctx":32768]
+        body["options"] = ["temperature":0, "num_predict":96, "num_ctx":OllamaClient.contextSize]
         let payload = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
         let data = try await client.agentResponse(payload, limit: 20)
         let reply = try OllamaClient.parse(data, status: 200)
@@ -167,6 +167,8 @@ enum AutoClassifier {
             model = forcedCloud ? (override ?? local) :
                 (override == nil && mode == BrainSession.thinkingAlias ? mode : local)
         }
+        // A benchmark compares one local model end to end. Saved per-skill local choices do not apply.
+        if OllamaClient.benchModel != nil && SkillDefinition.localModels.contains(model) { model = local }
         if !SkillDefinition.localModels.contains(model) && (ModelRouter.sensitive(prompt) ||
             (!plain && !files && intent != .investment && !forcedCloud)) { model = local }
         let cloud = !SkillDefinition.localModels.contains(model)
