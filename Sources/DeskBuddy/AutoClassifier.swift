@@ -73,8 +73,9 @@ enum AutoClassifier {
 
     static func classifyTurn(_ text: String, previous: String? = nil,
                              afterBalance: Bool = false, priorTopic: String? = nil,
-                             skillIndex: AgentSkills? = nil) async throws -> Result {
-        let client = try OllamaClient(model: BrainSession.localAlias)
+                             skillIndex: AgentSkills? = nil, mode: String = ModelRouter.auto) async throws -> Result {
+        // Classify with the model this mode answers with. A second 30B model doubles RAM and load time.
+        let client = try OllamaClient(model: mode == BrainSession.thinkingAlias ? BrainSession.thinkingAlias : BrainSession.localAlias)
         guard client.isLocalEndpoint else { throw OllamaClient.Failure.remoteDisabled }
         let index: AgentSkills
         if let skillIndex { index = skillIndex }

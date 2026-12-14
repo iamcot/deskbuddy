@@ -732,6 +732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard skill.choices.contains(pair[1]) else { return }
             defaults.set(pair[1], forKey: skill.modelKey)
         }
+        AgentSkills.invalidate()
         rebuildMenu()
     }
 

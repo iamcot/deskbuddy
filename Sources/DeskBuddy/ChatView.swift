@@ -624,7 +624,8 @@ struct ChatView: View {
                 let classification: AutoClassifier.Result
                 do {
                     classification = try await AutoClassifier.classifyTurn(t, previous: previous?.question,
-                                                                            afterBalance: previous?.balance == true, priorTopic: previous?.topic)
+                                                                            afterBalance: previous?.balance == true, priorTopic: previous?.topic,
+                                                                            mode: mode)
                 }
                 catch {
                     DiagLog.write("brain", "Auto classification failed · " + String(describing: type(of: error)))

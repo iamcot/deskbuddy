@@ -18,9 +18,18 @@ struct AgentSkills: Sendable {
     let cards: [Card]
     var diagnostics: [String] = []
 
-    static func discover() async throws -> Self {
-        try await Task.detached(priority: .userInitiated) { try Self.load() }.value
+    @MainActor private static var cached: (until: Date, index: AgentSkills)?
+
+    /// Each turn used to rescan every skill folder twice, once to classify and once to build the catalog.
+    /// Reuse one scan briefly. Skill settings call invalidate(); edits on disk show up within 30 seconds.
+    @MainActor static func discover(refresh: Bool = false) async throws -> Self {
+        if !refresh, let hit = Self.cached, hit.until > Date() { return hit.index }
+        let index = try await Task.detached(priority: .userInitiated) { try Self.load() }.value
+        Self.cached = (Date().addingTimeInterval(30), index)
+        return index
     }
+
+    @MainActor static func invalidate() { Self.cached = nil }
 
     static func load(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                      defaults: UserDefaults = .standard) throws -> Self {

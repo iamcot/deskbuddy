@@ -43,7 +43,7 @@ struct LocalCatalog {
     @MainActor private static var cache = [String:(MCPManager.Server, Date, [MCPToolRegistry.Tool])]()
     @MainActor static func load(refresh: Bool = false, evaluationServer: MCPManager.Server? = nil) async throws -> Self {
         var catalog = Self()
-        catalog.skillIndex = try await AgentSkills.discover()
+        catalog.skillIndex = try await AgentSkills.discover(refresh: refresh)
         for name in [Extensions.reservedServer] + Extensions.mcp().servers.keys.sorted() {
             try Task.checkCancellation()
             do {

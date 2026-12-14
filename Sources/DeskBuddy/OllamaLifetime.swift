@@ -6,7 +6,7 @@ enum OllamaLifetime: String, CaseIterable, Sendable {
 
     static let key = "deskbuddy.ollama.lifetime"
     static func current(_ defaults: UserDefaults = .standard) -> Self {
-        defaults.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .ready
+        defaults.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .balanced
     }
 
     var keepAlive: String {

@@ -6,9 +6,9 @@ final class OllamaLifetimeTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(OllamaLifetime.current(defaults), .ready)
+        XCTAssertEqual(OllamaLifetime.current(defaults), .balanced)
         defaults.set("invalid", forKey: OllamaLifetime.key)
-        XCTAssertEqual(OllamaLifetime.current(defaults), .ready)
+        XCTAssertEqual(OllamaLifetime.current(defaults), .balanced)
         for profile in OllamaLifetime.allCases {
             defaults.set(profile.rawValue, forKey: OllamaLifetime.key)
             XCTAssertEqual(OllamaLifetime.current(defaults), profile)

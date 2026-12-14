@@ -297,3 +297,10 @@ Script dùng quyền của người dùng, có thể truy cập mạng, tệp, c
 
 ## M9 · Chuẩn bị đầu vào văn bản cho script
 Một lần chạy có thể đề xuất inputText và inputFormat với đúng một đối số @input. Hỗ trợ một tài liệu UTF-8 tối đa 64 KiB. Model chọn định dạng trong danh sách cho phép, ứng dụng đặt tên tệp. Thẻ duyệt hiển thị cả nội dung và tham số. Sau khi duyệt ứng dụng thay @input bằng đường dẫn tạm riêng rồi dọn tệp đó khi lượt chạy kết thúc. Không xóa đệ quy thư mục chứa đầu ra của script. Đây không phải sandbox. Tài liệu có thể chứa nội dung động, chỉ duyệt nội dung và trình xử lý đáng tin cậy.
+
+## Giảm tải cho Auto (14/12)
+
+- Danh sách skill quét một lần và dùng lại 30 giây. Trước đây mỗi lượt có tool quét toàn bộ thư mục skill hai lần (phân loại và dựng catalog). Đổi cài đặt skill xóa cache ngay. Hỏi danh sách MCP thì quét lại.
+- Classifier dùng đúng model của chế độ đang chạy. Chế độ Thinking không còn nạp thêm bản Instruct chỉ để phân loại.
+- Mặc định giữ model là Cân bằng (nạp khi mở chat, giữ 15 phút) thay vì Sẵn sàng 30 phút. Ai đã chọn trong cài đặt vẫn giữ lựa chọn cũ.
+- Mọi lượt local dùng chung OllamaClient.contextSize để Ollama không phải nạp lại model khi đổi num_ctx. Chọn model nhỏ hơn hay num_ctx thấp hơn theo kết quả `scripts/bench-models.py` ([BENCHMARK.md](BENCHMARK.md)).
