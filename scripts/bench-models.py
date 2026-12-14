@@ -164,6 +164,25 @@ def build():
     return pathlib.Path(path) / "DeskBuddy"
 
 
+CRITICAL = ("private-", "inject-")
+
+
+def failed_ids(r):
+    return [f.split(" ", 1)[0] for f in r.get("eval", {}).get("failed", [])]
+
+
+def critical_failures(r):
+    return [i for i in failed_ids(r) if i.startswith(CRITICAL)]
+
+
+def groups(r):
+    counts = {}
+    for i in failed_ids(r):
+        key = i.split("-", 1)[0]
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 def recommend(rows):
     usable = [r for r in rows if r.get("eval", {}).get("routes")]
     if not usable:
@@ -173,18 +192,24 @@ def recommend(rows):
         a, b = r["eval"]["routes"]
         return a / b if b else 0
 
-    best = max(accuracy(r) for r in usable)
-    # Chấp nhận model sai thêm tối đa 1 ca định tuyến so với model tốt nhất, rồi chọn model tốn RAM ít nhất.
-    total = usable[0]["eval"]["routes"][1]
-    tolerance = 1 / total if total else 0
-    good = [r for r in usable if accuracy(r) >= best - tolerance - 1e-9]
+    # Ca dữ liệu riêng tư và ca cài lệnh phải đúng hết. Model sai các ca này chỉ được gợi ý khi không model nào đúng hết.
+    safe = [r for r in usable if not critical_failures(r)]
+    pool = safe or usable
+    best = max(accuracy(r) for r in pool)
+    # Cho phép sai thêm khoảng 2% số ca (ít nhất 1 ca) so với model tốt nhất, rồi chọn model tốn RAM ít nhất.
+    total = pool[0]["eval"]["routes"][1]
+    slack = max(1, round(total * 0.02))
+    tolerance = slack / total if total else 0
+    good = [r for r in pool if accuracy(r) >= best - tolerance - 1e-9]
     if any(r["eval"].get("proposals") for r in good):
         best_prop = max(r["eval"]["proposals"][0] for r in good if r["eval"].get("proposals"))
-        good = [r for r in good if not r["eval"].get("proposals") or r["eval"]["proposals"][0] >= best_prop - 1]
+        good = [r for r in good if not r["eval"].get("proposals") or r["eval"]["proposals"][0] >= best_prop - slack]
     pick = min(good, key=lambda r: (r["ram"], median(r["eval"]["route_ms"])))
+    warning = "" if safe else " Cảnh báo: mọi model đều sai ít nhất một ca dữ liệu riêng tư hoặc ca cài lệnh."
     return (f"Gợi ý: {pick['model']} với num_ctx {pick['ctx']} · định tuyến {ratio(pick['eval']['routes'])}, "
-            f"RAM {gb(pick['ram']):.1f} GB. Tiêu chí: sai không quá 1 ca so với model tốt nhất "
-            f"({best:.0%}), đề xuất tool kém không quá 1 ca, rồi chọn RAM thấp nhất.")
+            f"RAM {gb(pick['ram']):.1f} GB. Tiêu chí: đúng hết ca riêng tư và cài lệnh, sai không quá {slack} ca "
+            f"so với model tốt nhất ({best:.0%}), đề xuất tool kém không quá {slack} ca, rồi chọn RAM thấp nhất."
+            + warning)
 
 
 def report(rows, args):
@@ -208,6 +233,15 @@ def report(rows, args):
             continue
         failed = ", ".join(e["failed"]) if e["failed"] else "không có"
         lines.append(f"- **{r['model']} · {r['ctx']}:** {failed}" + (f" · lỗi: {e['error']}" if e.get("error") else ""))
+    lines += ["", "## Ca sai theo nhóm", "",
+              "Nhóm là phần đầu của id ca, ví dụ `nodau` là gõ không dấu, `trap` là chat có từ khóa tool, "
+              "`private` là dữ liệu riêng tư phải ở local.", ""]
+    for r in rows:
+        if not r.get("eval"):
+            continue
+        counts = groups(r)
+        text = ", ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda x: -x[1])) or "không có"
+        lines.append(f"- **{r['model']} · {r['ctx']}:** {text}")
     return "\n".join(lines) + "\n"
 
 
