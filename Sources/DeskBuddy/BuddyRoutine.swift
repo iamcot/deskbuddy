@@ -21,6 +21,7 @@ enum BuddyRoutine: String, CaseIterable {
     static func upcoming(_ events: [SavedCalendarEvent], now: Date) -> [SavedCalendarEvent] {
         events.filter { event in
             guard let start = event.startAt, start > now, start.timeIntervalSince(now) <= 900 else { return false }
+            if let status = event.status, ["cancelled", "canceled", "declined"].contains(status.lowercased()) { return false }
             return !TeamsParse.isSkippableEvent(title: event.title, status: event.status, flags: event.flags)
         }
     }
