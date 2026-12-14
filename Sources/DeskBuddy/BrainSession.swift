@@ -31,11 +31,10 @@ final class BrainSession: @unchecked Sendable {
     private let sessionIdKey = "deskbuddy.brain.sessionId"
     private static let modelKey = "deskbuddy.brain.model"
 
-    /// Model của bộ não (alias claude: sonnet/opus/fable). Mặc định sonnet cho rẻ —
-    /// chat điều phối + tóm tắt không cần Opus.
+    /// Mặc định Auto khi chưa chọn model.
     static var model: String {
         let defaults = UserDefaults.standard
-        let saved = defaults.string(forKey: modelKey) ?? "sonnet"
+        let saved = defaults.string(forKey: modelKey) ?? ModelRouter.claudeAuto
         // Before Instruct, this tag was the only fixed local option.
         // Đã tắt model local thì chế độ local cũ chuyển sang Tự động Haiku/Opus.
         if !localEnabled && ModelRouter.localRuntime(saved) { return ModelRouter.claudeAuto }
@@ -64,8 +63,10 @@ final class BrainSession: @unchecked Sendable {
     // Chế độ claudeAuto: một phiên claude, đổi model theo từng lượt mà không khởi động lại.
     /// Model process claude đang dùng. Mặc định model chat (Haiku).
     private var sessionModel = CloudAutoRouter.chat
-    /// Lúc gửi lượt Opus gần nhất, để câu hỏi tiếp vẫn ở Opus.
-    private var lastOpusTurn: Date?
+    private var autoAssistantID: UUID? {
+        didSet { pendingForward = false }
+    }
+    private var pendingForward = false
     /// Bản claude không nhận set_model thì đổi model bằng cách khởi động lại với --resume.
     private var setModelUnsupported = false
     private var pendingModelRequest: (id: String, previous: String)?
@@ -189,6 +190,7 @@ final class BrainSession: @unchecked Sendable {
     }
 
     private func markInterrupted() {
+        autoAssistantID = nil
         guard let index = currentAssistantIndex, messages.indices.contains(index) else { return }
         messages[index].streaming = false
         messages[index].failed = true
@@ -571,9 +573,10 @@ final class BrainSession: @unchecked Sendable {
         var input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var chosenModel = Self.model
         var chosenReason = "Phiên Claude cố định"
+        var automatic = false
         var note = "không đổi"
         if Self.model == ModelRouter.claudeAuto {
-            let pick = CloudAutoRouter.pick(input, lastOpus: lastOpusTurn)
+            let pick = CloudAutoRouter.pick(input)
             input = pick.text
             let before = sessionModel
             let restart = setModelUnsupported
@@ -585,10 +588,11 @@ final class BrainSession: @unchecked Sendable {
             }
             chosenReason = pick.reason
             if chosenModel != pick.model { chosenReason += " · lượt trước chưa xong nên giữ " + chosenModel }
-            if chosenModel == CloudAutoRouter.opus { lastOpusTurn = Date() }
+            automatic = pick.automatic && chosenModel == CloudAutoRouter.haiku
         }
         // Bản sao hằng để closure trên main không giữ biến var (Swift 6 báo data race).
         let trimmed = input
+        let canForward = automatic
         let routeModel = chosenModel
         let routeReason = chosenReason
         let switchNote = note
@@ -603,6 +607,7 @@ final class BrainSession: @unchecked Sendable {
             self.messages.append(ChatMessage(role: .assistant, streaming: true))
             self.messages[self.messages.count - 1].route = ModelRoute(model: routeModel, provider: "Claude CLI", skill: "Chat", reason: routeReason)
             self.currentAssistantIndex = self.messages.count - 1
+            self.autoAssistantID = canForward ? self.messages.last?.id : nil
             self.onMessagesChanged?(self.messages)
             MainActor.assumeIsolated {
                 let trace = LocalTurnTrace(cloud: routeModel, reason: routeReason, switchNote: switchNote)
@@ -614,13 +619,8 @@ final class BrainSession: @unchecked Sendable {
         // Content: chuỗi thuần nếu không ảnh; nếu có ảnh → mảng block (image base64 + text).
         // Bộ não resume phiên nhiều ngày và không biết giờ/múi giờ máy → hay đặt deadline sai.
         // Mỗi tin kèm một dòng giờ địa phương; TranscriptLoader bỏ dòng này khi hiện lại.
-        var context = ""
-        if let side = sideContext, Date().timeIntervalSince(side.at) < 900 {
-            context = Self.sideContextOpen + "\nCâu trả lời \"Hỏi mình?\" vừa hiện cho người dùng (phiên Haiku riêng đọc phụ đề họp):\n"
-                + side.text + "\n" + Self.sideContextClose + "\n"
-        }
-        sideContext = nil
-        let stamped = Self.nowStamp() + "\n" + context + trimmed
+        let header = canForward ? CloudAutoRouter.autoHeader + "\n" : ""
+        let stamped = Self.nowStamp() + "\n" + header + trimmed
         let content: Any
         if imagePaths.isEmpty {
             content = stamped
@@ -696,9 +696,6 @@ final class BrainSession: @unchecked Sendable {
 
     // MARK: - Lượt phụ "Hỏi mình?": chạy ở process riêng, hiện chung khung chat (gọi trên main)
 
-    /// Câu trả lời lượt phụ gần nhất, gửi kèm câu kế tiếp để phiên chính biết người dùng vừa thấy gì.
-    private var sideContext: (text: String, at: Date)?
-
     func sideTurn(question: String, model: String, skill: String, reason: String) -> UUID {
         let route = ModelRoute(model: model, provider: "Claude CLI", skill: skill, reason: reason)
         var q = ChatMessage(role: .user, text: question)
@@ -720,7 +717,7 @@ final class BrainSession: @unchecked Sendable {
         guard let i = messages.lastIndex(where: { $0.id == id }) else { return }
         messages[i].text = text
         messages[i].streaming = false
-        if failed { messages[i].failed = true } else { sideContext = (text, Date()) }
+        if failed { messages[i].failed = true }
         persist()
         onMessagesChanged?(messages)
     }
@@ -765,6 +762,29 @@ final class BrainSession: @unchecked Sendable {
 
     // MARK: - Áp event vào messages (trên main)
 
+    // Continue in the same CLI conversation. Never replay a tool invocation or create a second bubble.
+    private func forwardIfRequested(_ result: String?) -> Bool {
+        guard let i = currentAssistantIndex, messages.indices.contains(i),
+              Self.model == ModelRouter.claudeAuto, sessionModel == CloudAutoRouter.haiku,
+              CloudAutoRouter.shouldForward(result ?? (pendingForward ? CloudAutoRouter.marker : messages[i].text),
+                  eligible: messages[i].id == autoAssistantID, usedTools: !messages[i].toolCalls.isEmpty),
+              let data = try? JSONSerialization.data(withJSONObject: [
+                  "type": "user", "message": ["role": "user", "content": CloudAutoRouter.continuation]
+              ] as [String: Any]), let line = String(data: data, encoding: .utf8)
+        else { return false }
+        currentAssistantIndex = nil
+        let target = useModel(CloudAutoRouter.opus)
+        currentAssistantIndex = i
+        guard target == CloudAutoRouter.opus, let host else { return false }
+        messages[i].text = ""
+        messages[i].route = ModelRoute(model: target, provider: "Claude CLI", skill: "Chat",
+                                       reason: "Auto · Haiku chuyển Opus")
+        traceNote("Haiku → Opus · tiếp tục cùng phiên")
+        onMessagesChanged?(messages)
+        host.send(line)
+        return true
+    }
+
     private func handle(_ ev: BrainEvent) {
         switch ev.type {
         case "assistant":
@@ -773,7 +793,6 @@ final class BrainSession: @unchecked Sendable {
             applyToolResults(ev)
         case "stream_event":
             if let delta = ev.event?.textDelta {
-                MainActor.assumeIsolated { cloudTraces.first?.firstDelta() }
                 appendStreamingText(delta)
             }
         case "result":
@@ -785,10 +804,13 @@ final class BrainSession: @unchecked Sendable {
                 DiagLog.write("brain", "result subtype=\(ev.subtype ?? "")")
             }
             let ok = ev.subtype == nil || ev.subtype == "success"
+            if ok, (ev.permissionDenials ?? []).isEmpty, forwardIfRequested(ev.result) { return }
+            let unresolved = ev.result?.trimmingCharacters(in: .whitespacesAndNewlines) == CloudAutoRouter.marker || pendingForward
+            autoAssistantID = nil
             MainActor.assumeIsolated {
-                if !cloudTraces.isEmpty { cloudTraces.removeFirst().finish(ok ? .success : .failed) }
+                if !cloudTraces.isEmpty { cloudTraces.removeFirst().finish(ok && !unresolved ? .success : .failed) }
             }
-            finishTurn(resultText: ev.result)
+            finishTurn(resultText: unresolved ? "Không chuyển được sang Opus. Kiểm tra các thao tác đã chạy trước khi thử lại." : ev.result)
         case "control_response":
             if let reply = ev.response { modelReply(reply) }
         case "system":
@@ -824,7 +846,14 @@ final class BrainSession: @unchecked Sendable {
             case "text":
                 if let t = b.text, !t.isEmpty {
                     // text đầy đủ từ assistant (không phải delta) → đặt làm nội dung.
-                    messages[i].text = t
+                    if messages[i].id == autoAssistantID,
+                       t.trimmingCharacters(in: .whitespacesAndNewlines) == CloudAutoRouter.marker {
+                        pendingForward = true
+                        messages[i].text = ""
+                    } else {
+                        pendingForward = false
+                        messages[i].text = t
+                    }
                 }
             case "tool_use":
                 let tc = ToolCall(
@@ -859,6 +888,9 @@ final class BrainSession: @unchecked Sendable {
     private func appendStreamingText(_ delta: String) {
         let i = ensureAssistant()
         messages[i].text += delta
+        if messages[i].id == autoAssistantID,
+           CloudAutoRouter.marker.hasPrefix(messages[i].text.trimmingCharacters(in: .whitespacesAndNewlines)) { return }
+        MainActor.assumeIsolated { cloudTraces.first?.firstDelta() }
         onMessagesChanged?(messages)
     }
 
@@ -956,6 +988,9 @@ final class BrainSession: @unchecked Sendable {
     static func stripNowStamp(_ s: String) -> String {
         guard s.hasPrefix("[now "), let end = s.firstIndex(of: "]") else { return s }
         var rest = String(s[s.index(after: end)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if rest.hasPrefix(CloudAutoRouter.autoHeader + "\n") {
+            return String(rest.dropFirst(CloudAutoRouter.autoHeader.count + 1))
+        }
         // Ngữ cảnh "Hỏi mình?" gửi kèm cho phiên chính, không hiện lại trong bong bóng.
         if rest.hasPrefix(sideContextOpen), let close = rest.range(of: sideContextClose) {
             rest = String(rest[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -967,6 +1002,7 @@ final class BrainSession: @unchecked Sendable {
 
     /// Vai trò của bộ não — inject qua --append-system-prompt (KHÔNG ghi ra CLAUDE.md).
     static let systemPrompt = """
+    \(CloudAutoRouter.policy)
     You are the user's coordination assistant, embodied as a small desktop character.
     You have two jobs:
     1. COORDINATE the user's Claude Code sessions running in different repos.

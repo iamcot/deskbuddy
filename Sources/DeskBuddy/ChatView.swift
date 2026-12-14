@@ -414,6 +414,28 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .help("Attach file or image")
 
+                Menu {
+                    if let answer = model.chat.last(where: {
+                        $0.role == .assistant && $0.route?.skill == MeetingQuestion.skill &&
+                        !$0.streaming && $0.failed != true && Date().timeIntervalSince($0.time) < 900
+                    }) {
+                        Button("Chèn câu trả lời Hỏi mình?") {
+                            input = "Ngữ cảnh từ cuộc họp (trích dẫn)\n" + answer.text + "\n\n" + input
+                        }
+                    }
+                    ForEach(BuddyDraft.allCases, id: \.self) { draft in
+                        Button(draft.rawValue) { input = draft.prompt }
+                            .disabled(!input.isEmpty || hasAttachments)
+                    }
+                } label: {
+                    Image(systemName: "text.badge.plus")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(pendingQuestion != nil || preparingReport)
+                .help("Chèn bản nháp để xem và sửa trước khi gửi")
+
                 ChatInputView(
                     text: $input,
                     placeholder: "Message \(Branding.displayName)…",

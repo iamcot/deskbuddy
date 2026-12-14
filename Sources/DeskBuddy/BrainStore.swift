@@ -52,10 +52,15 @@ enum BrainStore {
         - Your personality and the user's long-term personal memory live in \(root.path).
           This folder moves with the user to a new machine, so it is the only place for things
           you must remember long-term. Do not rely on chat history for that.
-        - When the user asks you to remember something personal, or corrects how you behave,
+        - When the user asks you to remember something personal, or asks to save a behavior change,
           update \(memoryURL.path) (facts, preferences) or \(personalityURL.path) (how you talk
           and behave) with Edit. Keep each line short and add the date. Writing there is the one
           exception to the workspace rule.
+        - For a correction, apply it in this chat first. Save it only if explicitly requested.
+          Read the current file before editing. Replace superseded preferences, avoid duplicates,
+          preserve unrelated lines and confirm the change only after checking the edited file.
+          For a memory review, list preferences and conflicts without editing. For a request
+          to forget, remove only matching entries from these files and explain the scope.
         - Never store work data there: no Teams messages, meeting content, company or customer
           information, passwords, codes or account numbers.
 

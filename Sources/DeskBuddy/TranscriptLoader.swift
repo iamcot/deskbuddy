@@ -43,7 +43,7 @@ enum TranscriptLoader {
                 guard let msg = ev.message else { continue }
                 guard let rawText = msg.plainUserText, !rawText.isEmpty else { continue }
                 let userText = BrainSession.stripNowStamp(rawText)
-                if isSystemInjected(userText) { continue }
+                if userText == CloudAutoRouter.continuation || isSystemInjected(userText) { continue }
                 if let h = BrainSession.handoffDisplay(userText) {
                     messages.append(ChatMessage(role: .assistant, text: h))
                     continue
@@ -61,6 +61,7 @@ enum TranscriptLoader {
                 let assistantIdx = lastAssistantIndex(&messages)
                 for b in msg.content {
                     if b.type == "text", let t = b.text, !t.isEmpty {
+                        if t.trimmingCharacters(in: .whitespacesAndNewlines) == CloudAutoRouter.marker { continue }
                         if let i = assistantIdx {
                             messages[i].text += (messages[i].text.isEmpty ? "" : "\n") + t
                         } else {

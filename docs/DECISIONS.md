@@ -348,3 +348,7 @@ Developer → "Trace chat (model từng lượt)" giờ ghi cả lượt cloud, 
 Thanh họp có thêm nút "Hỏi mình?" cạnh Catch up, phím tắt ⌘⇧J. Bấm thì app tự đọc 5 phút phụ đề gần nhất (có tên người nói) trong SQLite rồi gửi một lượt cho phiên Haiku riêng (`MeetingQuestion`): mở sẵn khi bắt đầu ghi, tắt khi họp xong, không MCP, không tool, không lưu phiên, tự mở lại sau 12 lượt. Haiku chỉ ra câu hỏi dành cho người dùng (nhận theo `NSFullUserName()`), nguyên văn, bối cảnh 2 đến 3 dòng, và gợi ý trả lời.
 
 Kết quả hiện chung khung chat như một lượt bình thường. Phiên chính không thấy lượt này trong lịch sử của nó, nên câu kế tiếp của người dùng (trong 15 phút) gửi kèm câu trả lời đó, bọc trong `[meeting-question-context]`, và bong bóng không hiện phần này. Trace developer ghi cả lượt này.
+
+## 14/12 · Auto do Haiku quyết định
+
+[Checklist Buddy](BUDDY-PROGRESS.md) thay thế cơ chế dò từ khóa, giữ Opus và đính kèm tự động câu trả lời Hỏi mình? ở các mục trước. Auto dùng một lượt Haiku bình thường. Chỉ khi nhận tín hiệu chuyển trước tool mới gửi lượt tiếp trong cùng phiên cho Opus. Kiểm tra model thực trong trace vì set_model có thể bị CLI từ chối.
