@@ -50,7 +50,7 @@ final class ExtensionsTests: XCTestCase {
         let none = root.appendingPathComponent("does-not-exist")
         XCTAssertTrue(Extensions.directories(root: none).isEmpty)
         XCTAssertEqual(Extensions.prompts(root: none), "")
-        XCTAssertEqual(BrainSession.fullSystemPrompt(root: none), BrainSession.systemPrompt)
+        XCTAssertEqual(BrainSession.fullSystemPrompt(root: none, brain: ""), BrainSession.systemPrompt)
         XCTAssertEqual(BrainPermissions.allowedToolsWithExtensions(root: none), BrainPermissions.allowedTools)
         let cfg = try? JSONSerialization.jsonObject(with: Data(BrainSession.mcpConfig(root: none).utf8)) as? [String: Any]
         XCTAssertEqual((cfg?["mcpServers"] as? [String: Any])?.keys.sorted(), ["deskbuddy"])
@@ -85,7 +85,7 @@ final class ExtensionsTests: XCTestCase {
 
     func testPromptAppended() throws {
         try makeEcho()
-        let p = BrainSession.fullSystemPrompt(root: root)
+        let p = BrainSession.fullSystemPrompt(root: root, brain: "")
         XCTAssertTrue(p.hasPrefix(BrainSession.systemPrompt))
         XCTAssertTrue(p.hasSuffix("Echo extension rules."))
     }

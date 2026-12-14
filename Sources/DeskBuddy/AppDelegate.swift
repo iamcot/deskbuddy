@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import ApplicationServices
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -595,6 +596,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsMenu.addItem(memory)
         }
         settingsMenu.addItem(skillsMenuItem())
+        settingsMenu.addItem(brainStoreMenuItem())
         if BrainSession.localEnabled {
             let trial = NSMenuItem(title: "Thử Ollama…", action: #selector(showOllamaTrial), keyEquivalent: "")
             trial.target = self
@@ -718,6 +720,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             add("Khôi phục mặc định", "reset")
         }
         return root
+    }
+
+    /// Menu "Não cá nhân": mở thư mục, xuất ra .zip, nhập từ .zip.
+    private func brainStoreMenuItem() -> NSMenuItem {
+        let root = NSMenuItem(title: "Não cá nhân", action: nil, keyEquivalent: "")
+        let menu = NSMenu()
+        for (title, action) in [("Mở thư mục não", #selector(openBrainFolder)),
+                                ("Xuất não ra file…", #selector(exportBrain)),
+                                ("Nhập não từ file…", #selector(importBrain))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        root.submenu = menu
+        return root
+    }
+
+    @objc private func openBrainFolder() {
+        BrainStore.ensure()
+        NSWorkspace.shared.open(BrainStore.root)
+    }
+
+    @objc private func exportBrain() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "deskbuddy-brain.zip"
+        panel.allowedContentTypes = [.zip]
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try BrainStore.export(to: url)
+            model.showBubble("Đã xuất não ra " + url.lastPathComponent)
+        } catch {
+            model.showBubble("Xuất não lỗi: " + error.localizedDescription)
+        }
+    }
+
+    @objc private func importBrain() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.zip]
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard !brain.busy else {
+            model.showBubble("Chờ lượt đang chạy kết thúc rồi nhập não.")
+            return
+        }
+        do {
+            let backup = try BrainStore.importArchive(url)
+            brain.restart()
+            let note = backup.map { " Não cũ ở " + $0.lastPathComponent + "." } ?? ""
+            model.showBubble("Đã nhập não." + note)
+        } catch {
+            model.showBubble("Nhập não lỗi: " + error.localizedDescription)
+        }
     }
 
     @objc private func editSkill(_ sender: NSMenuItem) {

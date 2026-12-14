@@ -928,10 +928,12 @@ final class BrainSession: @unchecked Sendable {
     Be concise and focused on the outcome the user needs. Reply in the user's own language.
     """
 
-    /// System prompt gốc + `extensions/*/prompt.md` (nếu có).
-    static func fullSystemPrompt(root: URL = Extensions.rootURL) -> String {
+    /// System prompt gốc + não cá nhân (`BrainStore`) + `extensions/*/prompt.md` (nếu có).
+    static func fullSystemPrompt(root: URL = Extensions.rootURL, brain: String? = nil) -> String {
         let extra = Extensions.prompts(root: root)
-        return extra.isEmpty ? systemPrompt : systemPrompt + "\n\n" + extra
+        let personal = brain ?? BrainStore.prompt()
+        let base = personal.isEmpty ? systemPrompt : systemPrompt + "\n\n" + personal
+        return extra.isEmpty ? base : base + "\n\n" + extra
     }
 
     /// MCP config JSON: server của app (DeskBuddyMCP cạnh app) + server của extension.

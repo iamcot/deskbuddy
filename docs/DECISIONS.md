@@ -328,3 +328,7 @@ Máy công ty đã gỡ model local nên bỏ hướng Ollama. Chế độ mới
 ## Ẩn model local (14/12, người dùng yêu cầu)
 
 Máy công ty đã gỡ model local, nên menu model và badge chỉ còn Tự động Sonnet/Opus, Haiku, Sonnet, Opus, Fable. Các mục Ollama, Auto cũ và Chỉ local bị ẩn sau cờ `deskbuddy.local.enabled` (mặc định tắt). Ai còn lưu chế độ local thì app tự dùng Tự động Sonnet/Opus. Code local vẫn giữ để bật lại khi cần.
+
+## Não cá nhân mang đi được (14/12, người dùng yêu cầu)
+
+Người dùng muốn giữ tính cách và trí nhớ cá nhân của pet, lưu trên máy, khi đổi máy thì mang theo dùng được ngay. `BrainStore` giữ hai file Markdown trong `~/.deskbuddy/brain`: `personality.md` (cách xưng hô, giọng) và `memory.md` (điều anh dặn nhớ). Cả hai được nối vào system prompt mỗi lần bộ não khởi động, và bộ não được dặn ghi vào đó khi anh bảo nhớ, không ghi dữ liệu công việc (Teams, họp, thông tin công ty, mật khẩu). Menu "Não cá nhân" có Mở thư mục, Xuất ra .zip và Nhập từ .zip. Khi nhập, não cũ được giữ trong `brain-backup-<thời gian>` rồi bộ não khởi động lại. Lịch sử phiên Claude không mang theo, vì trên máy mới thường là tài khoản Claude khác.
