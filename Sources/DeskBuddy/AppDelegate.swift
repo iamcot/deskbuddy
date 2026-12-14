@@ -86,6 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         AppSocketServer.shared.registerWaiting("permission.ask", timeout: PermissionBroker.shared.timeout + 5) { params in
             PermissionBroker.shared.ask(params: params)
         }
+        AppSocketServer.shared.registerWaiting("memory.propose", timeout: 125) { params in
+            MemoryReview.handle(params)
+        }
         PermissionBroker.shared.onAsk = { [weak self] ask in
             guard let self else { return }
             self.model.pendingPermissions.append(ask)
@@ -781,6 +784,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         do {
             let backup = try BrainStore.importArchive(url)
+            MemoryReview.shared.resetAfterImport()
             brain.restart()
             let note = backup.map { " Não cũ ở " + $0.lastPathComponent + "." } ?? ""
             model.showBubble("Đã nhập não." + note)

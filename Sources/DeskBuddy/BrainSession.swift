@@ -132,7 +132,7 @@ final class BrainSession: @unchecked Sendable {
             "--disallowedTools", BrainPermissions.disallowedTools.joined(separator: ","),
             "--permission-prompt-tool", BrainPermissions.promptTool,
             "--strict-mcp-config", "--mcp-config", Self.mcpConfig(),
-            // Não cá nhân nằm ngoài workspace, cho bộ não sửa trực tiếp khi người dùng nhờ nhớ hoặc chỉnh tính cách.
+            // Đọc bản hiện tại. Việc chỉnh sửa đi qua MCP và thẻ duyệt trong chat.
             "--add-dir", BrainStore.root.path,
             "--append-system-prompt", Self.fullSystemPrompt(),
         ]

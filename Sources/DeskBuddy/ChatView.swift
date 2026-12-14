@@ -16,6 +16,7 @@ struct ChatView: View {
     var onStartRecording: (() -> Void)? = nil
     var onStopRecording: (() -> Void)? = nil
 
+    @ObservedObject private var memoryReview = MemoryReview.shared
     @State private var input = ""
     // View-only until routing, file validation and any cloud approval succeed.
     @State private var pendingQuestion: ChatMessage?
@@ -393,6 +394,12 @@ struct ChatView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if !memoryReview.notice.isEmpty {
+                HStack {
+                    Text(memoryReview.notice).font(.caption)
+                    Button("Đóng") { memoryReview.notice = "" }
+                }
+            }
             ChatApprovalCard(approval: .shared)
             ForEach(model.pendingPermissions) { ask in
                 PermissionCardView(ask: ask)
@@ -423,6 +430,7 @@ struct ChatView: View {
                             input = "Ngữ cảnh từ cuộc họp (trích dẫn)\n" + answer.text + "\n\n" + input
                         }
                     }
+                    UndoMemoryButton(review: memoryReview)
                     ForEach(BuddyDraft.allCases, id: \.self) { draft in
                         Button(draft.rawValue) { input = draft.prompt }
                             .disabled(!input.isEmpty || hasAttachments)

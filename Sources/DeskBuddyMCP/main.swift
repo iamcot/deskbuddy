@@ -272,6 +272,12 @@ func handle(method: String, params: JSONObject?) throws -> JSONValue {
 
 func callTool(name: String, args: JSONObject) throws -> JSONValue {
     switch name {
+    case "propose_memory_change":
+        guard let file = args["file"]?.stringValue, let old = args["old"]?.stringValue,
+              let new = args["new"]?.stringValue else {
+            throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "file, old and new required"])
+        }
+        return try appSocketCall("memory.propose", params: ["file": file, "old": old, "new": new], timeout: 130)
     case "add_task":
         guard let title = args["title"]?.stringValue else {
             throw NSError(domain: "", code: -32602, userInfo: [NSLocalizedDescriptionKey: "title required"])
@@ -1254,6 +1260,11 @@ func searchInbox(query: String, filters: JSONObject?) throws -> [JSONValue] {
 
 func toolDefinitions() -> [JSONValue] {
     [
+        toolDef("propose_memory_change", "Ask in chat before changing one personal preference. Only saved means success. Do not retry cancellation.", [
+            "file": ("string", "memory or personality", true),
+            "old": ("string", "Exact existing bullet including - prefix, empty to append", true),
+            "new": ("string", "New bullet starting with - and space, empty to forget", true),
+        ]),
         toolDef("add_task", "Add a task to DeskBuddy task store", [
             "title": ("string", "Task title", true),
             "note": ("string", "Optional detail", false),
