@@ -341,4 +341,4 @@ Developer → "Trace chat (model từng lượt)" giờ ghi cả lượt cloud, 
 
 ## Chặn cron của Claude trong bộ não (14/12, người dùng yêu cầu)
 
-`CronCreate`, `CronDelete`, `CronList` vào `disallowedTools`. Job cron của claude chỉ sống trong process đang chạy, mất mỗi lần app khởi động lại bộ não, và khi bắn thì thành lượt không do người dùng gửi. Prompt hệ thống dặn nhắc việc và việc định kỳ đi qua `add_task` (deadline hoặc `reminder_rule`), không dùng crontab, launchd hay vòng sleep trong Bash.
+`CronCreate`, `CronDelete`, `CronList` vào `disallowedTools`. Job cron của claude chỉ sống trong process đang chạy, mất mỗi lần app khởi động lại bộ não, và khi bắn thì thành lượt không do người dùng gửi. Prompt hệ thống dặn nhắc việc và việc định kỳ đi qua `add_task` (deadline và `reminder_rule` cho việc một lần, `recurrence` cho việc lặp), không dùng crontab, launchd hay vòng sleep trong Bash.
