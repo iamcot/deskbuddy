@@ -74,12 +74,15 @@ struct MCPServerStatus: Decodable {
 struct BrainMessage: Decodable {
     let role: String?
     let content: [BrainBlock]
+    /// Model thật đã trả lời, ví dụ "claude-opus-5-5" (chỉ có trên message của assistant).
+    let model: String?
 
-    enum CodingKeys: String, CodingKey { case role, content }
+    enum CodingKeys: String, CodingKey { case role, content, model }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         role = try? c.decode(String.self, forKey: .role)
+        model = try? c.decode(String.self, forKey: .model)
         // content có thể là String (hiếm) hoặc mảng block.
         if let arr = try? c.decode([BrainBlock].self, forKey: .content) {
             content = arr

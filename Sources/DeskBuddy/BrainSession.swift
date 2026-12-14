@@ -642,6 +642,22 @@ final class BrainSession: @unchecked Sendable {
         return target
     }
 
+    /// So model thật trong câu trả lời với model đã chọn (chế độ claudeAuto).
+    /// Lệch thì set_model không có tác dụng: ghi đúng model lên nhãn và từ lượt sau đổi bằng khởi động lại.
+    private func verifyModel(_ actual: String, at i: Int) {
+        guard Self.model == ModelRouter.claudeAuto, messages.indices.contains(i),
+              let route = messages[i].route, route.skill == "Chat" else { return }
+        let lower = actual.lowercased()
+        let family = [CloudAutoRouter.opus, CloudAutoRouter.sonnet].first { lower.contains($0) }
+        guard let family, family != route.model else { return }
+        DiagLog.write("brain", "auto model mismatch · wanted \(route.model) got \(actual)")
+        setModelUnsupported = true
+        sessionModel = family
+        messages[i].route = ModelRoute(model: family, provider: route.provider, skill: route.skill,
+                                       reason: route.reason + " · chưa đổi được sang " + route.model + ", lượt sau sẽ khởi động lại để đổi")
+        onMessagesChanged?(messages)
+    }
+
     private func modelReply(_ reply: ControlReply) {
         guard let pending = pendingModelRequest, reply.requestId == pending.id else { return }
         pendingModelRequest = nil
@@ -714,6 +730,7 @@ final class BrainSession: @unchecked Sendable {
     private func applyAssistant(_ ev: BrainEvent) {
         guard let blocks = ev.message?.content else { return }
         let i = ensureAssistant()
+        if let actual = ev.message?.model { verifyModel(actual, at: i) }
         for b in blocks {
             switch b.type {
             case "text":
