@@ -332,3 +332,9 @@ Máy công ty đã gỡ model local, nên menu model và badge chỉ còn Tự �
 ## Não cá nhân mang đi được (14/12, người dùng yêu cầu)
 
 Người dùng muốn giữ tính cách và trí nhớ cá nhân của pet, lưu trên máy, khi đổi máy thì mang theo dùng được ngay. `BrainStore` giữ hai file Markdown trong `~/.deskbuddy/brain`: `personality.md` (cách xưng hô, giọng) và `memory.md` (điều anh dặn nhớ). Cả hai được nối vào system prompt mỗi lần bộ não khởi động, và bộ não được dặn ghi vào đó khi anh bảo nhớ, không ghi dữ liệu công việc (Teams, họp, thông tin công ty, mật khẩu). Menu "Não cá nhân" có Mở thư mục, Xuất ra .zip và Nhập từ .zip. Khi nhập, não cũ được giữ trong `brain-backup-<thời gian>` rồi bộ não khởi động lại. Lịch sử phiên Claude không mang theo, vì trên máy mới thường là tài khoản Claude khác.
+
+## Chat thường dùng Haiku, trace cho mọi chế độ (14/12, người dùng yêu cầu)
+
+Chế độ Tự động đổi thành Haiku/Opus vì Haiku nhanh và rẻ hơn nhiều. Chat thường dùng Haiku, câu phân tích vẫn qua Opus như cũ. `@sonnet` vẫn chọn tay được, thêm `@haiku`.
+
+Developer → "Trace chat (model từng lượt)" giờ ghi cả lượt cloud, không chỉ lượt local: model chọn, lý do, cách đổi model (`set_model` hay khởi động lại), claude có nhận không, model thật trong câu trả lời, thời gian chờ chữ đầu và tổng. Chỉ giữ trong bộ nhớ, không lưu nội dung chat.

@@ -139,7 +139,7 @@ struct ChatView: View {
     private var badgeTitle: String {
         guard model.brainModel == ModelRouter.claudeAuto else { return model.brainModel }
         let last = model.chat.last(where: { $0.role == .assistant && $0.route?.isCloud == true })?.route?.model
-        return "auto · " + (last ?? CloudAutoRouter.sonnet)
+        return "auto · " + (last ?? CloudAutoRouter.chat)
     }
 
     /// Badge model cạnh tên — bấm mở menu đổi model (Sonnet/Opus/Fable) ngay trên chat.
@@ -149,7 +149,7 @@ struct ChatView: View {
                 onSelectModel(ModelRouter.claudeAuto)
             } label: {
                 HStack {
-                    Text("Tự động · Sonnet/Opus")
+                    Text("Tự động · Haiku/Opus")
                     if model.brainModel == ModelRouter.claudeAuto { Image(systemName: "checkmark") }
                 }
             }
@@ -162,7 +162,7 @@ struct ChatView: View {
             if model.chat.last?.streaming == true, model.chat.last?.route?.skill != "Chat" {
                 Button("Hủy lượt này") { model.cancelLocal?() }
             }
-            ForEach([("Sonnet", "sonnet"), ("Opus", "opus"), ("Fable", "fable")], id: \.1) { label, alias in
+            ForEach([("Haiku", "haiku"), ("Sonnet", "sonnet"), ("Opus", "opus"), ("Fable", "fable")], id: \.1) { label, alias in
                 Button {
                     onSelectModel(alias)
                 } label: {

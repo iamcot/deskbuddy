@@ -40,6 +40,29 @@ final class LocalTurnTrace {
                 "Tool được phép · " + (tools.isEmpty ? "không có" : tools)]
     }
 
+    /// Lượt của phiên Claude cố định. Chỉ ghi model, lý do chọn, cách đổi model và thời gian.
+    init(cloud model: String, reason: String, switchNote: String) {
+        let now = ProcessInfo.processInfo.systemUptime
+        start = now
+        since = now
+        rows = ["Model chọn · Claude " + model, "Lý do · " + reason, "Đổi model · " + switchNote]
+        stage = .chat
+    }
+
+    private var sawModel = false
+
+    /// Model thật trong câu trả lời đầu tiên của lượt.
+    func actualModel(_ name: String) {
+        guard !finished, !sawModel else { return }
+        sawModel = true
+        rows.append("Model thật · " + name)
+    }
+
+    func note(_ line: String) {
+        guard !finished else { return }
+        rows.append(line)
+    }
+
     private func elapsed(_ from: TimeInterval) -> String {
         String(format: "%.0f ms", (ProcessInfo.processInfo.systemUptime - from) * 1000)
     }

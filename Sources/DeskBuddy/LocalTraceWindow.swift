@@ -10,7 +10,7 @@ final class LocalTraceWindow: NSWindow {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 570, height: 520),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable],
                    backing: .buffered, defer: false)
-        title = "Trace local · Chat chính"
+        title = "Trace · Chat chính"
         isReleasedWhenClosed = false
         minSize = NSSize(width: 340, height: 220)
         contentView = scroll
@@ -39,7 +39,7 @@ final class LocalTraceWindow: NSWindow {
     private func refresh() {
         guard let view = scroll.documentView as? NSTextView, let storage = view.textStorage else { return }
         let log = history.text
-        let next = log.isEmpty ? "Chưa có lượt local trong phiên này." : log
+        let next = log.isEmpty ? "Chưa có lượt chat nào trong lần mở app này." : log
         let old = view.string
         guard old != next else { return }
         let follow = old.isEmpty || (view.visibleRect.maxY >= view.bounds.maxY - 8 && view.selectedRange().length == 0)

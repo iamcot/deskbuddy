@@ -1,19 +1,24 @@
 import Foundation
 
-/// Chọn Sonnet hay Opus cho từng lượt của phiên Claude cố định (chế độ `ModelRouter.claudeAuto`).
+/// Chọn model cho từng lượt của phiên Claude cố định (chế độ `ModelRouter.claudeAuto`).
 /// Chỉ dùng luật chữ, không gọi model nào, nên không thêm thời gian chờ.
-/// Chat thường dùng Sonnet. Câu phân tích, tài chính, đầu tư dùng Opus. Câu hỏi tiếp ngắn ngay sau
-/// một lượt Opus vẫn ở Opus. `@opus` hoặc `@sonnet` ở đầu câu chọn tay cho lượt đó.
+/// Chat thường dùng Haiku cho nhanh. Câu phân tích, tài chính, đầu tư dùng Opus. Câu hỏi tiếp ngắn ngay sau
+/// một lượt Opus vẫn ở Opus. `@opus`, `@sonnet` hoặc `@haiku` ở đầu câu chọn tay cho lượt đó.
 enum CloudAutoRouter {
     struct Pick: Equatable {
         let model: String
         let reason: String
-        /// Câu gửi đi, đã bỏ `@opus` hoặc `@sonnet` ở đầu nếu có.
+        /// Câu gửi đi, đã bỏ thẻ chọn tay ở đầu nếu có.
         let text: String
     }
 
+    static let haiku = "haiku"
     static let sonnet = "sonnet"
     static let opus = "opus"
+    /// Model cho chat thường. Haiku nhanh và rẻ nhất.
+    static let chat = haiku
+    /// Thẻ chọn tay ở đầu câu.
+    static let manualTags = ["@opus", "@sonnet", "@haiku"]
     /// Câu hỏi tiếp trong khoảng này sau lượt Opus vẫn dùng Opus.
     static let followUpWindow: TimeInterval = 600
 
@@ -36,7 +41,7 @@ enum CloudAutoRouter {
     static func pick(_ text: String, lastOpus: Date?, now: Date = Date()) -> Pick {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let first = String(trimmed.prefix { !$0.isWhitespace }).lowercased()
-        if first == "@opus" || first == "@sonnet" {
+        if manualTags.contains(first) {
             let rest = String(trimmed.dropFirst(first.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             return Pick(model: String(first.dropFirst()), reason: "Chọn tay", text: rest)
         }
@@ -50,7 +55,7 @@ enum CloudAutoRouter {
         if let last = lastOpus, now.timeIntervalSince(last) < followUpWindow, followUp(trimmed, plain: plain) {
             return Pick(model: opus, reason: "Auto · hỏi tiếp phần phân tích", text: trimmed)
         }
-        return Pick(model: sonnet, reason: "Auto · chat", text: trimmed)
+        return Pick(model: chat, reason: "Auto · chat", text: trimmed)
     }
 
     /// Viết thường, bỏ dấu, đ thành d, chỉ giữ chữ, số và dấu `/`. Có khoảng trắng hai đầu để so nguyên từ.

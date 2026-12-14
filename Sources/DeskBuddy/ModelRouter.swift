@@ -70,11 +70,11 @@ enum ModelRouter {
                                     reason: "Số dư theo sổ MyFin"), tag)
         }
         if mode == claudeAuto {
-            // Không có model local. @opus và @sonnet do BrainSession tách khi gửi.
+            // Không có model local. @opus, @sonnet và @haiku do BrainSession tách khi gửi.
             if ["@local", "@codex", "@brief"].contains(tag) {
-                return .block("Chế độ Tự động Sonnet/Opus không dùng model local. Hỏi thẳng bằng lời là được.")
+                return .block("Chế độ Tự động Haiku/Opus không dùng model local. Hỏi thẳng bằng lời là được.")
             }
-            if ["@opus", "@sonnet"].contains(tag), typed.dropFirst(first.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if CloudAutoRouter.manualTags.contains(tag), typed.dropFirst(first.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return .block("Nhập câu hỏi sau tên model.")
             }
             return .fixed

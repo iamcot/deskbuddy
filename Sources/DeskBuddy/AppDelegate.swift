@@ -545,7 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let modelMenu = NSMenu()
         let localModes = [("Auto · theo tác vụ", ModelRouter.auto), ("Chỉ local · chặn cloud", ModelRouter.only), ("Ollama · Qwen3 30B Instruct", BrainSession.localAlias), ("Ollama · Qwen3 30B Thinking", BrainSession.thinkingAlias)]
         let cloudModes = [("Haiku (nhanh nhất)", "haiku"), ("Sonnet (cân bằng)", "sonnet"), ("Opus (giỏi nhất)", "opus"), ("Fable (sáng tạo)", "fable")]
-        for (label, alias) in [("Tự động · Sonnet/Opus", ModelRouter.claudeAuto)] + (BrainSession.localEnabled ? localModes : []) + cloudModes {
+        for (label, alias) in [("Tự động · Haiku/Opus", ModelRouter.claudeAuto)] + (BrainSession.localEnabled ? localModes : []) + cloudModes {
             let mi = NSMenuItem(title: label, action: #selector(selectModel(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = alias
@@ -1276,7 +1276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         check.submenu = servers
         debugMenu.addItem(check)
-        add("Trace local", #selector(showLocalTrace))
+        add("Trace chat (model từng lượt)", #selector(showLocalTrace))
         add("Sprite Gallery", #selector(debugOpenGallery))
         debugMenu.addItem(.separator())
         add("Test walk", #selector(debugTestWalk))

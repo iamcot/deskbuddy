@@ -15,6 +15,8 @@ final class BrainSession: @unchecked Sendable {
     static var isLocal: Bool { ModelRouter.localRuntime(model) }
     private var routedTask: Task<Void, Never>?
     @MainActor private(set) lazy var localTraces = LocalTraceHistory()
+    /// Trace các lượt phiên Claude cố định đang chờ kết quả, theo thứ tự gửi.
+    @MainActor private var cloudTraces: [LocalTurnTrace] = []
     private var routedTurn: UUID?
     private var routedIndex: Int?
     private let conversationKey = "deskbuddy.chat.conversation"
@@ -35,7 +37,7 @@ final class BrainSession: @unchecked Sendable {
         let defaults = UserDefaults.standard
         let saved = defaults.string(forKey: modelKey) ?? "sonnet"
         // Before Instruct, this tag was the only fixed local option.
-        // Đã tắt model local thì chế độ local cũ chuyển sang Tự động Sonnet/Opus.
+        // Đã tắt model local thì chế độ local cũ chuyển sang Tự động Haiku/Opus.
         if !localEnabled && ModelRouter.localRuntime(saved) { return ModelRouter.claudeAuto }
         if saved == thinkingAlias && !defaults.bool(forKey: "deskbuddy.brain.explicitThinking") {
             return localAlias
@@ -60,8 +62,8 @@ final class BrainSession: @unchecked Sendable {
     private var startTime = Date()
 
     // Chế độ claudeAuto: một phiên claude, đổi model theo từng lượt mà không khởi động lại.
-    /// Model process claude đang dùng. Mặc định Sonnet.
-    private var sessionModel = CloudAutoRouter.sonnet
+    /// Model process claude đang dùng. Mặc định model chat (Haiku).
+    private var sessionModel = CloudAutoRouter.chat
     /// Lúc gửi lượt Opus gần nhất, để câu hỏi tiếp vẫn ở Opus.
     private var lastOpusTurn: Date?
     /// Bản claude không nhận set_model thì đổi model bằng cách khởi động lại với --resume.
@@ -192,6 +194,14 @@ final class BrainSession: @unchecked Sendable {
     }
 
     func stop() {
+        // Process cũ không trả kết quả cho các lượt còn chờ nữa.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.cloudTraces.forEach { $0.finish(.cancelled) }
+                self.cloudTraces.removeAll()
+            }
+        }
         routedTask?.cancel()
         routedTask = nil
         routedTurn = nil
@@ -313,7 +323,9 @@ final class BrainSession: @unchecked Sendable {
         routedIndex = messages.count - 1
         onMessagesChanged?(messages)
         let skills = (route.allowedSkills ?? []).compactMap { LocalSkill(rawValue: $0) }
-        let trace = route.isCloud ? nil : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1, balanceOnly: lookup)
+        let trace: LocalTurnTrace? = route.isCloud
+            ? LocalTurnTrace(cloud: route.model, reason: route.reason, switchNote: "lượt riêng, chạy claude -p mới")
+            : LocalTurnTrace(model: route.model, skills: skills, historyCount: history.count - 1, balanceOnly: lookup)
         trace?.route(route.skill, scope: route.contextScope)
         if let trace { localTraces.add(trace) }
         routedTask = Task { @MainActor [weak self, history, guide, route] in
@@ -556,10 +568,18 @@ final class BrainSession: @unchecked Sendable {
         var input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var chosenModel = Self.model
         var chosenReason = "Phiên Claude cố định"
+        var note = "không đổi"
         if Self.model == ModelRouter.claudeAuto {
             let pick = CloudAutoRouter.pick(input, lastOpus: lastOpusTurn)
             input = pick.text
+            let before = sessionModel
+            let restart = setModelUnsupported
             chosenModel = useModel(pick.model)
+            if chosenModel == before {
+                note = "không đổi, đang là " + before
+            } else {
+                note = before + " → " + chosenModel + (restart ? " · khởi động lại phiên" : " · gửi set_model")
+            }
             chosenReason = pick.reason
             if chosenModel != pick.model { chosenReason += " · lượt trước chưa xong nên giữ " + chosenModel }
             if chosenModel == CloudAutoRouter.opus { lastOpusTurn = Date() }
@@ -568,6 +588,7 @@ final class BrainSession: @unchecked Sendable {
         let trimmed = input
         let routeModel = chosenModel
         let routeReason = chosenReason
+        let switchNote = note
         // Cho phép gửi khi chỉ có ảnh (text rỗng).
         guard !trimmed.isEmpty || !imagePaths.isEmpty else { return }
 
@@ -580,6 +601,11 @@ final class BrainSession: @unchecked Sendable {
             self.messages[self.messages.count - 1].route = ModelRoute(model: routeModel, provider: "Claude CLI", skill: "Chat", reason: routeReason)
             self.currentAssistantIndex = self.messages.count - 1
             self.onMessagesChanged?(self.messages)
+            MainActor.assumeIsolated {
+                let trace = LocalTurnTrace(cloud: routeModel, reason: routeReason, switchNote: switchNote)
+                self.cloudTraces.append(trace)
+                self.localTraces.add(trace)
+            }
         }
 
         // Content: chuỗi thuần nếu không ảnh; nếu có ảnh → mảng block (image base64 + text).
@@ -648,9 +674,10 @@ final class BrainSession: @unchecked Sendable {
         guard Self.model == ModelRouter.claudeAuto, messages.indices.contains(i),
               let route = messages[i].route, route.skill == "Chat" else { return }
         let lower = actual.lowercased()
-        let family = [CloudAutoRouter.opus, CloudAutoRouter.sonnet].first { lower.contains($0) }
+        let family = [CloudAutoRouter.opus, CloudAutoRouter.sonnet, CloudAutoRouter.haiku].first { lower.contains($0) }
         guard let family, family != route.model else { return }
         DiagLog.write("brain", "auto model mismatch · wanted \(route.model) got \(actual)")
+        traceNote("Lệch model · muốn " + route.model + ", lượt sau khởi động lại để đổi")
         setModelUnsupported = true
         sessionModel = family
         messages[i].route = ModelRoute(model: family, provider: route.provider, skill: route.skill,
@@ -658,10 +685,19 @@ final class BrainSession: @unchecked Sendable {
         onMessagesChanged?(messages)
     }
 
+    /// Thêm một dòng vào trace của lượt phiên Claude đang chạy (gọi trên main).
+    private func traceNote(_ line: String) {
+        MainActor.assumeIsolated { cloudTraces.first?.note(line) }
+    }
+
     private func modelReply(_ reply: ControlReply) {
         guard let pending = pendingModelRequest, reply.requestId == pending.id else { return }
         pendingModelRequest = nil
-        guard reply.subtype == "error" else { return }
+        guard reply.subtype == "error" else {
+            traceNote("set_model · claude nhận")
+            return
+        }
+        traceNote("set_model · bị từ chối, lượt sau khởi động lại để đổi")
         // Lượt vừa gửi chạy bằng model cũ. Từ lượt sau đổi model bằng cách khởi động lại.
         DiagLog.write("brain", "set_model unsupported · " + (reply.error ?? "?"))
         setModelUnsupported = true
@@ -694,7 +730,10 @@ final class BrainSession: @unchecked Sendable {
         case "user":
             applyToolResults(ev)
         case "stream_event":
-            if let delta = ev.event?.textDelta { appendStreamingText(delta) }
+            if let delta = ev.event?.textDelta {
+                MainActor.assumeIsolated { cloudTraces.first?.firstDelta() }
+                appendStreamingText(delta)
+            }
         case "result":
             if let denials = ev.permissionDenials, !denials.isEmpty {
                 // Không nên xảy ra nữa (đã có thẻ Allow); nếu có thì log để biết tool nào.
@@ -702,6 +741,10 @@ final class BrainSession: @unchecked Sendable {
             }
             if ev.subtype != nil && ev.subtype != "success" {
                 DiagLog.write("brain", "result subtype=\(ev.subtype ?? "")")
+            }
+            let ok = ev.subtype == nil || ev.subtype == "success"
+            MainActor.assumeIsolated {
+                if !cloudTraces.isEmpty { cloudTraces.removeFirst().finish(ok ? .success : .failed) }
             }
             finishTurn(resultText: ev.result)
         case "control_response":
@@ -730,7 +773,10 @@ final class BrainSession: @unchecked Sendable {
     private func applyAssistant(_ ev: BrainEvent) {
         guard let blocks = ev.message?.content else { return }
         let i = ensureAssistant()
-        if let actual = ev.message?.model { verifyModel(actual, at: i) }
+        if let actual = ev.message?.model {
+            MainActor.assumeIsolated { cloudTraces.first?.actualModel(actual) }
+            verifyModel(actual, at: i)
+        }
         for b in blocks {
             switch b.type {
             case "text":
