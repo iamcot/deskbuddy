@@ -115,6 +115,7 @@ final class BrainSession: @unchecked Sendable {
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: claudePath)
+        BrainStore.ensure()
         var args = [
             "-p",
             "--name", "cotlet-brain",
@@ -130,6 +131,8 @@ final class BrainSession: @unchecked Sendable {
             "--disallowedTools", BrainPermissions.disallowedTools.joined(separator: ","),
             "--permission-prompt-tool", BrainPermissions.promptTool,
             "--strict-mcp-config", "--mcp-config", Self.mcpConfig(),
+            // Não cá nhân nằm ngoài workspace, cho bộ não sửa trực tiếp khi người dùng nhờ nhớ hoặc chỉnh tính cách.
+            "--add-dir", BrainStore.root.path,
             "--append-system-prompt", Self.fullSystemPrompt(),
         ]
         if isResume {
