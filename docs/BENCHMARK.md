@@ -57,3 +57,15 @@ Id mỗi ca bắt đầu bằng tên nhóm, báo cáo đếm ca sai theo nhóm.
 | `long` | Câu dài, ý chính nằm cuối |
 
 Bộ ca chưa có câu hỏi tiếp nối ("còn ngày mai thì sao?") vì `--evaluate-agent` mới chạy từng câu riêng, chưa có lịch sử hội thoại.
+
+## Bộ 1000 ca định tuyến
+
+`eval/bench-1000.json` do `scripts/gen-bench-cases.py` sinh từ mẫu câu, cố định theo seed. Mỗi mẫu có thêm cách viết không dấu, teencode, có lời mở đầu ("Buddy ơi,") hoặc lời cuối ("nha"). Sửa mẫu xong thì chạy lại script để ghi đè file.
+
+```
+./scripts/bench-models.py --cases eval/bench-1000.json --pull
+```
+
+Bộ ca trên 200 ca chỉ đo định tuyến (hiểu câu và chọn nhánh), không đo đề xuất tool. Thêm `--with-tools` để đo cả phần đó, nhưng sẽ rất lâu. Với 4 model và 2 mức num_ctx, chỉ đo định tuyến mất khoảng 2 đến 3 tiếng. Muốn nhanh hơn thì đo một mức num_ctx (`--ctx 8192`), vì định tuyến gần như không phụ thuộc num_ctx.
+
+Benchmark không gọi tool thật. Ở mức đề xuất tool, lệnh gọi bị chặn trước khi chạy, lượt ghi luôn bị từ chối.

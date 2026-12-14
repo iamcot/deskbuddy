@@ -118,7 +118,9 @@ SUMMARY = re.compile(r"^(Routes|Proposals|Result) (\d+) / (\d+)")
 def evaluate(binary, cases, model, ctx, tools):
     env = dict(os.environ, DESKBUDDY_BENCH_MODEL=model, DESKBUDDY_BENCH_CTX=str(ctx))
     args = [str(binary), "--evaluate-agent", str(cases)] + (["--tools"] if tools else [])
-    proc = subprocess.run(args, env=env, capture_output=True, text=True, timeout=3600, cwd=ROOT)
+    count = len(json.loads(pathlib.Path(cases).read_text(encoding="utf-8")))
+    # Khoảng 20 giây cho mỗi ca là dư cho cả model chậm nhất; ít nhất một tiếng.
+    proc = subprocess.run(args, env=env, capture_output=True, text=True, timeout=max(3600, 20 * count), cwd=ROOT)
     out = {"routes": None, "proposals": None, "result": None, "failed": [], "route_ms": [], "total_ms": [],
            "exit": proc.returncode, "header": ""}
     for raw in proc.stdout.splitlines():
@@ -251,6 +253,8 @@ def main():
     parser.add_argument("--ctx", default=",".join(map(str, DEFAULT_CTX)))
     parser.add_argument("--cases", default="eval/bench.json")
     parser.add_argument("--route-only", action="store_true", help="bỏ bước đề xuất tool (nhanh hơn, không cần MCP)")
+    parser.add_argument("--with-tools", action="store_true",
+                        help="vẫn đo đề xuất tool khi bộ ca lớn hơn 200 ca (rất lâu)")
     parser.add_argument("--pull", action="store_true", help="tải model còn thiếu bằng ollama pull")
     parser.add_argument("--no-build", action="store_true", help="dùng bản build có sẵn")
     parser.add_argument("--keep", action="store_true", help="không gỡ model khỏi RAM khi xong")
@@ -258,6 +262,13 @@ def main():
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     contexts = [int(c) for c in args.ctx.split(",") if c.strip()]
     cases = (ROOT / args.cases).resolve()
+    try:
+        total = len(json.loads(cases.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        sys.exit("Không đọc được bộ ca " + str(cases))
+    if total > 200 and not args.route_only and not args.with_tools:
+        print(f"Bộ ca có {total} ca nên chỉ đo định tuyến. Thêm --with-tools nếu muốn đo cả đề xuất tool.", flush=True)
+        args.route_only = True
 
     try:
         have = installed()
