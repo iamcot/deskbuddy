@@ -133,6 +133,9 @@ struct ChatView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        // Panel borderless không có title bar: nền header là vùng kéo cửa sổ,
+        // nhấp đúp để mở rộng/thu gọn. Nút trên header vẫn nhận click như cũ.
+        .background(WindowDragArea(onDoubleClick: onToggleExpand))
         .background(ChatTheme.headerBackground)
     }
 
@@ -854,5 +857,37 @@ enum InputHistory {
         h.append(text)
         if h.count > limit { h.removeFirst(h.count - limit) }
         UserDefaults.standard.set(h, forKey: key)
+    }
+}
+
+
+/// Vùng kéo cửa sổ cho panel borderless: mouseDown → `performDrag` (hệ thống tự kéo,
+/// tự bám mép màn hình). Đặt làm `.background` để các nút phía trên vẫn nhận click.
+struct WindowDragArea: NSViewRepresentable {
+    var onDoubleClick: (() -> Void)? = nil
+
+    func makeNSView(context: Context) -> DragView {
+        let v = DragView()
+        v.onDoubleClick = onDoubleClick
+        return v
+    }
+
+    func updateNSView(_ nsView: DragView, context: Context) {
+        nsView.onDoubleClick = onDoubleClick
+    }
+
+    final class DragView: NSView {
+        var onDoubleClick: (() -> Void)?
+
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                onDoubleClick?()
+                return
+            }
+            window?.performDrag(with: event)
+        }
     }
 }
