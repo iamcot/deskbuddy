@@ -353,3 +353,12 @@ Kết quả hiện chung khung chat như một lượt bình thường. Phiên c
 ## 14/12 · Auto do Haiku quyết định
 
 [Checklist Buddy](BUDDY-PROGRESS.md) thay thế cơ chế dò từ khóa, giữ Opus và đính kèm tự động câu trả lời Hỏi mình? ở các mục trước. Auto dùng một lượt Haiku bình thường. Chỉ khi nhận tín hiệu chuyển trước tool mới gửi lượt tiếp trong cùng phiên cho Opus. Kiểm tra model thực trong trace vì set_model có thể bị CLI từ chối.
+
+## Thiết bị nói qua socket voice.* (18/12, người dùng yêu cầu)
+
+Người dùng muốn một thiết bị bên ngoài (loa có mic, màn hình nhỏ) làm "thân xác" cho pet: bấm nút nói, nghe trả lời. Phần nghe, đọc tiếng và nói chuyện với thiết bị nằm trong một app cầu riêng, cài như extension (`mcp.json` + `prompt.md`). DeskBuddy chỉ mở cửa cho nó dùng chung phiên chat:
+
+- `voice.ask {text, source?}` → `{turn}`. Gửi một lượt vào đúng phiên bộ não đang chạy, nên vẫn có Teams, task, lịch, extension và chế độ Tự động. Khung chat hiện lượt với dấu 🎙. Lượt gửi đi kèm một câu dặn trả lời ngắn, nói được, không markdown. Bộ não đang có lượt dở thì trả `brain_busy`, chế độ local thì `local_mode`. Không xếp hàng, để thiết bị báo bận ngay.
+- `voice.turn {turn}` → `{text, done, failed, waiting_permission}`. App cầu hỏi lại vài trăm ms một lần và đọc dần từng câu đã xong. `waiting_permission` báo đang có thẻ xin quyền trong chat để thiết bị nhắc người dùng nhìn máy. Không chờ dài trên socket vì mỗi kết nối chỉ một request và lượt Opus có thể lâu.
+- Chỉ giữ 20 lượt gần nhất trong RAM. Không ghi âm thanh, không lưu gì thêm ngoài lịch sử chat sẵn có.
+- Cả hai handler chạy trên waitQueue rồi `DispatchQueue.main.sync` để đọc/ghi `BrainSession`, không đụng AX queue.

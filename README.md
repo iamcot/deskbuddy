@@ -79,6 +79,8 @@ Thêm khả năng mà không sửa app: mỗi thư mục `~/.deskbuddy/extension
 
 Khởi động lại bộ não để nạp `mcp.json`/`prompt.md`; lịch và thông báo được đọc liên tục. Gói chẩn đoán không chứa thư mục `extensions/`.
 
+Extension có thiết bị nói (mic, loa) gửi câu nói vào đúng phiên chat qua socket: `voice.ask {text, source?}` → `{turn}`, rồi hỏi `voice.turn {turn}` → `{text, done, failed, waiting_permission}` để đọc dần câu trả lời. Bộ não đang bận thì `voice.ask` trả lỗi `brain_busy`. Xem `docs/DECISIONS.md`.
+
 ## MCP tools
 
 | Nhóm | Tool |

@@ -94,6 +94,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task { @MainActor [weak self] in self?.model.loadProposals(id) }
             return ["queued": true]
         }
+        // Thiết bị nói bên ngoài (app cầu của extension) dùng chung phiên chat. Xem VoiceBridge.
+        VoiceBridge.shared.attach(brain: brain) { [weak self] in
+            self?.model.pendingPermissions.isEmpty == false
+        }
+        AppSocketServer.shared.registerWaiting("voice.ask", timeout: 10) { params in
+            try VoiceBridge.shared.ask(params)
+        }
+        AppSocketServer.shared.registerWaiting("voice.turn", timeout: 5) { params in
+            try VoiceBridge.shared.turn(params)
+        }
         PermissionBroker.shared.onAsk = { [weak self] ask in
             guard let self else { return }
             self.model.pendingPermissions.append(ask)
