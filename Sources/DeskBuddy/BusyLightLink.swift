@@ -9,8 +9,8 @@ import CoreBluetooth
 @MainActor
 final class BusyLightLink: NSObject {
     static let enabledKey = "busyLight.enabled"
-    nonisolated(unsafe) static let serviceUUID = CBUUID(string: "6F1C0001-3B0E-4D7A-9D2A-6B8E5C1A7F00")
-    nonisolated(unsafe) static let stateUUID = CBUUID(string: "6F1C0002-3B0E-4D7A-9D2A-6B8E5C1A7F00")
+    static let serviceUUID = CBUUID(string: "6F1C0001-3B0E-4D7A-9D2A-6B8E5C1A7F00")
+    static let stateUUID = CBUUID(string: "6F1C0002-3B0E-4D7A-9D2A-6B8E5C1A7F00")
     /// Không đổi trạng thái thì gửi lại sau chừng này giây làm heartbeat
     /// (firmware 45 giây không nghe gì thì coi như mất kết nối).
     static let heartbeat: TimeInterval = 10
@@ -109,48 +109,45 @@ final class BusyLightLink: NSObject {
     }
 }
 
-extension BusyLightLink: CBCentralManagerDelegate, CBPeripheralDelegate {
-    nonisolated func centralManagerDidUpdateState(_ c: CBCentralManager) {
-        let state = c.state
-        MainActor.assumeIsolated {
-            switch state {
-            case .poweredOn: scan()
-            case .unauthorized: setStatus("Chưa có quyền Bluetooth (Cài đặt hệ thống › Quyền riêng tư › Bluetooth)")
-            case .poweredOff: setStatus("Bluetooth của Mac đang tắt")
-            default: setStatus("Bluetooth chưa sẵn sàng")
-            }
+// Central chạy trên queue .main nên mọi callback đều tới trên main thread:
+// khai báo @preconcurrency để các hàm delegate là @MainActor, không phải chuyền
+// CBPeripheral/CBCharacteristic (không Sendable) qua ranh giới isolation.
+extension BusyLightLink: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
+    func centralManagerDidUpdateState(_ c: CBCentralManager) {
+        switch c.state {
+        case .poweredOn: scan()
+        case .unauthorized: setStatus("Chưa có quyền Bluetooth (Cài đặt hệ thống › Quyền riêng tư › Bluetooth)")
+        case .poweredOff: setStatus("Bluetooth của Mac đang tắt")
+        default: setStatus("Bluetooth chưa sẵn sàng")
         }
     }
 
-    nonisolated func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral,
-                                    advertisementData: [String: Any], rssi: NSNumber) {
-        MainActor.assumeIsolated { if peripheral == nil { connect(p) } }
+    func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral,
+                        advertisementData: [String: Any], rssi: NSNumber) {
+        if peripheral == nil { connect(p) }
     }
 
-    nonisolated func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-        p.discoverServices([BusyLightLink.serviceUUID])
+    func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+        p.discoverServices([Self.serviceUUID])
     }
 
-    nonisolated func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
-        MainActor.assumeIsolated { lost() }
+    func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        lost()
     }
 
-    nonisolated func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
-        MainActor.assumeIsolated { lost() }
+    func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        lost()
     }
 
-    nonisolated func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
-        guard let s = p.services?.first(where: { $0.uuid == BusyLightLink.serviceUUID }) else { return }
-        p.discoverCharacteristics([BusyLightLink.stateUUID], for: s)
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard let s = p.services?.first(where: { $0.uuid == Self.serviceUUID }) else { return }
+        p.discoverCharacteristics([Self.stateUUID], for: s)
     }
 
-    nonisolated func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
-        guard let c = s.characteristics?.first(where: { $0.uuid == BusyLightLink.stateUUID }) else { return }
-        let name = p.name ?? "BusyLight"
-        MainActor.assumeIsolated {
-            stateChar = c
-            setStatus("Đã nối \(name)")
-            send(force: true)
-        }
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
+        guard let c = s.characteristics?.first(where: { $0.uuid == Self.stateUUID }) else { return }
+        stateChar = c
+        setStatus("Đã nối \(p.name ?? "BusyLight")")
+        send(force: true)
     }
 }
