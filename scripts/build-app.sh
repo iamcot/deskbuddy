@@ -47,6 +47,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSUIElement</key>            <true/>
   <key>NSHighResolutionCapable</key> <true/>
   <key>NSAccessibilityUsageDescription</key> <string>Cotlet dùng Accessibility để đọc phụ đề Teams và trạng thái các phiên Claude.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key> <string>Dùng Bluetooth để bật đèn báo rảnh/bận BusyLight (chỉ khi bật trong menu).</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

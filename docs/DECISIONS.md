@@ -362,3 +362,9 @@ Người dùng muốn một thiết bị bên ngoài (loa có mic, màn hình nh
 - `voice.turn {turn}` → `{text, done, failed, waiting_permission}`. App cầu hỏi lại vài trăm ms một lần và đọc dần từng câu đã xong. `waiting_permission` báo đang có thẻ xin quyền trong chat để thiết bị nhắc người dùng nhìn máy. Không chờ dài trên socket vì mỗi kết nối chỉ một request và lượt Opus có thể lâu.
 - Chỉ giữ 20 lượt gần nhất trong RAM. Không ghi âm thanh, không lưu gì thêm ngoài lịch sử chat sẵn có.
 - Cả hai handler chạy trên waitQueue rồi `DispatchQueue.main.sync` để đọc/ghi `BrainSession`, không đụng AX queue.
+
+## 19/12 · Đèn BusyLight qua Bluetooth
+
+- DeskBuddy đẩy **mood đang hiển thị** (không tự tính lại) xuống đèn ESP32-C3 qua BLE: `noSession`/`idle` → xanh, `working`/`error` → đỏ, `attention` → đỏ nháy. Code: `BusyLightLink.swift`; firmware và hướng dẫn lắp: `hardware/busylight/`.
+- **Mặc định tắt**, bật trong menu. Chỉ tạo `CBCentralManager` khi đã bật, để máy không có đèn không bị hỏi quyền Bluetooth. `NSBluetoothAlwaysUsageDescription` có trong `scripts/build-app.sh`.
+- Giao thức: service `6F1C0001-…`, characteristic `6F1C0002-…`, byte 0 = 0/1/2/3 (rảnh/bận/chờ/tắt). Gửi khi đổi và mỗi 10 giây làm heartbeat; firmware 45 giây không nghe gì thì về chế độ "chưa nối".

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var meetingQuestion = MeetingQuestion(brain: brain)
     private let preloader = OllamaPreloader()
     private let tokenReporter = TokenReporter.shared
+    private let busyLight = BusyLightLink()
 
     private var panel: MascotPanel!
     private var traceWindow: LocalTraceWindow?
@@ -154,6 +155,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         permissions.start()
         monitor.start()
+
+        // Đèn BusyLight qua Bluetooth (mặc định tắt, bật trong menu).
+        busyLight.onStatusChange = { [weak self] in self?.rebuildMenu() }
+        busyLight.start()
 
         // Bộ não (phiên Claude headless) — tự loại chính nó khỏi danh sách phiên.
         brain.onMessagesChanged = { [weak self] msgs in
@@ -330,6 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         panel?.savePosition()
         monitor.stop()
+        busyLight.stop()
         permissions.stop()
         preloader.cancel()
         brain.stop()
@@ -353,6 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.mood = mood
         model.sessions = sessions
         updateStatusIcon(mood)
+        busyLight.update(mood: mood)
 
         // Có việc quan trọng → pet về nhà ngay
         if mood == .attention || mood == .error {
@@ -544,6 +551,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dnd.state = model.isDND ? .on : .off
         menu.addItem(dnd)
 
+        let light = NSMenuItem(title: busyLight.isEnabled ? "Đèn BusyLight: \(busyLight.status)" : "Đèn BusyLight (Bluetooth)",
+                               action: #selector(toggleBusyLight), keyEquivalent: "")
+        light.target = self
+        light.state = busyLight.isEnabled ? .on : .off
+        menu.addItem(light)
+
         menu.addItem(.separator())
 
         let restartItem = NSMenuItem(title: "Khởi động lại bộ não", action: #selector(restartBrainFromMenu), keyEquivalent: "")
@@ -727,6 +740,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func toggleMascot() {
         if panel.isVisible { panel.orderOut(nil) } else { panel.show() }
+        rebuildMenu()
+    }
+
+    @objc private func toggleBusyLight() {
+        busyLight.setEnabled(!busyLight.isEnabled)
         rebuildMenu()
     }
 
